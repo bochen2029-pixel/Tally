@@ -91,7 +91,10 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
     }
 
     fun secret(): String? = readableDatabase.getValue("secret")?.let(KeyVault::open)
-    fun clearKey() = edit { execSQL("DELETE FROM local WHERE k='secret'") }
+    fun clearKey() = edit {
+        getValue("active")?.let{stopWaiting(it)}
+        execSQL("DELETE FROM local WHERE k='secret'")
+    }
     fun setting(k:String) = readableDatabase.getValue("option/$k")
     fun configure(k:String,v:String)=edit { put("option/$k",v) }
     fun serviceKey(k:String) = setting(k)?.takeIf { it.isNotBlank() }?.let(KeyVault::open)
@@ -100,13 +103,17 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         require(v.isBlank() || validKey(v))
         configure(k, if(v.isBlank()) "" else KeyVault.seal(v))
     }
-    fun putDraft(id: String, draft: String) = edit { put("draft/$id",draft) }
+    fun putDraft(id: String, draft: String) = edit {
+        if(draft.isNotBlank())stopWaiting(id)
+        put("draft/$id",draft)
+    }
     fun currentId() = readableDatabase.getValue("active")
 
     private fun SQLiteDatabase.holding(id:String)=!getValue("hold/$id").isNullOrBlank()
     fun hold(id:String,expected:List<String>,next:String)=edit {
         check(currentId()==id && loadParts(getValue("hold/$id"))==expected)
-        check(tail(id)?.second !in setOf("ask","retry","failed"))
+        check(tail(id)?.second !in setOf("ask","retry","failed") || lastPause(id)!=null)
+        stopWaiting(id)
         put("hold/$id",storeParts(expected+next))
         put("draft/$id","")
     }
@@ -134,9 +141,11 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
                 put("name/$id",display.trim())
             }
             if (input != old) {
-                if(old!=null) cancelLinked(id)
+                if(old!=null){cancelLinked(id); stopWaiting(id,closed=true)}
                 record(id,"","prompt","me",input)
             }
+            getValue("active")?.takeIf{it!=id}?.let{stopWaiting(it)}
+            if(sealed!=null)stopWaiting(id)
             put("active",id)
         }
         return id
@@ -144,6 +153,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
 
     fun switch(id: String) = edit {
         check(rawQuery("SELECT seq FROM tape WHERE book=? AND kind='prompt' LIMIT 1",arrayOf(id)).use { it.moveToFirst() })
+        getValue("active")?.takeIf{it!=id}?.let{stopWaiting(it)}
         put("active",id)
     }
 
@@ -163,9 +173,10 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         val versions = mutableListOf<String>()
         var started = 0L
         readableDatabase.rawQuery(
-            """SELECT kind,turn_id,body,stamped_ms,photo,zone.v,parts.v FROM tape
+            """SELECT kind,turn_id,body,stamped_ms,photo,zone.v,parts.v,decision.v FROM tape
                 LEFT JOIN local zone ON zone.k=('offset/'||seq)
                 LEFT JOIN local parts ON parts.k=('parts/'||turn_id)
+                LEFT JOIN local decision ON decision.k=('turn/'||turn_id)
                 WHERE book=? AND kind NOT IN ('plan','closed') ORDER BY seq""", arrayOf(id)
         ).use { rows ->
             while (rows.moveToNext()) {
@@ -178,7 +189,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
                         versions.add(body)
                     }
                     "ask" -> history.add(Exchange(turn, body, photo=rows.getString(4).ifEmpty { null },
-                        generation=versions.size,parts=splitLetter(body,rows.getString(6))))
+                        generation=versions.size,parts=splitLetter(body,rows.getString(6)),pause=Pause.read(rows.getString(7))))
                     "outreach" -> history.add(Exchange(turn,"",answer=body,outgoing=true,posted=rows.getLong(3),offset=rows.getString(5),generation=versions.size))
                     else -> {
                         val at = history.lastIndex
@@ -215,6 +226,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
 
     fun replySettings(id:String,value:ReplySettings)=edit {
         require(currentId()==id && ReplySettings.read(value.packed)==value)
+        if(!value.chooseTurn)stopWaiting(id)
         put("replies/$id",value.packed)
     }
 
@@ -260,16 +272,53 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
             if (it.moveToFirst()) it.getString(0) to it.getString(1) else null
         }
 
+    // A waiting turn is a real ask. It has no fabricated assistant text and
+    // its operational state never changes a hash-linked event.
+    private fun SQLiteDatabase.lastPause(id:String,expected:String?=null):Pair<String,Pause>?{
+        val last=tail(id) ?:return null
+        if(last.second!="ask" || (expected!=null && last.first!=expected))return null
+        val p=Pause.read(getValue("turn/"+last.first)) ?:return null
+        return if(p.claimed)null else last.first to p
+    }
+    private fun SQLiteDatabase.stopWaiting(id:String,closed:Boolean=false,expected:String?=null):Boolean {
+        val (turn,p)=lastPause(id,expected) ?:return false
+        if(!p.live && !closed)return false
+        put("turn/$turn",p.copy(state=if(closed)PauseState.CONTINUED else PauseState.HELD).packed)
+        return true
+    }
+    fun pauseReturn(id:String,turn:String)=edit{stopWaiting(id,expected=turn)}
+    fun rest(id:String,turn:String,choice:Pause):Boolean=edit{
+        if(currentId()!=id || tail(id)!=(turn to "ask") || getValue("turn/$turn")!=null ||
+            !ReplySettings.read(getValue("replies/$id")).chooseTurn || choice.state!=PauseState.OPEN ||
+            Pause.read(choice.packed)!=choice)return@edit false
+        put("turn/$turn",choice.packed)
+        true
+    }
+    fun claimAnswer(id:String,turn:String,automatic:Boolean,now:Long,savedDraft:String?=null):Boolean=edit{
+        if(currentId()!=id || holding(id))return@edit false
+        val p=lastPause(id,turn)?.second ?:return@edit false
+        if(!p.waiting)return@edit false
+        if(automatic){
+            if(!p.live || now<p.due || now-p.due>15*60_000L || !getValue("draft/$id").isNullOrBlank() ||
+                !ReplySettings.read(getValue("replies/$id")).chooseTurn)return@edit false
+        }
+        if(savedDraft!=null)put("draft/$id",savedDraft)
+        put("turn/$turn",p.copy(state=if(automatic)PauseState.AUTOMATIC else PauseState.CLAIMED).packed)
+        true
+    }
+
     fun begin(id: String, turn: String, text: String, retry: Boolean, keepDraft: String = "", photo: String? = null,
               waiting:List<String> = emptyList(), extra:String="") = edit {
         val tail = tail(id)
         check(loadParts(getValue("hold/$id"))==waiting)
         if (retry) {
             require(waiting.isEmpty())
+            check(lastPause(id)==null)
             check(tail?.first == turn && tail.second in setOf("ask","failed","retry"))
             record(id,turn,"retry","system","Retry requested")
         } else {
-            check(tail == null || tail.second in setOf("aside","reply","outreach"))
+            check(tail == null || tail.second in setOf("aside","reply","outreach") || lastPause(id)!=null)
+            if(tail?.second=="ask")stopWaiting(id,closed=true)
             require((text.isNotBlank() || photo!=null) && text.length <= MAX_LETTER)
             if(waiting.isNotEmpty()){
                 val parts=waiting.withDraft(extra)
@@ -284,6 +333,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
 
     fun finish(id: String, turn: String, success: Boolean, body: String, selected:List<Recall> = emptyList(), note:ReplyNote?=null) = edit {
         val tail = tail(id)
+        check(lastPause(id)==null)
         check(tail?.first == turn && tail.second in setOf("ask","retry"))
         require(body.isNotBlank())
         record(id,turn,if (success) "reply" else "failed",if (success) "agent" else "system",body)
@@ -293,6 +343,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
 
     fun aside(id: String, turn: String, savedDraft: String) = edit {
         val tail = tail(id)
+        check(lastPause(id)==null)
         check(tail?.first == turn && tail.second in setOf("ask","failed","retry"))
         record(id,turn,"aside","system","Set aside")
         put("draft/$id",savedDraft)
@@ -334,7 +385,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         true
     }
     fun claim(p: Plan, now: Long): Boolean = edit {
-        if(p.mode=="wake" && holding(p.book))return@edit false
+        if(p.mode=="wake" && (holding(p.book) || lastPause(p.book)?.second?.live==true))return@edit false
         execSQL("UPDATE agenda SET attempt=? WHERE id=? AND state='open' AND attempt=0 AND due<=?",
             arrayOf<Any>(now,p.id,now))
         rawQuery("SELECT changes()",null).use { it.moveToFirst(); it.getInt(0)==1 }
@@ -342,11 +393,13 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
     fun closePlan(p: Plan, state: String, letter: String? = null, expected: Long? = null,selected:List<Recall> = emptyList()): Boolean = edit {
         val live = agenda(p.book).firstOrNull { it.id==p.id } ?: return@edit false
         if (live.state!="open") return@edit false
-        val usable = expected==null || (latest(p.book)==expected && currentId()==p.book && awake(p.book) && !holding(p.book))
+        val usable = expected==null || (latest(p.book)==expected && currentId()==p.book && awake(p.book) && !holding(p.book) &&
+            lastPause(p.book)?.second?.live!=true)
         val outcome = if (usable) state else "superseded"
         execSQL("UPDATE agenda SET state=? WHERE id=?",arrayOf(outcome,p.id))
         record(p.book,p.id,"closed","system",outcome)
         if (letter!=null && usable) {
+            stopWaiting(p.book,closed=true)
             record(p.book,p.id,"outreach","agent",letter)
             receipt(p.book,p.id,selected)
         }

@@ -17,8 +17,9 @@ data class Exchange(val id: String, val user: String, val answer: String? = null
                     val failure: String? = null, val abandoned: Boolean = false,
                     val photo: String? = null, val outgoing: Boolean = false,
                     val posted:Long=0, val offset:String?=null, val generation:Int=1,
-                    val parts:List<String> = emptyList()) {
-    val canResume get() = answer == null && !abandoned
+                    val parts:List<String> = emptyList(),val pause:Pause?=null) {
+    val unanswered get()=answer==null && !abandoned && pause!=null && !pause.claimed
+    val canResume get() = answer == null && !abandoned && !unanswered
 }
 data class Edition(val id: String, val started: Long, val label: String, val count: Int, val name:String="")
 data class LetterBook(val id: String, val prompt: String, val letters: List<Exchange>, val created: Long,
@@ -26,6 +27,7 @@ data class LetterBook(val id: String, val prompt: String, val letters: List<Exch
                       val memory:MemoryProfile=MemoryProfile(),val replies:ReplySettings=ReplySettings(),
                       val lastNote:ReplyNote?=null,val queued:List<String> = emptyList()) {
     val pending get() = letters.lastOrNull()?.takeIf { it.canResume }
+    val resting get() = letters.lastOrNull()?.takeIf { it.unanswered && it.pause?.waiting==true }
     val displayName get()=name.ifBlank{"Tally"}
 }
 data class Frame(val prompt: String, val pairs: List<Exchange>, val fresh: String, val omitted: Int,

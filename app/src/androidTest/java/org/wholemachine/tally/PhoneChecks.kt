@@ -178,7 +178,9 @@ class PhoneChecks {
         db.add(manual)
         Wakes.schedule(app,manual)
         ui.waitUntil(50000L){db.agenda(id).any{it.id==manual.id && it.state=="written"}}
+        assertEquals("Did he come back?",db.load(id).letters.single{it.outgoing}.answer)
         awaitText("Did he come back?")
+        ui.onNodeWithText("Did he come back?").assertIsDisplayed()
         assertEquals(1,db.load(id).letters.count{it.outgoing})
         val alert=Plan.manual(id,"Offline notification",System.currentTimeMillis()+1000,"alert")
         db.add(alert)

@@ -1,8 +1,35 @@
 # Tally for Android
 
-Tally is an Android app for ongoing correspondence with an AI. Give each conversation a name and a voice, write a few letters, then come back tomorrow. The phone keeps the history and chooses what to send with each message. Replies stream directly from the model provider.
+**Write to an AI today, pick up the conversation tomorrow, and see which earlier letters came back.** Tally keeps each correspondence in SQLite on your Android phone. You choose the voice, decide what stays in context and can look at the exact text before you send it.
 
-The project is an Android Studio preview for Android 8 or later. You can build and run the tests without provider credentials. To start a real conversation, bring a [Refuseless API key](https://docs.refuseless.com/quickstart). No personal server is required.
+**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.5.0/Tally-0.5.0.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.5.0/Tally-0.5.0.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.5.0)
+
+Android 8 or newer · Version 0.5.0 · MIT-licensed source
+
+| A voice of your own | A remembered detail | Room for quiet |
+| :---: | :---: | :---: |
+| ![First launch with the illustrated lake and an editable prompt](docs/screenshots/welcome.png) | ![Tally recalls a conversation about winter in a lantern garden](docs/screenshots/letters.png) | ![A short wait with Cancel return and Answer now controls](docs/screenshots/pause.png) |
+
+<details>
+<summary>See the lake, memory controls and silent meeting prompter</summary>
+
+| A letter’s postmark | Choose what comes back | A cue in a meeting |
+| :---: | :---: | :---: |
+| ![The lake at the hour a letter was written](docs/screenshots/postmark.png) | ![Memory with a searchable list of earlier exchanges](docs/screenshots/memory.png) | ![Meeting view with a suggested follow-up question and live captions](docs/screenshots/meeting.png) |
+
+</details>
+
+*Screenshots from the Android emulator use fictional conversations and simulated provider replies.*
+
+## Start on your phone
+
+1. Download **Tally-0.5.0.apk** or extract it from **Tally-0.5.0.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
+2. Open the APK in Downloads. If Android asks, allow installation from that source and turn the permission off again afterward.
+3. Bring your own [Refuseless API key](https://docs.refuseless.com/quickstart) for chat. Each person should use their own account. Your phone sends selected context directly to the provider and its [usage charges](https://refuseless.com/pricing) apply. You don’t need a VM, VPN or personal server.
+
+Deepgram adds dictation and spoken replies. TypeSafe JEV can check selected decisions. Both are optional and use separate credentials. You can build and test the app without any keys.
+
+**New in 0.5.0** · Tally can wait for the rest of a thought or leave a goodnight unanswered. Try **Settings → Reply style → Room for quiet**. The feature starts off and can make extra paid requests. The [illustrated guide](docs/Tally-Phone-Guide.pdf) covers it on pages 13–15.
 
 ## Try a conversation
 
@@ -22,6 +49,12 @@ The optional TypeSafe JEV reply review starts off. **Observe** checks a finished
 Choose a timing under **Settings → Reply style → Give me a moment**. Immediate sends as usual. Short pause gives you four seconds to add another part, or eight after a phrase like “one more thing…”. Manual waits for an explicit send. Tap **+** to add each part, the pencil to edit them together or **Send now** to finish. **Send all** includes your unfinished draft.
 
 Typing or leaving chat pauses the countdown. The phone holds parts locally for the current profile. One check means the text is saved on the phone. Two mean a reply arrived. The provider receives one message with blank lines between parts. Photos and hands-free turns keep their usual timing.
+
+### Room for quiet
+
+Under **Settings → Reply style**, enable **Let Tally choose** for a profile. This is off by default. After you send an eligible text, a separate timing request can choose an immediate reply, a 15–60 second wait, or silence. A standalone “No reply needed” is handled locally. Direct questions generally skip the decision. **Answer now** overrides a pause. Start typing to stop a pending return or tap **Cancel return**. Silence leaves the composer open. Photos and hands-free turns are unaffected.
+
+A deferred answer uses Android WorkManager and can arrive in writing while the app is closed. The job can run late. A new turn supersedes the old one, and the scheduled and manual paths compete for a single SQLite claim. The latest two unanswered texts may accompany your next message, without fabricated assistant speech.
 
 ### Memory
 
@@ -43,6 +76,7 @@ To see recall at work, select **Last 4**, mention a lantern garden, exchange fou
 | Optional checks | [TypeSafe JEV](https://docs.typesafe.ai/) receives inputs for the checks you enable. These can include transcripts, draft replies and relevant excerpts. Image lookup requires selecting a photo and requesting a search. |
 | Local recording | **Meetings → MP3** saves a private recording on the device. Captions send room audio to Deepgram. Prompter adds a brief and selected transcript passages for Refuseless, with optional text checks by JEV. |
 | Agenda | Ordinary to-dos and dated reminders are local. **Write first** permits additional paid planning and check-in requests. Android may delay scheduled work. |
+| Turn taking | Opt-in paid timing calls send the message, prompt excerpt and up to two recent exchanges to Refuseless. An optional JEV check on a proposed pause sends the current and recent text to TypeSafe. A delayed reply can use a paid call in the background. |
 
 Hands-free listening starts when you enable it. “Hey Tally” and “Hi Tally” are detected locally. After a match, a short audio lead-in and your next utterance go to Deepgram. **Conversation mode** also streams during spoken replies and briefly afterward to let you interrupt. False wakes, echo and nearby voices can all affect the result. Get permission before recording people or sharing room audio.
 
@@ -98,6 +132,7 @@ The [app sources](app/src/main/java/org/wholemachine/tally) are Kotlin and Jetpa
 
 - `Tape`, `Exchange`, `Memory` and `HistoryLane` keep the append-only conversation, hash chain, per-profile settings and recall index. A background worker prepares the index while new turns accumulate. The next request can use the prepared prefix and newer exchanges together.
 - `ReplyStyle`, `ReviewPlan` and `ReplyReviewer` handle length cues, typed decisions and review deadlines. `Transport` and `SseLineParser` handle streamed responses.
+- `Participation`, `TurnTaking` and `TurnUi` handle optional pauses, local overrides and written returns. `MessageTiming` groups several parts before a send.
 - `VoiceService`, `LiveSpeech` and `Overlap` orchestrate speech. `MeetingService`, `MeetingVault` and `Listener` handle the separate recording and transcript journal.
 - [JVM tests](app/src/test/java/org/wholemachine/tally) and [instrumentation tests](app/src/androidTest/java/org/wholemachine/tally) cover logic and application behavior.
 

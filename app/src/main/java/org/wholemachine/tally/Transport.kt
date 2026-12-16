@@ -13,6 +13,8 @@ open class TallyApp : Application(), androidx.work.Configuration.Provider {
     open fun microphone(overlap:Boolean=false): Mic = DeviceMic(overlap)
     val revision = kotlinx.coroutines.flow.MutableStateFlow(0L)
     val voice = kotlinx.coroutines.flow.MutableStateFlow(VoiceState())
+    val delayedTurn=kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    @Volatile var writingIn:String?=null
     val command = kotlinx.coroutines.flow.MutableStateFlow<Shortcut?>(null)
     @Synchronized fun changed() { revision.value += 1 }
     val tape by lazy { Tape(this) }

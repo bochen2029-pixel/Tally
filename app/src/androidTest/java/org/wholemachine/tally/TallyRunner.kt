@@ -120,6 +120,13 @@ class Fixtures:TallyApp() {
     @Volatile var approved=true
     @Volatile var lastBody=""
     @Volatile var chatCalls=0
+    @Volatile var timingOutput="""{"action":"reply"}"""
+    @Volatile var timingCalls=0
+    @Volatile var timingChecks=0
+    @Volatile var timingDelay=0L
+    @Volatile var timingJevStatus=200
+    @Volatile var timingBody=""
+    @Volatile var timingJevBody=""
     @Volatile var styleCase=false
     @Volatile var reviewChoice="quiet"
     @Volatile var reviewStatus=200
@@ -151,10 +158,17 @@ class Fixtures:TallyApp() {
                 val raw=String(b)
                 val root=Json.parseToJsonElement(raw).jsonObject
                 val last=root["messages"]!!.jsonArray.last().jsonObject.getValue("content")
+                if(!root.containsKey("response_format") && last !is JsonArray)lastBody=raw
                 require(root["model"]!!.jsonPrimitive.content==MODEL)
                 require(req.header("Authorization")=="Bearer test-chat")
                 if(failed) code=401
                 val answer=when {
+                    root["messages"]!!.jsonArray.first().jsonObject.getValue("content").jsonPrimitive.content.startsWith("Choose the next conversational action") -> {
+                        timingCalls++
+                        timingBody=raw
+                        if(timingDelay>0)Thread.sleep(timingDelay)
+                        timingOutput
+                    }
                     root["messages"]!!.jsonArray.first().jsonObject.getValue("content").jsonPrimitive.content.startsWith("You are Tally, a silent meeting") -> {
                         adviceAttempts++
                         if(proposalDelay>0L)Thread.sleep(proposalDelay)
@@ -168,6 +182,9 @@ class Fixtures:TallyApp() {
                     root.containsKey("response_format")->"""{"action":"revisit","topic":"The clock","minutes":1440}"""
                     last is JsonArray->"A photo made it through."
                     last.jsonPrimitive.content.startsWith("This is a private scheduled check")->"Did he come back?"
+                    last.jsonPrimitive.content=="Perfect. Good night, Tally."->"Good night. I’ll leave the light on over the shelves."
+                    last.jsonPrimitive.content.endsWith("Which name would suit a bookshop in a railway station?")->"The Last Platform. You could leave the opening hours on a departures board."
+                    last.jsonPrimitive.content=="I’m looking for the rest of the quote."->"Take your time. Even a few words might be enough to recognize it."
                     styleCase-> {
                         lastBody=raw
                         draftCount++
@@ -196,7 +213,14 @@ class Fixtures:TallyApp() {
                 jevCount++
                 require(req.header("Authorization")=="Bearer test-evaluator")
                 val v=if(approved) "0.95" else "0.05"
-                if(String(b).contains("\"repair\"")) {
+                val questions=if(req.body?.contentType()?.subtype=="json")
+                    Json.parseToJsonElement(String(b)).jsonObject["questions"]?.jsonObject else null
+                if(questions?.containsKey("pause")==true) {
+                    timingChecks++
+                    timingJevBody=String(b)
+                    code=timingJevStatus
+                    """{"answers":{"pause":{"noul":$v}}}"""
+                } else if(questions?.containsKey("repair")==true) {
                     reviewCount++
                     reviewJson=String(b)
                     if(reviewWait>0)Thread.sleep(reviewWait)

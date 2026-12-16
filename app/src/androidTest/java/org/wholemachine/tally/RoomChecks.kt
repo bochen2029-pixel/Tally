@@ -90,9 +90,13 @@ class RoomChecks {
         waitFor{app.meeting.value.marked==1}
         click("Pause")
         waitFor{app.meeting.value.paused && !app.recording}
+        // The UI samples the writer every 240 ms. The pause marker is posted
+        // after the encoder has published its exact last sample position.
+        waitFor{app.meeting.value.lines.any{it.kind=="pause"}}
         val cursor=app.meeting.value.ms
         Thread.sleep(550)
-        assertTrue(app.meeting.value.ms-cursor<=80)
+        assertFalse(app.recording)
+        assertEquals(cursor,app.meeting.value.ms)
         click("Resume")
         waitFor{app.recording && app.meeting.value.ms>cursor+400}
         app.proposalDelay=1700

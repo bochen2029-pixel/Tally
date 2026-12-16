@@ -50,6 +50,7 @@ private val samples=listOf(
     val memory=book.memory.enabled && app.allows(Module.MEMORY)
     var sample by rememberSaveable{mutableIntStateOf(0)}
     var confirm by remember{mutableStateOf(false)}
+    var confirmTurns by remember{mutableStateOf(false)}
     val decision=remember(opts.length,sample,book.id,styleOn){
         chooseStyle(book,Frame(book.prompt,emptyList(),samples[sample],0),
             if(styleOn)opts.length else LengthMode.ORIGINAL)
@@ -58,6 +59,10 @@ private val samples=listOf(
     val more=opts.review!=ReviewMode.OFF && (initial.review!=opts.review || (!initial.speech && opts.speech) ||
         (!initial.weak && opts.weak) || opts.threshold<initial.threshold)
     val chosen=if(canReview)opts else opts.copy(review=if(opts.review==ReviewMode.OFF)ReviewMode.OFF else initial.review)
+    fun save(){
+        if(chosen.chooseTurn && (!initial.chooseTurn || (chosen.checkTurn && !initial.checkTurn)))confirmTurns=true
+        else vm.saveReplySettings(chosen)
+    }
     Column(Modifier.fillMaxSize()){
         Header("Reply style",vm::closePage)
         Column(Modifier.verticalScroll(rememberScrollState()).weight(1f).padding(horizontal=edge,vertical=18.dp)){
@@ -168,6 +173,7 @@ private val samples=listOf(
                     Minor("The parts count as one exchange. Review and edit them together before sending.")
                 }
             }
+            TurnSettings(vm,opts,::update)
             book.lastNote?.let { note ->
                 Spacer(Modifier.height(22.dp));HorizontalDivider(color=Rule);Spacer(Modifier.height(18.dp))
                 Label("Last reply")
@@ -182,7 +188,7 @@ private val samples=listOf(
         HorizontalDivider(color=Rule)
         Box(Modifier.padding(horizontal=edge,vertical=12.dp)) {
             MainButton("Save reply style",!vm.busy && !vm.sending,false) {
-                if(more && canReview)confirm=true else vm.saveReplySettings(chosen)
+                if(more && canReview)confirm=true else save()
             }
         }
     }
@@ -195,6 +201,16 @@ private val samples=listOf(
             Text(if(opts.review==ReviewMode.FIRST)"Text and speech wait for review. You allow up to one extra paid Refuseless generation per eligible reply."
                 else "Observe never rewrites a reply or orders another generation.",Modifier.padding(top=10.dp),fontWeight=FontWeight.SemiBold)
         }},
-        confirmButton={TextButton(onClick={confirm=false;vm.saveReplySettings(opts)}){Text(if(opts.review==ReviewMode.FIRST)"Allow one retry" else "Enable observation")}},
+        confirmButton={TextButton(onClick={confirm=false;save()}){Text(if(opts.review==ReviewMode.FIRST)"Allow one retry" else "Enable observation")}},
         dismissButton={TextButton(onClick={confirm=false}){Text("Cancel")}})
+    if(confirmTurns)AlertDialog(onDismissRequest={confirmTurns=false},
+        title={Text("Allow quiet turns?",fontFamily=Serif)},
+        text={Column(Modifier.verticalScroll(rememberScrollState())){
+            Text("For eligible texts, Refuseless can receive a separate paid timing request with your message, part of the saved prompt and up to two earlier exchanges.")
+            if(chosen.checkTurn)Text("TypeSafe may also receive the message and those earlier exchanges to check a proposed pause.",Modifier.padding(top=10.dp))
+            Text("A delayed reply can use another paid request while the app is closed. Android may delay it. Answer now skips the timing decision.",Modifier.padding(top=12.dp))
+            Text("You can always send a new message. Turn taking can be disabled at any time.",Modifier.padding(top=10.dp),fontWeight=FontWeight.Medium)
+        }},
+        confirmButton={TextButton(onClick={confirmTurns=false;vm.saveReplySettings(chosen)}){Text("Allow quiet turns")}},
+        dismissButton={TextButton(onClick={confirmTurns=false}){Text("Cancel")}})
 }

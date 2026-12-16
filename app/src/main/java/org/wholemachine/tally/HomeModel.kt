@@ -62,6 +62,9 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         book?.replies?.timing ?:MessageTiming.INSTANT else MessageTiming.INSTANT
     private var saveDraft:Job? = null
     private var transport:Transport?=null
+    private var chooser by mutableStateOf<TurnTaking?>(null)
+    val choosing get()=chooser!=null
+    fun skipChoice(){chooser?.cancel();chooser=null;reviewStage=""}
     private var output:Aura?=null
     private var live:LiveSpeaker?=null
     var playing by mutableStateOf<String?>(null)
@@ -106,6 +109,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         if(next.book!=null && next.book.id != book?.id) {
             pauseDispatch()
             draft=next.book.draft
+            app.writingIn=next.book.id.takeIf{draft.isNotBlank()}
             photo=null
             prompt=next.book.prompt
             page=when {
@@ -139,6 +143,8 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         if(!parts.fits(s)) { info="A complete letter can be up to 100,000 characters."; return }
         val id=book?.id ?: return
         draft=s
+        app.writingIn=id.takeIf{s.isNotBlank()}
+        if(s.isNotBlank() && book?.resting?.pause?.live==true)stopWaiting()
         saveDraft?.cancel()
         saveDraft=viewModelScope.launch(io) { delay(320); db.putDraft(id,s) }
     }
@@ -162,6 +168,11 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         pauseDispatch()
         val previous=app.switches.off
         app.switches.save(disabled)
+        if(!app.allows(Module.TURNS)){
+            chooser?.cancel()
+            stopWaiting()
+        }
+        if(!app.allows(Module.TURN_CHECK))chooser?.cancel()
         if(!app.allows(Module.REVIEW) || !app.allows(Module.STYLE) || !app.allows(Module.MEMORY))app.reviewer.interrupt()
         if(app.meeting.value.active) {
             if(!app.allows(Module.MEETING))MeetingService.send(app,MeetingService.END)
@@ -300,10 +311,11 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         }
     }
     fun photo(uri:Uri)=runLocal {
+        stopWaiting()
         try {photo=withContext(io){pictures.add(uri)}}
         catch (_:Exception){problem="Couldn’t read that image. Try another photo."}
     }
-    private fun canDispatch()=page==Page.CHAT && !busy && !sending && playing==null &&
+    private fun canDispatch()=page==Page.CHAT && !busy && !sending && playing==null && app.delayedTurn.value==null &&
         app.voice.value.mode.isEmpty() && !app.meeting.value.active && book?.pending==null
 
     fun submitText(){
@@ -367,25 +379,38 @@ class HomeModel(application:Application):AndroidViewModel(application) {
             refresh()
         }
     }
-    fun send(retry:Boolean=false) {
-        if (busy || sending) return
+    fun stopWaiting() {
+        val b=book ?:return
+        val e=b.resting?.takeIf{it.pause?.live==true} ?:return
+        Delayed.cancel(app,e.id)
+        viewModelScope.launch(io){
+            if(runCatching{db.pauseReturn(b.id,e.id)}.getOrDefault(false))app.changed()
+        }
+    }
+    fun answerNow(turn:String) {
+        if(!canDispatch() || book?.resting?.id!=turn || book?.queued?.isNotEmpty()==true)return
+        send(resumeTurn=turn)
+    }
+    fun send(retry:Boolean=false,resumeTurn:String?=null) {
+        if (busy || sending || app.delayedTurn.value!=null) return
         pauseDispatch()
         val b=book ?: return
         if(latest?.keySet!=true) { toSettings();problem="Enter a key to send a letter.";return }
-        val prev=b.pending
-        if(retry!=(prev!=null))return
+        val resume=resumeTurn!=null
+        val prev=if(resume)b.resting?.takeIf{it.id==resumeTurn} ?:return else b.pending
+        if(!resume && retry!=(prev!=null))return
         val waiting=b.queued
         val extra=draft
         if(waiting.isNotEmpty() && (!canDispatch() || photo!=null || retry))return
         val text=prev?.user ?: if(waiting.isEmpty())extra else waiting.withDraft(extra).asLetter()
         if(text.length>MAX_LETTER){info="A complete letter can be up to 100,000 characters.";return}
-        val attachment=if(retry) prev?.photo else photo
+        val attachment=if(retry || resume) prev?.photo else photo
         if (text.isBlank() && attachment==null) return
         if (attachment!=null && !app.allows(Module.PHOTO)) {problem="Photo input is off. Edit the message to send just its text.";return}
         val api=Transport(app.client)
         transport=api
         val id=prev?.id ?: UUID.randomUUID().toString()
-        val saved=if(retry) draft else ""
+        val saved=if(retry || resume) draft else ""
         sending=true
         reply=""
         problem=null
@@ -396,14 +421,46 @@ class HomeModel(application:Application):AndroidViewModel(application) {
             try {
                 val prepared=withContext(io) {
                     val secret=db.secret() ?: throw RequestIssue("Replace the API key in settings.")
-                    db.begin(b.id,id,text,retry,saved,attachment,waiting,extra)
+                    if(resume){
+                        if(!db.claimAnswer(b.id,id,false,System.currentTimeMillis(),saved))
+                            throw RequestIssue("This turn has already moved on.")
+                        Delayed.cancel(app,id)
+                    }else{
+                        db.begin(b.id,id,text,retry,saved,attachment,waiting,extra)
+                        b.resting?.let{Delayed.cancel(app,it.id)}
+                    }
                     secret
                 }
                 started=true
-                if(!retry) { draft=""; photo=null }
+                if(!retry && !resume) { draft=""; photo=null;app.writingIn=null }
                 refresh()
                 jump++
                 val record=requireNotNull(book)
+                if(!retry && !resume && attachment==null && app.allows(Module.TURNS) && record.replies.chooseTurn){
+                    val pause=when(turnPath(record,text)) {
+                        TurnPath.NORMAL ->null
+                        TurnPath.REQUESTED_QUIET -> Pause(Move.QUIET,Basis.REQUEST,System.currentTimeMillis())
+                        TurnPath.ASK -> {
+                            reviewStage="Considering your message…"
+                            val picker=TurnTaking(app)
+                            chooser=picker
+                            val choice=withContext(Dispatchers.IO){picker.choose(record,text,prepared)}
+                            chooser=null
+                            reviewStage=""
+                            choice
+                        }
+                    }
+                    if(api.stopped)throw RequestIssue("Reply stopped.")
+                    if(pause!=null && app.allows(Module.TURNS) && withContext(io){db.rest(b.id,id,pause)}){
+                        finished=true
+                        if(pause.live){
+                            if(!app.allows(Module.TURNS) || runCatching{Delayed.schedule(app,b.id,id,pause.due)}.isFailure)
+                                withContext(io){db.pauseReturn(b.id,id)}
+                        }
+                        return@launch
+                    }
+                }
+                if(api.stopped)throw RequestIssue("Reply stopped.")
                 val speaker=if(latest?.typed==true && app.allows(Module.OUTPUT)) runCatching {
                     withContext(io){db.serviceKey("deepgram")}?.let{
                         LiveSpeaker(app,it).also{ s->live=s;playing=id }
@@ -460,12 +517,14 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                 reply=""
                 reviewStage=""
                 transport=null
+                chooser=null
                 sending=false
             }
         }
     }
     fun stop() {
         if(sending)app.reviewer.interrupt()
+        chooser?.cancel()
         stopReading()
         transport?.stop()
     }
@@ -541,7 +600,8 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                     append("\n\nReply\n\n").append(it.answer)
                 }
                 if(next.isNotBlank() && f.withCue(decision.pace.cue)!=f)append("\n\nOne-turn cue\n\n").append(decision.pace.cue)
-                if(next.isNotBlank())append("\n\nYour draft\n\n").append(next)
+                if(next.isNotBlank())append("\n\nYour next message\n\n").append(f.fresh)
+                else if(b.resting!=null && f.fresh.endsWith("\n\n…"))append("\n\nUnanswered text for your next message\n\n").append(f.fresh.removeSuffix("\n\n…"))
                 if(f.jpeg!=null)append("\n\nOne selected photo")
             }
         }

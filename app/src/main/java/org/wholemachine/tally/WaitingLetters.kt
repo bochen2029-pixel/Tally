@@ -18,7 +18,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 
-@Composable fun PartBubbles(parts:List<String>,answered:Boolean=false,abandoned:Boolean=false) {
+@Composable fun PartBubbles(parts:List<String>,answered:Boolean=false,abandoned:Boolean=false,considered:Boolean=false) {
     Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(5.dp)) {
         parts.forEach { words ->
             Box(Modifier.padding(start=29.dp).clip(RoundedCornerShape(18.dp,18.dp,4.dp,18.dp))
@@ -30,6 +30,7 @@ import kotlinx.coroutines.delay
             val label=when{
                 abandoned->"Saved on phone"
                 answered->"Reply received"
+                considered->"Timing decided"
                 else->"Saved on phone"
             }
             Icon(if(answered)Icons.Outlined.DoneAll else Icons.Outlined.Done,null,Modifier.size(16.dp),tint=if(answered)Leaf else Muted)

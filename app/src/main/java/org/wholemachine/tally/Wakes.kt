@@ -120,7 +120,7 @@ class AgendaWorker(ctx:Context, params:WorkerParameters):Worker(ctx,params) {
             }
             if(!app.allows(Module.FIRST))continue
             val secret=db.secret()
-            if (secret==null || book.pending!=null || book.queued.isNotEmpty()) continue
+            if (secret==null || book.pending!=null || book.queued.isNotEmpty() || book.resting?.pause?.live==true) continue
             val net=app.getSystemService(android.net.ConnectivityManager::class.java)
             if (net.activeNetwork==null) { retry=true; continue }
             if (!db.claim(p,now)) continue
@@ -132,7 +132,7 @@ class AgendaWorker(ctx:Context, params:WorkerParameters):Worker(ctx,params) {
                 }
                 val request=followUp(book,p,now,app.allows(Module.MEMORY))
                 val msg=api.receive(request,secret){}.trim()
-                val last = book.visibleHistory().lastOrNull()
+                val last = book.visibleHistory().lastOrNull{it.answer!=null}
                 if (msg.startsWith("[PASS]") || !app.allows(Module.FIRST) || (p.source.isNotBlank() && !app.allows(Module.MEMORY))) db.closePlan(p,"quiet")
                 else if (app.allows(Module.NOTE_CHECK) && p.origin=="model" && !SpeechApi(app).worthSending(p.topic,last?.let { it.user+"\n"+it.answer }.orEmpty(),msg)) db.closePlan(p,"held")
                 else if (!isStopped && app.allows(Module.FIRST) && db.closePlan(p,"written",msg,seq,request.recalled)) Wakes.notify(app,p,true)

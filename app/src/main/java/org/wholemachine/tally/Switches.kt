@@ -34,6 +34,7 @@ enum class Module(val title:String,val detail:String) {
     MEMORY("Long memory","Allow each profile to recall earlier exchanges. Turn it on for a profile in Memory."),
     STYLE("Reply length","Let each profile choose a short cue for a particular turn."),
     TIMING("Message timing","Allow several typed messages to go together. Choose timing in Reply style."),
+    TURNS("Turn taking","Allow this profile to wait or leave a message unanswered when enabled in Reply style."),
     SCHEDULE("Agenda","Local timers, to-dos and dated reminders."),
     CLOCK("Clock shortcut","Send a clear hands-free timer request to Android Clock."),
     FIRST("Initiative","Allow the agenda to plan and send letters when Write first is on."),
@@ -45,6 +46,7 @@ enum class Module(val title:String,val detail:String) {
     PROMPTER("Silent suggestions","Let DeepSeek read the meeting brief and selected transcript excerpts."),
     WATCH("JEV · meetings","Check finalized speech against the meeting brief."),
     SPOKEN_CHECK("JEV · speech","Check completeness and intent before auto-send."),
+    TURN_CHECK("JEV · turn taking","Allow a second opinion on a proposed pause. Enable it in Reply style."),
     REVIEW("JEV · replies","Allow optional observation and one pre-delivery retry. Configure in Reply style."),
     NOTE_CHECK("JEV · initiative","Review unsolicited letters before delivery."),
     LOCATE("JEV · photo","Allow Find with JEV on a selected image.")
@@ -66,6 +68,7 @@ class Switches(ctx:Context) {
         Module.LOCATE -> listOf(Module.PHOTO)
         Module.PROMPTER -> listOf(Module.MEETING,Module.INPUT)
         Module.WATCH -> listOf(Module.PROMPTER)
+        Module.TURN_CHECK -> listOf(Module.TURNS)
         else -> emptyList()
     }
     fun allows(m:Module):Boolean = m.name !in off && requires(m).all(::allows)
@@ -73,13 +76,15 @@ class Switches(ctx:Context) {
         val waiting=requires(m).filterNot(::allows)
         if(waiting.isNotEmpty())return "Turn on "+waiting.joinToString(" and "){it.title}
         return when {
-            m in setOf(Module.WATCH,Module.SPOKEN_CHECK,Module.NOTE_CHECK,Module.LOCATE,Module.REVIEW) && !s.jev ->
+            m in setOf(Module.WATCH,Module.SPOKEN_CHECK,Module.NOTE_CHECK,Module.LOCATE,Module.REVIEW,Module.TURN_CHECK) && !s.jev ->
                 "Add a TypeSafe key in Voice & JEV"
             m in setOf(Module.INPUT,Module.HOT,Module.OUTPUT,Module.OVERLAP,Module.PROMPTER,Module.CLOCK) && !s.deepgram ->
                 "Add a Deepgram key in Voice & JEV"
             (m==Module.PROMPTER || m==Module.FIRST) && !s.keySet -> "Add a Refuseless key in Settings"
             m==Module.FIRST && !s.initiative -> "Write first is off in Agenda"
             m==Module.REVIEW && s.book?.replies?.review==ReviewMode.OFF -> "Review is off for this profile"
+            m==Module.TURNS && s.book?.replies?.chooseTurn!=true -> "This profile always replies"
+            m==Module.TURN_CHECK && s.book?.replies?.checkTurn!=true -> "Optional check is off for this profile"
             m==Module.MEMORY && s.book?.memory?.enabled!=true -> "Recall is off for this profile"
             m==Module.OVERLAP && !(s.speak && s.interrupt) -> "Turn on Conversation mode in Voice & JEV"
             else -> null

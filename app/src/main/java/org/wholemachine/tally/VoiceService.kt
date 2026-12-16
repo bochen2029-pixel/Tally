@@ -89,7 +89,7 @@ class VoiceService: Service() {
             return START_NOT_STICKY
         }
         if(task!=null) return START_NOT_STICKY
-        if(app.meeting.value.active || !app.allows(Module.INPUT) || (action==HOT && !app.allows(Module.HOT))) {
+        if(app.meeting.value.active || app.delayedTurn.value!=null || !app.allows(Module.INPUT) || (action==HOT && !app.allows(Module.HOT))) {
             stopSelf()
             return START_NOT_STICKY
         }

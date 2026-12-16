@@ -158,8 +158,8 @@ private fun List<Exchange>.recentPairs(limit:Int):List<Exchange> {
 // suffix, metadata, hidden command or partial snippet is inserted into a turn.
 fun conversation(book:LetterBook, fresh:String, allow:Boolean, jpeg:String?=null,
                  budget:Int=PAST_BYTES, linked:String?=null,lane:HistoryLane?=null):Frame {
-    val history=book.visibleHistory()
-    val base=frame(book.prompt,history,fresh,budget,jpeg)
+    val (history,effective)=book.inSequence(book.visibleHistory(),fresh,linked==null && jpeg==null)
+    val base=frame(book.prompt,history,effective,budget,jpeg)
     val profile=book.memory
     if(!allow || !profile.enabled)return base
     val tail=base.pairs.recentPairs(profile.recent)
@@ -215,7 +215,7 @@ fun conversation(book:LetterBook, fresh:String, allow:Boolean, jpeg:String?=null
             if(chosen.size==2)break
         }
         if(chosen.isEmpty())return recent
-        val past=history.filter{it.id in chosen}
+        val past=book.letters.filter{it.id in chosen}
         recent.copy(pairs=past+tail,omitted=omitted-past.size,
             recalled=past.map{Recall(it.id,chosen.getValue(it.id))})
     } catch(_:Exception) { recent }

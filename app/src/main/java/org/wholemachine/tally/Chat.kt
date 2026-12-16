@@ -44,13 +44,21 @@ import androidx.compose.ui.graphics.asImageBitmap
     val older by remember { derivedStateOf { list.firstVisibleItemIndex>0 || list.firstVisibleItemScrollOffset>220 } }
     val voice by vm.app.voice.collectAsState()
     val meeting by vm.app.meeting.collectAsState()
-    val free=!vm.sending && !vm.busy && voice.mode.isEmpty() && vm.playing==null && !meeting.active
+    val delayed by vm.app.delayedTurn.collectAsState()
+    val free=!vm.sending && !vm.busy && voice.mode.isEmpty() && vm.playing==null && !meeting.active && delayed==null
     val waiting=book.queued.isNotEmpty() && !vm.sending
     val grouping=vm.timing!=MessageTiming.INSTANT && vm.photo==null
     LaunchedEffect(fullPhoto,sky) {if(fullPhoto!=null || sky!=null)vm.pauseDispatch()}
     val mic=rememberMicrophone(vm)
     val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(vm::photo) }
     LaunchedEffect(vm.jump,book.id) { if(book.letters.isNotEmpty() || waiting) list.scrollToItem(0) }
+    // A keyed reverse list keeps its old anchor when a background letter arrives.
+    // Capture the reading position before measurement shifts the old item to index 1.
+    val newest=book.letters.lastOrNull()?.id
+    val followNewest=remember(book.id,newest) { !list.isScrollInProgress && !list.canScrollBackward }
+    LaunchedEffect(book.id,newest) {
+        if(newest!=null && followNewest && !list.isScrollInProgress) list.scrollToItem(0)
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal=10.dp).heightIn(min=62.dp),verticalAlignment=Alignment.CenterVertically) {
             Action(Icons.Outlined.AutoStories,"Library",free){vm.page=Page.LIBRARY}
@@ -101,7 +109,7 @@ import androidx.compose.ui.graphics.asImageBitmap
                     items(book.letters.asReversed(),key={it.id}) { e ->
                         Column(Modifier.fillMaxWidth()) {
                             if(e.parts.isNotEmpty()){
-                                PartBubbles(e.parts,answered=e.answer!=null,abandoned=e.abandoned)
+                                PartBubbles(e.parts,answered=e.answer!=null,abandoned=e.abandoned,considered=e.unanswered && e.pause?.basis!=Basis.REQUEST)
                                 Spacer(Modifier.height(12.dp))
                             }else if (!e.outgoing) {
                                 Box(Modifier.padding(start=30.dp).align(Alignment.End).clip(RoundedCornerShape(18.dp,18.dp,4.dp,18.dp))
@@ -118,9 +126,11 @@ import androidx.compose.ui.graphics.asImageBitmap
                                 }
                                 Spacer(Modifier.height(16.dp))
                             }
-                            if(e.abandoned) {
+                            if(e.unanswered) {
+                                PauseReceipt(vm,e,book.resting?.id==e.id,free,delayed==e.id)
+                            } else if(e.abandoned) {
                                 Minor("Set aside · excluded from context",Modifier.align(Alignment.End))
-                            } else if (e.answer!=null || (e.canResume && (vm.sending || voice.mode.isNotEmpty()))) {
+                            } else if (e.answer!=null || (e.canResume && (vm.sending || voice.mode.isNotEmpty() || delayed==e.id))) {
                                 Row(verticalAlignment=Alignment.CenterVertically) {
                                     val gesture=when {
                                         !motion -> Motion.STILL
@@ -132,6 +142,8 @@ import androidx.compose.ui.graphics.asImageBitmap
                                         Mark(Modifier.size(21.dp),motion=gesture)
                                     } else Mark(Modifier.size(21.dp),motion=gesture)
                                     if(e.outgoing) Minor("Revisited",Modifier.padding(start=9.dp),Clay)
+                                    if(e.answer!=null && e.pause?.claimed==true)
+                                        Minor(if(e.pause.state==PauseState.AUTOMATIC)"Delayed reply" else "On request",Modifier.padding(start=9.dp),Clay)
                                     val recalled=book.memory.receipts[e.id].orEmpty()
                                     if(recalled.isNotEmpty() && vm.app.allows(Module.MEMORY)){
                                         TextButton(enabled=free,onClick={vm.openMemory(e.id)}){
@@ -151,6 +163,11 @@ import androidx.compose.ui.graphics.asImageBitmap
                                 if(body.isEmpty()) {
                                     LinearProgressIndicator(Modifier.width(42.dp).height(2.dp),color=Leaf,trackColor=Tint)
                                     if(vm.sending && vm.reviewStage.isNotEmpty())Minor(vm.reviewStage,Modifier.padding(top=6.dp))
+                                    if(vm.choosing)TextButton(onClick=vm::skipChoice){Text("Answer now")}
+                                    if(delayed==e.id)Row(verticalAlignment=Alignment.CenterVertically){
+                                        Minor("Writing a reply…")
+                                        TextButton(onClick={Delayed.cancel(vm.app,e.id)}){Text("Stop")}
+                                    }
                                 }
                                 else SelectionContainer { Text(body,color=Ink,fontFamily=Serif,fontSize=18.sp,lineHeight=28.sp) }
                             } else if(e.canResume) {
@@ -203,7 +220,7 @@ import androidx.compose.ui.graphics.asImageBitmap
                     decorationBox={ input ->
                         Box {
                             if(vm.draft.isEmpty())Text(when {
-                                vm.sending -> "Receiving…"
+                                vm.sending || delayed!=null -> "Receiving…"
                                 pending -> "Retry or edit above"
                                 attached!=null -> "Add a note…"
                                 waiting || vm.filing!=null -> "Add another part…"
