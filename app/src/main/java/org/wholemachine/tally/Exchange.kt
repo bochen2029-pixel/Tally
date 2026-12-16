@@ -32,7 +32,8 @@ data class LetterBook(val id: String, val prompt: String, val letters: List<Exch
 }
 data class Frame(val prompt: String, val pairs: List<Exchange>, val fresh: String, val omitted: Int,
                  val jpeg: String? = null, val limit: Int = 8192, val jsonOnly: Boolean = false,
-                 val recalled:List<Recall> = emptyList(),val archiveNote:String="",val recordingRefs:String="",val webRefs:String="") {
+                 val recalled:List<Recall> = emptyList(),val archiveNote:String="",val recordingRefs:String="",val webRefs:String="",
+                 val webInstruction:String="") {
     fun body(): String = buildJsonObject {
         put("model", MODEL)
         put("stream", true)
@@ -48,7 +49,7 @@ data class Frame(val prompt: String, val pairs: List<Exchange>, val fresh: Strin
                 put("role", role)
                 put("content", content)
             }
-            line("system", prompt)
+            line("system", webSystem())
             var last: String? = null
             for (it in pairs) {
                 if (it.outgoing) {

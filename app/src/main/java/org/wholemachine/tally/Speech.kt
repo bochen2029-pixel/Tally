@@ -76,12 +76,12 @@ class SpeechSegment(val handsFree:Boolean,private val floor:Double=190.0,private
 
 fun removeWake(s:String):String = s.replaceFirst(Regex("""(?i)^\s*(?:(hey|hi|hay|hello)[,!.?\s-]+)?(?:tally|tali|talley|telly|tallie|talia)\b[,!.?\s:-]*"""),"").trim()
 
-class SpeechApi(private val app:TallyApp) {
+class SpeechApi(private val app:TallyApp,private val judgeMs:Long=16000L) {
     @Volatile private var network:Call?=null
     @Volatile private var cancelled=false
     fun cancel(){cancelled=true;network?.cancel()}
     private fun call(service:String,request:Request):JsonObject {
-        val call=app.client.newBuilder().callTimeout(if(service=="JEV") 16L else 75L,TimeUnit.SECONDS).build()
+        val call=app.client.newBuilder().callTimeout(if(service=="JEV") judgeMs else 75000L,TimeUnit.MILLISECONDS).build()
             .newCall(request)
         network=call
         if(cancelled) throw RequestIssue("Voice stopped.")
@@ -141,7 +141,10 @@ class SpeechApi(private val app:TallyApp) {
         val req=Request.Builder().url("https://api.typesafe.ai/v1/systemone").header("Authorization","Bearer $key")
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
         val answers=call("JEV",req).getValue("answers").jsonObject
-        return tests.keys.associateWith { answers[it]?.jsonObject?.get("noul")?.jsonPrimitive?.doubleOrNull ?: 0.0 }
+        return tests.keys.associateWith { k->
+            val score=answers[k]?.jsonObject?.get("noul")?.jsonPrimitive
+            score?.takeUnless{it.isString}?.doubleOrNull?.takeIf{it in 0.0..1.0} ?:0.0
+        }
     }
     fun addressed(utterance:String,continuation:Boolean=false):Boolean {
         val key=app.tape.serviceKey("jev") ?: return true

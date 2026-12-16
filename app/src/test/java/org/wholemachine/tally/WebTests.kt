@@ -7,6 +7,100 @@ import org.junit.Test
 
 class WebTests {
     val both=WebAccess(true,true)
+    val auto=WebAccess(true,false,true,90,true)
+    @Test fun naturalPhrasingAndBoundaries(){
+        for(s in listOf("Actually, could you please search online and find moon rocks?",
+                "Hey, Tally. Please look up moon rocks online.",
+                "Do a web search for moon rocks", "Use web search to find moon rocks!",
+                "I was wondering if you could check online for moon rocks.",
+                "Find moon rocks on the internet.")){
+            assertEquals(s,"moon rocks",requestedWeb(s)?.term)
+        }
+        assertEquals("When did Apollo 13 land",requestedWeb("When did Apollo 13 land? Please look that up.")?.term)
+        for(s in listOf("No search online, thanks.", "‘Search for a book’ is a phrase.",
+            "I sent a private note. Search online.", "What was my flight? Look it up.",
+            "Google released an update.", "Actually, don't go online.", "Can you search online?",
+            "Don't use the web to check the news.", "Look up my recordings", "Search the web for that.",
+            "Searching online is slow.", "The page said search online for this.")){
+            assertNull(s,requestedWeb(s))
+        }
+        assertTrue(requestedWeb("Look up the moon")!!.blocked(WebAccess(),true)!!.contains("off"))
+        assertTrue(requestedWeb("Look up the moon")!!.blocked(both,false)!!.contains("DeepSeek"))
+    }
+    @Test fun voteCanOnlyUseACurrentPublicQuestion(){
+        val q="What was the exact speed of Apollo 13 on reentry?"
+        for(s in listOf(q,"Tell me more about the Voyager probes","When was the first edition of Moby Dick published?")){
+            assertTrue(s,canCheckSearch(s,auto))
+            assertEquals(WebIntent(false,s),inferredSearch(s,auto,.9))
+            for(score in listOf(null,-1.0,.899,1.01,Double.NaN))assertNull(inferredSearch(s,auto,score))
+        }
+        assertFalse(canCheckSearch(q,both))
+        assertFalse(canCheckSearch(q,auto.copy(search=false)))
+        for(s in listOf("Did I save any new recordings?", "Can you search online?", "Don't search. "+q,
+            "I have a secret. "+q,"When is our next meeting?", "Please stay offline. "+q,
+            "What was in that transcript?", "What about the calendar?", "What is the latest password?",
+            "What is this? https://example.org/", "Tell me a story about Apollo 13",q+"\nDetails", "hello")){
+            assertFalse(s,canCheckSearch(s,auto))
+        }
+        assertTrue(agreesToSearch("""{"action":"search"}"""))
+        for(s in listOf("search","garbled","""{"action":"chat"}""","""{"action":"search","term":"other"}"""))
+            assertFalse(agreesToSearch(s))
+        assertTrue(decisionFrame(q).pairs.isEmpty())
+        assertTrue(decisionFrame(q).jsonOnly)
+    }
+    @Test fun groundedEvidenceIsOneTurnOnlyAcrossProviders(){
+        val original=frame("A saved voice",emptyList(),"Search online for rail schedules")
+        val turn=original.withWeb(listOf(WebHit("Schedule","https://example.org","A morning train","2026-02-10")))
+        for(host in ModelHost.entries){
+            val data=turn.envelope(ModelRoute(host))
+            for(phrase in listOf("A saved voice","completed a live web search","A morning train","2026-02-10",original.fresh))
+                assertTrue(host.name,data.contains(phrase))
+        }
+        assertEquals(original.prompt,turn.prompt)
+        assertEquals(original.prompt,original.webSystem())
+        assertFalse(turn.webRefs.contains("A morning train"))
+        val capability=original.withWebAwareness("Can you search online?",both,true)
+        assertTrue(capability.webSystem().contains("web search is available"))
+        assertTrue(capability.webSystem().contains("No results"))
+        assertEquals(original,original.withWebAwareness("Hello",both,true))
+    }
+    @Test fun readerAndDisplayReceiveOnlyAnswerText(){
+        val pace=ReplyPace()
+        val data="📚"+"abc".repeat(500)
+        var shown=pace.advance(data,0,.00015)
+        assertTrue(shown<data.length)
+        for(n in 0..24){
+            shown=pace.advance(data,shown,.016,.36-n*.016)
+            assertFalse(shown>0 && data[shown-1].isHighSurrogate())
+        }
+        assertEquals(data.length,shown)
+        val parts=mutableListOf<String>()
+        val p=Phraser{parts+=spokenWeb(it)}
+        p.push("Yes. They cost 2.",1)
+        assertEquals(listOf("Yes."),parts)
+        p.push("95 [1, 2] today. [3]",2)
+        p.finish()
+        assertEquals("They cost 2.95 today.",parts.last())
+    }
+    @Test fun advertisedRefuselessEffortIsOptional(){
+        val sample=frame("My prompt",emptyList(),"Hello")
+        val route=ModelRoute()
+        assertEquals(listOf("auto"),route.offeredModes(emptyMap()))
+        val page=modelPage("""{"data":[{"id":"$MODEL","reasoning_efforts":["off","high","unknown"]}]}""",Wire.CHAT)
+        assertEquals(listOf("auto","off","high"),route.offeredModes(page.efforts))
+        assertFalse(sample.envelope(route).contains("reasoning_effort"))
+        for(level in listOf("off","high")){
+            val wire=Json.parseToJsonElement(sample.envelope(route.copy(effort=level))).jsonObject
+            assertEquals(JsonPrimitive(level),wire["reasoning_effort"])
+            assertEquals(JsonPrimitive(true),wire["stream"])
+            assertEquals(listOf("auto",level),route.copy(effort=level).offeredModes(emptyMap()))
+        }
+        assertNotNull(route.copy(effort="medium").issue())
+    }
+    @Test fun conversationalSearchFromPhone(){
+        val line="Actually, search online and find news about the latest deep seek AI model."
+        assertEquals(WebIntent(false,"news about the latest DeepSeek AI model"),webIntent(line,both))
+    }
     @Test fun onlyDirectRequests(){
         assertEquals(WebIntent(false,"bookshops in Austin"),webIntent("Can you search the web for bookshops in Austin",both))
         assertEquals(WebIntent(false,"paperbacks"),webIntent("Please look up paperbacks",both))

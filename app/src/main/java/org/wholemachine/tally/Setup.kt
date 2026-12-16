@@ -113,7 +113,15 @@ import kotlinx.coroutines.*
                     (if(vm.app.allows(Module.STYLE))vm.book?.replies?.length?.title else "Original").orEmpty()+" · Timing and optional JEV review",
                     Icons.Outlined.Forum){if(!vm.busy && !vm.sending)vm.page=Page.REPLIES}
                 if(vm.app.allows(Module.PHOTO))Options("Hands-free photos","Permissions, listening and automatic close-ups",Icons.Outlined.PhotoCamera){vm.page=Page.PHOTO_SETUP}
-                if(vm.app.allows(Module.SEARCH) || vm.app.allows(Module.FETCH))Options("Web access","Search and read pages with DeepSeek",Icons.Outlined.Language){vm.webSettings=true}
+                if(vm.app.allows(Module.SEARCH) || vm.app.allows(Module.FETCH)){
+                    val access=vm.app.webAccess(vm.book!!.id)
+                    val hasDirect=vm.latest?.routes?.saved?.any{it.host==ModelHost.DEEPSEEK}==true
+                    Options("Web access",when{
+                        !hasDirect->"Set up a direct DeepSeek key"
+                        !access.search && !access.fetch->"Key saved · Search and page reading off"
+                        else->listOfNotNull(if(access.search)"Search on" else null,if(access.fetch)"Read on" else null,if(access.auto)"Auto" else null,if(access.auto && access.jev)"JEV "+access.threshold+"%" else null).joinToString(" · ")
+                    },Icons.Outlined.Language){vm.webSettings=true}
+                }
                 if(vm.app.allows(Module.MEMORY))Options("Memory",
                     if(vm.book?.memory?.enabled==true)"Long memory on · inspect earlier letters" else "Choose what this profile can recall",
                     Icons.Outlined.Bookmarks){vm.openMemory()}

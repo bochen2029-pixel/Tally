@@ -30,10 +30,11 @@ import android.content.Context
 enum class Module(val title:String,val detail:String) {
     PHOTO("Photo input","Attach a picture to a letter."),
     SEARCH("Web search","Allow explicit searches with a direct DeepSeek key. Enable per profile in Web access."),
+    AUTO_SEARCH("Automatic search","Let your model decide if a public question needs sources. Enable per profile in Web access."),
     FETCH("Read web pages","Read a public URL you supply. Enable per profile in Web access."),
     CAMERA("Camera","Take a photo in Tally, including explicit hands-free requests while chat is open."),
     SKY("Lake light","See the lake now or in the light of an earlier letter."),
-    MOTION("Moving mark","A small ripple in the newest tally mark. It quickens while Tally writes."),
+    MOTION("Moving mark","Animate the tally mark and smooth bursts of incoming text. Turn off for immediate updates."),
     MEMORY("Long memory","Allow each profile to recall earlier exchanges. Turn it on for a profile in Memory."),
     STYLE("Reply length","Let each profile choose a short cue for a particular turn."),
     TIMING("Message timing","Allow several typed messages to go together. Choose timing in Reply style."),
@@ -51,6 +52,7 @@ enum class Module(val title:String,val detail:String) {
     ARCHIVE("Recording recall","Allow this profile to use matching captions in chat when enabled in Search recordings."),
     PROMPTER("Silent suggestions","Let your AI provider read the meeting brief and selected transcript excerpts."),
     WATCH("JEV · meetings","Check finalized speech against the meeting brief."),
+    WEB_CHECK("JEV · web","Allow an optional check for questions needing current web information."),
     SPOKEN_CHECK("JEV · speech","Check completeness and intent before auto-send."),
     TURN_CHECK("JEV · turn taking","Allow a second opinion on a proposed pause. Enable it in Reply style."),
     REVIEW("JEV · replies","Allow optional observation and one pre-delivery retry. Configure in Reply style."),
@@ -74,6 +76,8 @@ class Switches(ctx:Context) {
         Module.LOCATE,Module.CAMERA -> listOf(Module.PHOTO)
         Module.PROMPTER -> listOf(Module.MEETING,Module.INPUT)
         Module.WATCH -> listOf(Module.PROMPTER)
+        Module.AUTO_SEARCH -> listOf(Module.SEARCH)
+        Module.WEB_CHECK -> listOf(Module.AUTO_SEARCH)
         Module.ARCHIVE -> listOf(Module.MEETING)
         Module.INVITES -> listOf(Module.MEETING)
         Module.ROOM -> listOf(Module.OUTPUT,Module.PROMPTER,Module.WATCH)
@@ -85,7 +89,7 @@ class Switches(ctx:Context) {
         val waiting=requires(m).filterNot(::allows)
         if(waiting.isNotEmpty())return "Turn on "+waiting.joinToString(" and "){it.title}
         return when {
-            m in setOf(Module.WATCH,Module.SPOKEN_CHECK,Module.NOTE_CHECK,Module.LOCATE,Module.REVIEW,Module.TURN_CHECK) && !s.jev ->
+            m in setOf(Module.WATCH,Module.WEB_CHECK,Module.SPOKEN_CHECK,Module.NOTE_CHECK,Module.LOCATE,Module.REVIEW,Module.TURN_CHECK) && !s.jev ->
                 "Add a TypeSafe key in Voice & JEV"
             m in setOf(Module.INPUT,Module.HOT,Module.OUTPUT,Module.OVERLAP,Module.PROMPTER,Module.CLOCK) && !s.deepgram ->
                 "Add a Deepgram key in Voice & JEV"

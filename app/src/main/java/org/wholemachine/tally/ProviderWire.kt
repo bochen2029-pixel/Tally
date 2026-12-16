@@ -9,8 +9,8 @@ internal fun JsonObject.stringAt(k:String)=(this[k] as? JsonPrimitive)?.contentO
 private fun JsonObject.block(k:String)=this[k] as? JsonObject
 private fun JsonObject.list(k:String)=this[k] as? JsonArray ?:JsonArray(emptyList())
 
-// Tally owns the dialogue. Each request carries a complete turn with an
-// unmodified system prompt and the selected context, in chronological order.
+// Tally owns the dialogue. Each request carries a complete turn with a
+// saved persona, optional transient tool status and selected context.
 private fun Frame.turns(wire:Wire)=buildJsonArray {
     for(message in messages().drop(1)){
         val m=message.jsonObject
@@ -43,7 +43,7 @@ private fun Frame.turns(wire:Wire)=buildJsonArray {
 }
 
 fun Frame.envelope(r:ModelRoute):String{
-    if(r.host==ModelHost.REFUSELESS && r.model==MODEL)return body()
+    if(r.host==ModelHost.REFUSELESS && r.model==MODEL && r.effort=="auto")return body()
     return buildJsonObject {
         if(r.protocol!=Wire.GEMINI){
             put("model",r.model)
@@ -65,10 +65,13 @@ fun Frame.envelope(r:ModelRoute):String{
                 if(r.host==ModelHost.DEEPSEEK){
                     if(jsonOnly || effort=="none")putJsonObject("thinking"){put("type","disabled")}
                     else if(effort!=null)put("reasoning_effort",effort)
-                }else if(jsonOnly && r.host==ModelHost.REFUSELESS)put("reasoning_effort","off")
+                }else if(r.host==ModelHost.REFUSELESS){
+                    if(jsonOnly)put("reasoning_effort","off")
+                    else if(effort!=null)put("reasoning_effort",effort)
+                }
             }
             Wire.RESPONSES->{
-                put("instructions",prompt)
+                put("instructions",webSystem())
                 put("input",turns(r.protocol))
                 put("store",false)
                 put("max_output_tokens",cap)
@@ -76,13 +79,13 @@ fun Frame.envelope(r:ModelRoute):String{
                 if(jsonOnly)putJsonObject("text"){putJsonObject("format"){put("type","json_object")}}
             }
             Wire.MESSAGES->{
-                put("system",prompt)
+                put("system",webSystem())
                 put("messages",turns(r.protocol))
                 put("max_tokens",cap)
                 if(effort!=null)putJsonObject("output_config"){put("effort",effort)}
             }
             Wire.GEMINI->{
-                putJsonObject("systemInstruction"){putJsonArray("parts"){addJsonObject{put("text",prompt)}}}
+                putJsonObject("systemInstruction"){putJsonArray("parts"){addJsonObject{put("text",webSystem())}}}
                 put("contents",turns(r.protocol))
                 putJsonObject("generationConfig"){
                     put("maxOutputTokens",cap)
@@ -103,6 +106,8 @@ fun ChatAccount.post(frame:Frame):Request{
     val request=route.request(path,key)
     if(route.protocol==Wire.GEMINI)request.url(route.url(path).newBuilder().addQueryParameter("alt","sse").build())
     return request.header("Accept","text/event-stream")
+        .header("Accept-Encoding","identity")
+        .header("Cache-Control","no-cache, no-transform")
         .post(frame.envelope(route).toRequestBody("application/json; charset=utf-8".toMediaType())).build()
 }
 
@@ -179,7 +184,6 @@ class ProviderStream(private val wire:Wire){
                     if(segment.stringAt("thought")=="true")"" else segment.stringAt("text").orEmpty()
                 }
             }
-            else->null
         }
         if(part.isNullOrEmpty())return null
         visible.append(part)

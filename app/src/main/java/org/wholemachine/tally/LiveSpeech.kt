@@ -101,9 +101,9 @@ class Phraser(private val publish:(String)->Unit) {
         pending.append(piece)
         lastFeed=time
         while(pending.isNotEmpty()){
-            val min=if(first)12 else 130
-            val cap=if(first)120 else 360
-            val end=pending.indexOfFirstFrom(min-1) { it in ".?!。！？\n" || (first && pending.length>56 && it in ",;:") }
+            val min=if(first)4 else 130
+            val cap=if(first)92 else 360
+            val end=pending.indexOfFirstFrom(min-1) { it in ".?!。！？\n" || (first && pending.length>44 && it in ",;:") }
             val pos=when {
                 end>=0 && end<cap -> end+1
                 pending.length>=cap -> {
@@ -123,9 +123,9 @@ class Phraser(private val publish:(String)->Unit) {
         return -1
     }
     fun idle(now:Long) {
-        if(first && now-lastFeed>500 && pending.length>=20) {
+        if(first && now-lastFeed>240 && pending.length>=16) {
             val stop=pending.indexOfLast { it.isWhitespace() }
-            if(stop>12)publishUpTo(stop+1)
+            if(stop>=10)publishUpTo(stop+1)
         }
     }
     fun finish(){ if(pending.isNotEmpty())publishUpTo(pending.length) }
@@ -138,7 +138,8 @@ class Phraser(private val publish:(String)->Unit) {
 
 // One bidirectional socket for a response. Model read, synthesis, and playback
 // each run independently, so a slow speaker cannot back-pressure the LLM reader.
-class LiveSpeaker(private val app:TallyApp,private val key:String,private val style:ReplySettings=ReplySettings()) : WebSocketListener() {
+class LiveSpeaker(private val app:TallyApp,private val key:String,private val style:ReplySettings=ReplySettings(),
+                  @Volatile var webReply:Boolean=false) : WebSocketListener() {
     private val pieces=LinkedBlockingQueue<String>()
     private val sounds=LinkedBlockingQueue<ByteString>(1024)
     private val ack=Semaphore(0)
@@ -182,7 +183,8 @@ class LiveSpeaker(private val app:TallyApp,private val key:String,private val st
         val pending=ArrayDeque<Pair<Long,Int>>()
         try {
             val phraser=Phraser { raw ->
-                val part=style.forReader(raw)
+                val part=style.forReader(if(webReply)spokenWeb(raw) else raw)
+                if(part.isBlank())return@Phraser
                 if(failed || stopped)throw InterruptedException()
                 if(ws==null) {
                     ws=app.socket(Request.Builder()

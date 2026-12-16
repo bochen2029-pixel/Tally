@@ -47,6 +47,13 @@ class Fixtures:TallyApp() {
     @Volatile var denyModels=false
     @Volatile var webRequest=""
     @Volatile var denyWeb=false
+    @Volatile var split:HeldStream?=null
+    @Volatile var webScore=0.95
+    @Volatile var webDecision="search"
+    @Volatile var webDecisions=0
+    @Volatile var webJudgeBody=""
+    @Volatile var webDecisionBody=""
+    @Volatile var webJudgeStatus=200
     @Volatile var voiceDelay=0L
     @Volatile var adviceAttempts=0
     val room=java.util.concurrent.ConcurrentLinkedQueue<String>()
@@ -183,6 +190,10 @@ class Fixtures:TallyApp() {
                 require(req.header("Authorization")=="Bearer deep-fixture")
                 webRequest=String(b)
                 if(denyWeb)code=401
+                if(webRequest.contains("Apollo 13") || webRequest.contains("DeepSeek AI model")){
+                    return@addInterceptor Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(code)
+                        .message("fixture").body("""{"results":[{"title":"Sample source","url":"https://example.org/report","summary":"Check the publication date against the actual event.","date":"2026-12-14T00:00:00Z"}]}""".toResponseBody("application/json".toMediaType())).build()
+                }
                 when(req.url.encodedPath){
                     "/v1/tools/search" -> """{"results":[{"title":"The Night Shelf · Store hours","url":"https://example.org/hours","summary":"The shop opens at sunset and closes at midnight."},{"title":"Books at the station","url":"https://example.org/station","snippet":"The shop is inside the station."}]}"""
                     "/v1/tools/fetch" -> """{"title":"The Night Shelf · Store hours","content":"The shop opens at sunset and closes at midnight."}"""
@@ -209,7 +220,18 @@ class Fixtures:TallyApp() {
                 require(req.header("Authorization")=="Bearer test-chat")
                 if(failed) code=401
                 val system=root["messages"]!!.jsonArray.first().jsonObject.getValue("content").jsonPrimitive.content
+                if(split!=null && !root.containsKey("response_format")){
+                    require(root["stream"]==JsonPrimitive(true))
+                    return@addInterceptor Response.Builder().request(req).protocol(Protocol.HTTP_1_1)
+                        .code(200).message("fixture").body(split!!).build()
+                }
                 val answer=when {
+                    system.startsWith("Decide whether a live web search")->{
+                        webDecisions++
+                        webDecisionBody=last.jsonPrimitive.content
+                        """{"action":"$webDecision"}"""
+                    }
+                    system.contains("completed a live web search") && last.jsonPrimitive.content.contains("Sample source") -> "One date matters here. [1]"
                     system.startsWith("Interpret one owner's") -> {
                         invitationCount++
                         val input=Json.parseToJsonElement(last.jsonPrimitive.content).jsonObject["utterance"]!!.jsonPrimitive.content
@@ -281,7 +303,11 @@ class Fixtures:TallyApp() {
                 val v=if(approved) "0.95" else "0.05"
                 val questions=if(req.body?.contentType()?.subtype=="json")
                     Json.parseToJsonElement(String(b)).jsonObject["questions"]?.jsonObject else null
-                if(questions?.containsKey("opening")==true) {
+                if(questions?.containsKey("search")==true) {
+                    webJudgeBody=String(b)
+                    code=webJudgeStatus
+                    """{"answers":{"search":{"noul":$webScore}}}"""
+                } else if(questions?.containsKey("opening")==true) {
                     floorChecks++
                     val open=if(allowFloor)0.96 else 0.2
                     """{"answers":{"opening":{"noul":$open},"helpful":{"noul":0.97},"relevant":{"noul":0.98}}}"""

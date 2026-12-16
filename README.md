@@ -2,9 +2,9 @@
 
 **Write to an AI today, pick up the conversation tomorrow, and see which earlier letters came back.** Tally keeps each correspondence in SQLite on your Android phone. You choose the voice, decide what stays in context and can look at the exact text before you send it.
 
-**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.8.0/Tally-0.8.0.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.8.0/Tally-0.8.0.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.8.0)
+**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.8.1/Tally-0.8.1.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.8.1/Tally-0.8.1.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.8.1)
 
-Android 8 or newer · Version 0.8.0 · MIT-licensed source
+Android 8 or newer · Version 0.8.1 · MIT-licensed source
 
 | A voice of your own | A remembered detail | Room for quiet |
 | :---: | :---: | :---: |
@@ -21,9 +21,9 @@ Android 8 or newer · Version 0.8.0 · MIT-licensed source
 
 *Screenshots from the Android emulator use fictional conversations and simulated provider replies.*
 
-## New in 0.8.0
+## New in 0.8.1
 
-Keep your existing conversation and change its AI provider. Use a direct DeepSeek key to search the web or read a page even if a different service writes the reply.
+Ask Tally to search in your own words, or let her decide when a question deserves a lookup. Try the globe beside the message field. Results arrive as one answer with sources. With Deepgram on, Tally can speak the first phrase while the rest is still coming in.
 
 | Pick a provider | Ask for a search | Check the results |
 | :---: | :---: | :---: |
@@ -45,11 +45,11 @@ Give Tally a meeting brief in your own words, decide whether she listens, writes
 
 </details>
 
-The [illustrated phone guide](docs/Tally-Phone-Guide.pdf) covers providers and web tools on pages 7–10, photos on pages 28–30, meeting invitations on pages 32–38 and recording search on pages 40–41.
+The [illustrated phone guide](docs/Tally-Phone-Guide.pdf) covers providers and web tools on pages 7–10, photos on pages 28–30, meeting invitations on pages 32–38, recording search on pages 40–41, automatic search on page 44 and live replies on page 45.
 
 ## Start on your phone
 
-1. Download **Tally-0.8.0.apk** or extract it from **Tally-0.8.0.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
+1. Download **Tally-0.8.1.apk** or extract it from **Tally-0.8.1.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
 2. Open the APK in Downloads. If Android asks, allow installation from that source and turn the permission off again afterward.
 3. Bring your own AI provider key. [Refuseless](https://docs.refuseless.com/quickstart) is the default. Tally connects directly from the phone using your account and credit. No personal VM, VPN or relay is required.
 
@@ -57,11 +57,11 @@ Deepgram adds dictation and spoken replies. TypeSafe JEV can check selected deci
 
 Even a single “hi” has a receipt. One check means saved on your phone. Two green checks and **Read** mean a reply started or the model chose a pause or quiet ending. Auto passes simple greetings through unchanged.
 
-Prefer fewer dashes? Turn on **Settings → Reply style → Remove em dashes**, then tap **Save reply style**. This local setting changes how this profile’s replies appear in chat and sound in speech. It works on earlier replies too. Your own messages, original tape and prompt stay unchanged. See pages 2 and 8 of the [phone guide](docs/Tally-Phone-Guide.pdf).
+Prefer fewer dashes? Turn on **Settings → Reply style → Remove em dashes**, then tap **Save reply style**. This local setting changes how this profile’s replies appear in chat and sound in speech. It works on earlier replies too. Your own messages, original tape and prompt stay unchanged. See page 12 of the [phone guide](docs/Tally-Phone-Guide.pdf).
 
 ## Providers and models
 
-Tally keeps its original Refuseless default, `deepseek-v4.1-flash-abliterated-fast`. A 0.7 installation keeps that connection. Use your own key for each service. No key ships with the app.
+Tally keeps its original Refuseless default, `deepseek-v4.1-flash-abliterated-fast`. Upgrading preserves your saved connection. Use your own key for each service. No key ships with the app.
 
 1. Paste a key under **AI provider key**. A recognizable prefix suggests a provider locally. If several providers could issue a key like yours, tap the green row and choose the destination. A suggested provider still needs a valid key.
 2. Check the provider and endpoint. **List models → List now** asks that service for its catalog without sending your conversation. Choose an available chat model or type its ID. A listing does not guarantee access to a specific model or feature.
@@ -81,13 +81,26 @@ One encrypted connection per provider is kept on this phone, shared by profiles.
 
 ## Web access
 
-Both tools start off. Go to **Settings → Web access** for the current profile. Enable **Search the web**, **Read a page** or both. A saved direct DeepSeek key works for both tools. If you normally chat through another provider, add a separate direct DeepSeek key here. Saving that key does not switch the chat model.
+Open **Settings → Web access** in the profile you’re using. Turn on **Search the web**, add a **direct DeepSeek key** if you don’t have one saved, then tap **Save web access**. You can keep Refuseless as the chat provider. Saving a key alone leaves the tools off.
 
-- Try “Search the web for night trains to Chicago” in chat or in general hands-free mode. The app sends the search words to DeepSeek.
-- Type “Read https://example.org/ and summarize the page.” Tally sends that public URL to DeepSeek. Avoid confidential, signed, private and authenticated links. Some pages cannot be read.
-- The active chat provider receives the question, ordinary conversation context and the retrieved excerpts. Tap **Web sources** under the reply for the actual titles and URLs. Only tap a source if you trust its destination. Verify claims in the original pages. Search results and generated replies can be wrong.
+- Type “Actually, search online and find news about night trains.” For hands-free, tap the ear and start with “Hey Tally.” Explicit searches go directly to DeepSeek without waiting for a model to decide.
+- Or tap the **globe**, enter your topic and choose **Use in message**. Check the preview and send. If a tool is off, tap the notice to open Web access.
+- Enable **Read a page** separately. Type “Read https://example.org/ and summarize the page.” Use public URLs only. Keep private links, sign-in codes and sensitive details out.
+- Tap **Web sources** under the reply to check the numbered claims against the actual titles, links and available publication dates. Open only destinations you trust. Confirm important facts in the originals.
 
-Web requests can cost credit at both services. A retry can repeat the web request. **Edit message** lets you continue without a lookup. Circuit breakers disable each tool across profiles. These are explicit lookups, with no background surfing or automatic account sign-ins.
+**Let Tally decide** is optional and starts off. Try “What time did Apollo 13 splash down?” A short, self-contained question can trigger an extra decision by the chat provider. The app screens for common private topics but cannot recognize every sensitive detail. Say “don’t search” to skip the automatic lookup or turn the switch off for direct requests only.
+
+**Use JEV first** adds an optional TypeSafe check. A positive score at or above your threshold (90% by default) goes directly to lookup. A lower score, timeout or unavailable JEV leaves the decision to the chat model. Without a usable decision Tally continues in ordinary chat. These choices apply to text and general hands-free chat. The passive photo and meeting listener has a separate purpose.
+
+The search service gets the query, which can be the whole current question, or the public URL. JEV gets the current question if used. The chat provider receives selected conversation context and retrieved excerpts, then writes one reply. The phone keeps the letter and the source details. Each provider may charge you. A retry can repeat a lookup. **Edit message** lets you change a failed request. Circuit breakers can disable each tool across all profiles.
+
+## Hear replies sooner
+
+In **Settings → Voice & JEV**, add your Deepgram key and choose **Speak replies to typed messages**, **Read replies aloud** for hands-free, or both. Save. In **Reply style**, keep review **Off** or choose **Observe**. **Review first** waits for a complete draft on eligible turns. Replies using retrieved excerpts skip draft review.
+
+When the provider streams, Tally can show the first words and start speaking a phrase before the rest arrives. During the thinking phase the count reflects incoming updates. Only the answer goes to speech and the tape. Web searches, model deliberation and network buffering can delay the start. For immediate display without smoothing, switch off **Moving mark** in Circuit breakers.
+
+With [Refuseless](https://docs.refuseless.com/guides/reasoning), choose **List models** under **Provider and model**. Pick your model to see its advertised effort settings. **Auto** keeps its default. If **Off** is available, try it for a quicker start. Save with **Use this provider** and **Save changes**.
 
 ## Invite Tally into a meeting
 
@@ -237,7 +250,7 @@ Check the final instrumentation summary for failures. A test device can contain 
 The [app sources](app/src/main/java/org/wholemachine/tally) are Kotlin and Jetpack Compose with a Java MP3 encoder wrapper.
 
 - `Tape`, `Exchange`, `Memory` and `HistoryLane` keep the append-only conversation, hash chain, per-profile settings and recall index. A background worker prepares the index while new turns accumulate. The next request can use the prepared prefix and newer exchanges together.
-- `ReplyStyle`, `ReviewPlan` and `ReplyReviewer` handle length cues, typed decisions and review deadlines. `Transport` and `SseLineParser` handle streamed responses.
+- `ReplyStyle`, `ReviewPlan` and `ReplyReviewer` handle length cues, typed decisions and review deadlines. `Transport` and `SseLineParser` handle streamed responses. `ReplyFlow` smooths incoming text separately from speech.
 - `Participation`, `TurnTaking` and `TurnUi` handle optional pauses, local overrides and written returns. `MessageTiming` groups several parts before a send.
 - `VoiceService`, `LiveSpeech` and `Overlap` orchestrate speech. `MeetingService`, `MeetingVault` and `Listener` handle the separate recording and transcript journal.
 - [JVM tests](app/src/test/java/org/wholemachine/tally) and [instrumentation tests](app/src/androidTest/java/org/wholemachine/tally) cover logic and application behavior.
@@ -246,7 +259,7 @@ The [app sources](app/src/main/java/org/wholemachine/tally) are Kotlin and Jetpa
 
 - `Invitation`, `InvitationReader`, `MeetingOptions` and `ChangeBrief` interpret owner requests. `Listener` and `RoomFloor` check current speech, time and authorization.
 
-- `Providers`, `ModelDirectory` and `ProviderWire` bind the chosen key, destination, model and protocol. `WebLookup` and `WebPanel` handle explicit requests through [DeepSeek Search and Fetch](https://api-docs.deepseek.com/guides/search/).
+- `Providers`, `ModelDirectory` and `ProviderWire` bind the chosen key, destination, model and protocol. `WebLookup` and `WebPanel` work with `WebRequests` and `WebDecision` to manage explicit and optional automatic lookups through [DeepSeek Search and Fetch](https://api-docs.deepseek.com/guides/search/).
 
 ## License and dependencies
 

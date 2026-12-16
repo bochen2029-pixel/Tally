@@ -55,6 +55,7 @@ import kotlinx.coroutines.*
     var r by remember{mutableStateOf(vm.route)}
     var working by remember{mutableStateOf(false)}
     var ids by remember{mutableStateOf(emptyList<String>())}
+    var levels by remember{mutableStateOf(emptyMap<String,Set<String>>())}
     var status by remember{mutableStateOf("")}
     var picking by remember{mutableStateOf(false)}
     var remove by remember{mutableStateOf(false)}
@@ -68,7 +69,7 @@ import kotlinx.coroutines.*
     val address=runCatching{r.address()}.getOrNull()
     fun select(next:ModelRoute){
         if(next.host!=r.host || next.endpoint!=r.endpoint || next.protocol!=r.protocol){
-            ids=emptyList();status=""
+            ids=emptyList();status="";levels=emptyMap()
         }
         r=if(next.effort in next.modes())next else next.copy(effort="auto")
     }
@@ -81,9 +82,10 @@ import kotlinx.coroutines.*
                 val auth=vm.listAccount(target,supplied)
                 val remote=withContext(Dispatchers.IO){lookup.list(auth)}
                 ids=remote
+                levels=lookup.effortOptions
                 val choice=recommended(target.host,remote)
                 if(r.model !in remote && (r.model.isBlank() || r.model==r.host.suggested) && choice!=null)
-                    select(r.copy(model=choice))
+                    select(r.copy(model=choice,effort="auto"))
                 status=remote.size.toString()+" models listed. Listing does not test generation."
                 picking=true
             }catch(e:CancellationException){throw e}
@@ -129,7 +131,7 @@ import kotlinx.coroutines.*
                     else->"Paste a new key on the previous screen."
                 },Modifier.padding(top=4.dp),if(warning!=null)Clay else Muted)
                 Spacer(Modifier.height(13.dp))
-                OutlinedTextField(r.model,{select(r.copy(model=it.trim().take(190)))},
+                OutlinedTextField(r.model,{select(r.copy(model=it.trim().take(190),effort="auto"))},
                     modifier=Modifier.fillMaxWidth().testTag("model-id"),singleLine=true,shape=fieldShape,enabled=!working,
                     colors=lineColors(),keyboardOptions=KeyboardOptions(autoCorrectEnabled=false),
                     label={Text(if(r.host==ModelHost.AZURE)"Deployment name" else "Model ID")})
@@ -143,11 +145,15 @@ import kotlinx.coroutines.*
                     Minor(status.ifBlank{"Listing sends just the key to this provider. You can enter an ID directly."})
                 }
                 if(working)LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical=12.dp))
-                if(r.modes().size>1){
+                val modes=r.offeredModes(levels)
+                if(modes.size>1){
                     Spacer(Modifier.height(18.dp))
                     Label("Reasoning effort")
-                    OptionLine(r.modes(),r.effort,{it.replaceFirstChar{it.titlecase()}}){if(!working)select(r.copy(effort=it))}
-                    Minor("Auto lets the provider decide. High effort can increase cost and latency. Short background decisions may use lower effort.")
+                    OptionLine(modes,r.effort,{it.replaceFirstChar{it.titlecase()}}){if(!working)select(r.copy(effort=it))}
+                    Minor(if("off" in modes)"Auto keeps the model’s default. Off skips the thinking phase for a quicker start. Higher effort may take longer and cost more."
+                        else "Auto lets the provider decide. High effort can increase cost and latency. Short background decisions may use lower effort.")
+                }else if(r.host==ModelHost.REFUSELESS && ids.isEmpty()){
+                    Minor("List models to see which thinking speeds this model offers.",Modifier.padding(top=8.dp))
                 }
                 if(existing!=null)TextButton(onClick={remove=true},enabled=!working && !vm.app.meeting.value.active){
                     Text("Remove saved "+r.host.label+" key",color=Clay)

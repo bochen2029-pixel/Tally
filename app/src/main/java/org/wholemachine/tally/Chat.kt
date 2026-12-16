@@ -35,8 +35,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     val book=vm.book ?: return
     val latest=vm.latest ?: return
     var fullPhoto by remember {mutableStateOf<String?>(null)}
+    var searchSheet by remember(book.id){mutableStateOf(false)}
     var sky by remember {mutableStateOf<Exchange?>(null)}
-    val clear=fullPhoto==null && sky==null && !vm.photoMenu && vm.camera==null && vm.snapshot==null && !vm.roll && vm.problem==null && vm.archiveRefs==null
+    val clear=fullPhoto==null && sky==null && !vm.photoMenu && vm.camera==null && vm.snapshot==null && !vm.roll && vm.problem==null && vm.archiveRefs==null && !searchSheet && !vm.webSettings
+    val web=vm.app.webAccess(book.id)
+    val webKey=latest.routes.saved.any{it.host==ModelHost.DEEPSEEK}
     LifecycleResumeEffect(book.id,clear) {
         vm.app.visibleChat=book.id.takeIf{clear}
         onPauseOrDispose{vm.app.visibleChat=null}
@@ -54,7 +57,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     val free=!vm.sending && !vm.busy && (voice.mode.isEmpty() || (voice.mode==VoiceService.PHOTOS && voice.status.startsWith("Hey Tally"))) && vm.playing==null && !meeting.active && delayed==null
     PhotoListening(vm,book,clear && !meeting.active && !vm.busy && !vm.sending && vm.playing==null && delayed==null)
     val waiting=book.queued.isNotEmpty() && !vm.sending
-    val grouping=vm.timing!=MessageTiming.INSTANT && vm.photo==null
+    val grouping=vm.timing!=MessageTiming.INSTANT && vm.photo==null && (waiting || requestedWeb(vm.draft)==null)
     LaunchedEffect(fullPhoto,sky) {if(fullPhoto!=null || sky!=null)vm.pauseDispatch()}
     val mic=rememberMicrophone(vm)
     val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(vm::photo) }
@@ -146,7 +149,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                             } else if(e.abandoned) {
                                 Minor("Set aside · excluded from context",Modifier.align(Alignment.End))
                             } else if (e.answer!=null || (e.canResume && (vm.sending || voice.mode.isNotEmpty() || delayed==e.id))) {
-                                val words=remember(body,book.replies.removeEmDashes){book.replies.forReader(body)}
+                                val full=remember(body,book.replies.removeEmDashes){book.replies.forReader(body)}
+                                val words=progressiveText(e.id,full,e.answer!=null,motion)
                                 Row(verticalAlignment=Alignment.CenterVertically) {
                                     val gesture=when {
                                         !motion -> Motion.STILL
@@ -171,13 +175,16 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                                         Spacer(Modifier.weight(1f))
                                         val active=vm.playing==e.id
                                         Action(if(active)Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp,
-                                            if(active)"Stop audio" else "Read with Deepgram",free||active){vm.pauseDispatch();vm.read(e.id,words)}
+                                            if(active)"Stop audio" else "Read with Deepgram",free||active){
+                                                vm.pauseDispatch();vm.read(e.id,if(e.webRefs.isEmpty())full else spokenWeb(full))
+                                            }
                                     }
                                 }
                                 Spacer(Modifier.height(7.dp))
                                 if(body.isEmpty()) {
-                                    LinearProgressIndicator(Modifier.width(42.dp).height(2.dp),color=Leaf,trackColor=Tint)
-                                    if(vm.sending && vm.reviewStage.isNotEmpty())Minor(vm.reviewStage,Modifier.padding(top=6.dp))
+                                    if(vm.sending)ReplyActivity(vm.reviewStage,e.id)
+                                    else if(voice.mode.isNotEmpty())ReplyActivity(voice.status,e.id)
+
                                     if(vm.choosing)TextButton(onClick=vm::skipChoice){Text("Answer now")}
                                     if(delayed==e.id)Row(verticalAlignment=Alignment.CenterVertically){
                                         Minor("Writing a reply…")
@@ -185,7 +192,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                                     }
                                 }
                                 else SelectionContainer { Text(words,color=Ink,fontFamily=Serif,fontSize=18.sp,lineHeight=28.sp) }
-                                if(e.webRefs.isNotEmpty())WebLinks(e.webRefs)
+                                if(e.webRefs.isNotEmpty() && words==full)WebLinks(e.webRefs)
                                 if(e.recordingRefs.isNotEmpty() && vm.app.allows(Module.MEETING)){
                                     TextButton(enabled=free,onClick={vm.archiveRefs=e.recordingRefs}){
                                         Icon(Icons.Outlined.GraphicEq,null,Modifier.size(17.dp))
@@ -222,10 +229,17 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
         val attached=vm.photo
         if(waiting)WaitingBar(vm,book,free)
         if(voice.mode.isNotEmpty() || voice.status.isNotBlank()) VoiceBanner(vm,voice)
-        if(!pending && !waiting && attached==null && !vm.sending){
-            val intent=remember(vm.draft,book.id,vm.app.switches.off){webIntent(vm.draft,vm.app.webAccess(book.id))}
-            if(intent!=null)Minor(if(intent.valid())"DeepSeek · "+intent.verb+" on send" else "Check the public link or search terms",
-                Modifier.padding(horizontal=edge,vertical=5.dp),if(intent.valid())Leaf else Clay)
+        if(!pending && !waiting && attached==null && !vm.sending && !vm.app.switches.plain){
+            val intent=remember(vm.draft){requestedWeb(vm.draft)}
+            if(intent!=null){
+                val reason=intent.blocked(web,webKey)
+                val label=reason ?:("DeepSeek · "+intent.verb+" · "+intent.term)
+                Text(label,Modifier.fillMaxWidth().clickable(enabled=free){
+                    if(reason==null)searchSheet=true else vm.webSettings=true
+                }.padding(horizontal=edge,vertical=7.dp),fontSize=13.sp,color=if(reason==null)Leaf else Clay,
+                    maxLines=2,overflow=TextOverflow.Ellipsis)
+            }else if(webKey && canCheckSearch(vm.draft,web))
+                Minor("Auto · May search the web on send",Modifier.padding(horizontal=edge,vertical=6.dp),Leaf)
         }
         Column(Modifier.fillMaxWidth().padding(start=13.dp,end=13.dp,top=5.dp,bottom=12.dp)
             .clip(RoundedCornerShape(25.dp)).background(Sheet).border(1.dp,Rule,RoundedCornerShape(25.dp)).padding(5.dp)) {
@@ -238,6 +252,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                 if(vm.app.allows(Module.PHOTO) && !waiting) Action(Icons.Outlined.Image,"Attach photo",free && !pending){
                     vm.photoMenu=true
                 } else Spacer(Modifier.width(12.dp))
+                if((webKey || web.search || web.fetch) && !waiting && attached==null && !vm.sending &&
+                    (vm.app.allows(Module.SEARCH) || vm.app.allows(Module.FETCH)))
+                    Action(Icons.Outlined.Language,"Web lookup",free && !pending){
+                        if(!webKey || (!web.search && !web.fetch))vm.webSettings=true else searchSheet=true
+                    }
                 BasicTextField(vm.draft,vm::changeDraft,Modifier.weight(1f).padding(horizontal=5.dp,vertical=11.dp)
                     .testTag("letter").semantics{contentDescription="Message"},
                     enabled=(free || vm.filing!=null) && !pending,
@@ -272,6 +291,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
         }
     }
     fullPhoto?.let { ShowPhoto(vm,it){fullPhoto=null} }
+    if(vm.webSettings)WebPanel(vm){vm.webSettings=false}
+    if(searchSheet)WebComposer(vm,web){searchSheet=false}
     if(vm.app.allows(Module.PHOTO))PhotoTools(vm,book){
         photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }

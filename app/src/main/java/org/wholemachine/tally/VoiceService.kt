@@ -162,10 +162,18 @@ class VoiceService: Service() {
                     break
                 }
                 val armed=app.briefsArmed(id)
-                val web=if(mode==HOT)webIntent(text,app.webAccess(id)) else null
+                val explicit=if(mode==HOT)requestedWeb(text) else null
+                val access=app.webAccess(id)
+                if(explicit!=null){
+                    val issue=explicit.blocked(access,db.accounts().entries.containsKey(ModelHost.DEEPSEEK))
+                    if(issue!=null){
+                        outcome=VoiceState(status=issue,draft=text,book=id)
+                        break
+                    }
+                }
                 val meetingShortcut=briefFor(text)
                 val recallRequest=app.listenForRecall(id) && runCatching{archiveQuery(text).explicit}.getOrDefault(false)
-                if(web==null && !continuation && app.command.value==null && app.visibleChat==id && app.allows(Module.INVITES) &&
+                if(explicit==null && !continuation && app.command.value==null && app.visibleChat==id && app.allows(Module.INVITES) &&
                     (mode!=PHOTOS || armed) && !invitationBlocked(text) && secondsFor(text)==null &&
                     !recallRequest && (armed || potentialInvitation(text)) && meetingShortcut!=""){
                     status("Listening for a meeting brief…")
@@ -233,29 +241,37 @@ class VoiceService: Service() {
                 app.historyLane.prepare(b.takeIf{app.allows(Module.MEMORY)})
                 val result=try {
                     val base=conversation(b,text,app.allows(Module.MEMORY),lane=app.historyLane)
-                    val request=if(web!=null){
-                        status(if(web.fetch)"Reading the page…" else "Searching the web…")
-                        app.lookup(id,base,web,api)
-                    }else app.recordingContext(id,base)
+                    val web=if(mode==HOT && explicit==null && canCheckSearch(text,access)){
+                        status("Checking whether to search…")
+                        api.judgeSearch(app,id,text,secret)
+                    }else explicit
+                    if(web!=null)status(if(web.fetch)"Reading the page…" else "Searching the web…")
+                    val request=app.webTurn(id,base,text,web,explicit==null,api)
+                    speaker?.webReply=request.webRefs.isNotEmpty()
+                    if(web!=null)status("Writing a reply…")
+                    api.progress={if(!closing && app.voice.value.answer.isBlank())
+                        app.voice.value=app.voice.value.copy(status=it)}
                     val draft=StringBuilder()
-                    var updated=0L
-                    app.reviewer.deliver(b,turn,request,api,secret,true,{status(it)}){delta->
-                        draft.append(delta)
-                        if(monitor!=null) {
-                            if(!monitoring){monitor.start();monitoring=true}
-                            monitor.answering(draft.toString())
+                    ReplyFeed{words->
+                        if(!closing)app.voice.value=app.voice.value.copy(
+                            status=if(monitor?.cut==true)"Your turn…" else "Replying…",answer=words)
+                    }.use{feed->
+                        app.reviewer.deliver(b,turn,request,api,secret,true,{status(it)}){delta->
+                            if(monitor!=null) {
+                                if(!monitoring){monitor.start();monitoring=true}
+                                monitor.answering(draft.append(delta).toString())
+                            }
+                            speaker?.write(delta)
+                            feed.add(delta)
                         }
-                        speaker?.write(delta)
-                        val clock=SystemClock.elapsedRealtime()
-                        if(!closing && clock-updated>40) {
-                            updated=clock
-                            app.voice.value=app.voice.value.copy(status=if(monitor?.cut==true)"Your turn…" else "Replying…",
-                                answer=draft.toString())
-                        }
-                    }.also { speaker?.end() }
+                    }.also {
+                        if(!closing)app.voice.value=app.voice.value.copy(answer=it.text)
+                        speaker?.end();api.progress=null
+                    }
                 } catch(e:Exception) {
                     speaker?.cancel()
                     monitor?.cancel()
+                    api.progress=null
                     val reason=if(e is RequestIssue) e.human else "Voice reply interrupted."
                     db.finish(id,turn,false,reason)
                     app.changed()
@@ -275,7 +291,7 @@ class VoiceService: Service() {
                         monitoring=false
                         val output=Aura(app)
                         aura=output
-                        try { output.play(b.replies.forReader(result.text)) }
+                        try { output.play(b.replies.forReader(if(result.frame.webRefs.isEmpty())result.text else spokenWeb(result.text))) }
                         catch(_:Exception) {
                             if(!closing && !output.started) {
                                 status("Speech unavailable · reply saved as text")

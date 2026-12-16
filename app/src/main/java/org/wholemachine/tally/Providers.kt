@@ -57,12 +57,19 @@ data class ModelRoute(val host:ModelHost=ModelHost.REFUSELESS,val model:String=h
         return u
     }
     fun modes():List<String> = when(host){
+        ModelHost.REFUSELESS -> listOf("auto","off","low","high","max")
         ModelHost.OPENAI -> if(model.startsWith("gpt-6."))listOf("auto","low","medium","high","max") else listOf("auto")
         ModelHost.GROK -> if(model.startsWith("grok-4.7"))listOf("auto","low","medium","high","xhigh") else listOf("auto")
         ModelHost.CLAUDE -> if(model.startsWith("claude-fable-5") || model.startsWith("claude-opus-5"))listOf("auto","low","medium","high","max") else listOf("auto")
         ModelHost.DEEPSEEK -> listOf("auto","none","low","high","max")
         else->listOf("auto")
     }
+    // Only offer levels actually advertised by the selected Refuseless model.
+    // A saved override can always be changed back to Auto, even offline.
+    fun offeredModes(listed:Map<String,Set<String>>):List<String> =
+        if(host!=ModelHost.REFUSELESS)modes() else modes().filter{
+            it=="auto" || it==effort || it in listed[model].orEmpty()
+        }
     fun issue(needsModel:Boolean=true):String?{
         if(runCatching{base()}.isFailure)return if(host==ModelHost.AZURE)
             "Enter your Azure resource URL, such as https://my-resource.openai.azure.com."

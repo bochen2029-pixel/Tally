@@ -43,11 +43,38 @@ open class TallyApp : Application(), androidx.work.Configuration.Provider {
 
 class Transport(private val client: OkHttpClient) {
     @Volatile private var active: Call? = null
+    @Volatile private var webJudge:SpeechApi?=null
+    @Volatile var progress:((String)->Unit)?=null
     @Volatile var stopped = false
         private set
     fun stop() {
         stopped = true
         active?.cancel()
+        webJudge?.cancel()
+    }
+    fun judgeSearch(app:TallyApp,book:String,text:String,account:ChatAccount):WebIntent?{
+        val access=app.webAccess(book)
+        if(stopped || !canCheckSearch(text,access))return null
+        if(app.tape.currentId()!=book || runCatching{app.tape.accounts().entries[ModelHost.DEEPSEEK]}.getOrNull()==null)return null
+        val score=if(!access.jev)null else runCatching {
+            val key=app.tape.serviceKey("jev") ?:return@runCatching null
+            val judge=SpeechApi(app,1200)
+            webJudge=judge
+            if(stopped || !app.allows(Module.WEB_CHECK))return@runCatching null
+            val start=System.nanoTime()
+            val result=judge.judged(key,mapOf("message" to text),mapOf("search" to
+                "Would web evidence materially improve this self-contained public question about current events, changing facts, precise historical details or specialist knowledge? "+
+                "No for private, personal, conversational, hypothetical, simple or creative requests. No for an unclear subject, opt-out, quotes, or a question about search capability."))
+            if(System.nanoTime()-start>1_200_000_000L)return@runCatching null
+            result["search"]
+        }.getOrNull()
+        webJudge=null
+        if(stopped || !app.webAccess(book).auto)return null
+        if(app.webAccess(book).jev)inferredSearch(text,access,score)?.let{return it}
+        // The decision is private. No model tokens are emitted to chat or TTS.
+        val ask=runCatching{agreesToSearch(receive(decisionFrame(text),account,{},8000))}.getOrDefault(false)
+        if(!ask || stopped || app.tape.currentId()!=book || !app.webAccess(book).auto)return null
+        return WebIntent(false,text.trim())
     }
     fun lookup(intent:WebIntent,deep:ChatAccount):List<WebHit>{
         val call=client.newCall(intent.request(deep))
@@ -63,9 +90,11 @@ class Transport(private val client: OkHttpClient) {
             }
         }finally{active=null}
     }
-    fun receive(frame: Frame, account: ChatAccount, emit: (String) -> Unit): String {
+    fun receive(frame:Frame,account:ChatAccount,emit:(String)->Unit):String=receive(frame,account,emit,0L)
+    private fun receive(frame: Frame, account: ChatAccount, emit: (String) -> Unit,limitMs:Long): String {
         val req = account.post(frame)
         val call = client.newCall(req)
+        if(limitMs>0)call.timeout().timeout(limitMs,TimeUnit.MILLISECONDS)
         active = call
         try {
             if (stopped) throw RequestIssue("Reply stopped.")
@@ -73,13 +102,30 @@ class Transport(private val client: OkHttpClient) {
                 if (!response.isSuccessful) throw rejection(response.code,account.route.host.label)
                 val stream = ProviderStream(account.route.protocol)
                 val data = response.body
-                if (data.contentType()?.subtype?.endsWith("json") == true) {
+                val source=data.source()
+                val json=data.contentType()?.subtype?.endsWith("json")==true
+                val streamed=json && source.request(1) && source.buffer[0].toInt().toChar() in "de:"
+                if (json && !streamed) {
                     stream.consume(data.string())?.let(emit)
                 } else {
-                    val source = data.source()
+                    var updates=0
+                    var lastActivity=0L
+                    var writing=false
                     while (!stream.done && !stopped) {
                         val s = source.readUtf8Line() ?: break
-                        stream.line(s)?.let(emit)
+                        if(!writing && !frame.jsonOnly && s.startsWith("data:") && (s.contains("\"reasoning_content\"") ||
+                            s.contains("\"reasoning\"") || s.contains("thinking_delta") ||
+                            s.contains("response.reasoning") || s.contains("\"thought\":true"))){
+                            updates++
+                            val now=System.nanoTime()
+                            if(updates==1 || now-lastActivity>=160_000_000L){
+                                lastActivity=now
+                                progress?.invoke(if(updates==1)"Thinking…" else "Thinking · $updates updates")
+                            }
+                        }
+                        stream.line(s)?.let{part->
+                            if(part.isNotEmpty()){writing=true;emit(part)}
+                        }
                     }
                 }
                 if (stopped) throw RequestIssue("Reply stopped.")
