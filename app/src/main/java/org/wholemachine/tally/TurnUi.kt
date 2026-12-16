@@ -92,7 +92,7 @@ import kotlinx.coroutines.delay
             Minor(when {
                 note.basis==Basis.REQUEST->"Matched on this phone. No timing request was made."
                 note.checked->"A separate timing decision was confirmed by JEV."
-                else->"A separate timing decision was made through Refuseless."
+                else->"A separate timing decision was made through your AI provider."
             })
             Minor(whenText(note.at),Modifier.padding(top=6.dp))
             Spacer(Modifier.height(12.dp))

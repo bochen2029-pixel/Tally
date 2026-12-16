@@ -29,6 +29,8 @@ import android.content.Context
 
 enum class Module(val title:String,val detail:String) {
     PHOTO("Photo input","Attach a picture to a letter."),
+    SEARCH("Web search","Allow explicit searches with a direct DeepSeek key. Enable per profile in Web access."),
+    FETCH("Read web pages","Read a public URL you supply. Enable per profile in Web access."),
     CAMERA("Camera","Take a photo in Tally, including explicit hands-free requests while chat is open."),
     SKY("Lake light","See the lake now or in the light of an earlier letter."),
     MOTION("Moving mark","A small ripple in the newest tally mark. It quickens while Tally writes."),
@@ -44,10 +46,10 @@ enum class Module(val title:String,val detail:String) {
     OUTPUT("Spoken replies","Let Deepgram read replies in Thalia’s voice."),
     OVERLAP("Interruptions","Two-way audio for conversation mode."),
     MEETING("Meetings","Local recording, playback and private history."),
-    INVITES("Meeting invitations","Interpret a spoken brief or a change of direction with Refuseless."),
+    INVITES("Meeting invitations","Interpret a spoken brief or a change of direction with your AI provider."),
     ROOM("Room speech","Allow Join only with separate permission in each meeting."),
     ARCHIVE("Recording recall","Allow this profile to use matching captions in chat when enabled in Search recordings."),
-    PROMPTER("Silent suggestions","Let DeepSeek read the meeting brief and selected transcript excerpts."),
+    PROMPTER("Silent suggestions","Let your AI provider read the meeting brief and selected transcript excerpts."),
     WATCH("JEV · meetings","Check finalized speech against the meeting brief."),
     SPOKEN_CHECK("JEV · speech","Check completeness and intent before auto-send."),
     TURN_CHECK("JEV · turn taking","Allow a second opinion on a proposed pause. Enable it in Reply style."),
@@ -87,7 +89,7 @@ class Switches(ctx:Context) {
                 "Add a TypeSafe key in Voice & JEV"
             m in setOf(Module.INPUT,Module.HOT,Module.OUTPUT,Module.OVERLAP,Module.PROMPTER,Module.CLOCK) && !s.deepgram ->
                 "Add a Deepgram key in Voice & JEV"
-            (m==Module.PROMPTER || m==Module.FIRST) && !s.keySet -> "Add a Refuseless key in Settings"
+            (m==Module.PROMPTER || m==Module.FIRST) && !s.keySet -> "Add an AI key in Settings"
             m==Module.FIRST && !s.initiative -> "Write first is off in Agenda"
             m==Module.REVIEW && s.book?.replies?.review==ReviewMode.OFF -> "Review is off for this profile"
             m==Module.TURNS && s.book?.replies?.chooseTurn!=true -> "This profile always replies"

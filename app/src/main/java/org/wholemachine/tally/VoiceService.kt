@@ -162,9 +162,10 @@ class VoiceService: Service() {
                     break
                 }
                 val armed=app.briefsArmed(id)
+                val web=if(mode==HOT)webIntent(text,app.webAccess(id)) else null
                 val meetingShortcut=briefFor(text)
                 val recallRequest=app.listenForRecall(id) && runCatching{archiveQuery(text).explicit}.getOrDefault(false)
-                if(!continuation && app.command.value==null && app.visibleChat==id && app.allows(Module.INVITES) &&
+                if(web==null && !continuation && app.command.value==null && app.visibleChat==id && app.allows(Module.INVITES) &&
                     (mode!=PHOTOS || armed) && !invitationBlocked(text) && secondsFor(text)==null &&
                     !recallRequest && (armed || potentialInvitation(text)) && meetingShortcut!=""){
                     status("Listening for a meeting brief…")
@@ -204,7 +205,7 @@ class VoiceService: Service() {
                     }
                 }
                 val b=db.load(id)
-                val secret=db.secret()
+                val secret=db.account()
                 if(closing) break
                 if(b.pending!=null || secret==null || db.currentId()!=id || b.draft.isNotBlank() || b.queued.isNotEmpty()) {
                     outcome=VoiceState(status="Transcript ready to review.",draft=text,book=id)
@@ -230,8 +231,12 @@ class VoiceService: Service() {
                 overlap=monitor
                 var monitoring=false
                 app.historyLane.prepare(b.takeIf{app.allows(Module.MEMORY)})
-                val request=app.recordingContext(b.id,conversation(b,text,app.allows(Module.MEMORY),lane=app.historyLane))
                 val result=try {
+                    val base=conversation(b,text,app.allows(Module.MEMORY),lane=app.historyLane)
+                    val request=if(web!=null){
+                        status(if(web.fetch)"Reading the page…" else "Searching the web…")
+                        app.lookup(id,base,web,api)
+                    }else app.recordingContext(id,base)
                     val draft=StringBuilder()
                     var updated=0L
                     app.reviewer.deliver(b,turn,request,api,secret,true,{status(it)}){delta->
@@ -256,7 +261,7 @@ class VoiceService: Service() {
                     app.changed()
                     throw RequestIssue(reason)
                 }
-                db.finish(id,turn,true,result.text,result.frame.recalled,result.note,result.frame.recordingRefs)
+                db.finish(id,turn,true,result.text,result.frame.recalled,result.note,result.frame.recordingRefs,result.frame.webRefs)
                 result.observe?.invoke()
                 if(app.allows(Module.FIRST) && db.awake(id)) Wakes.consider(app,id,db.latest(id),System.currentTimeMillis())
                 app.changed()

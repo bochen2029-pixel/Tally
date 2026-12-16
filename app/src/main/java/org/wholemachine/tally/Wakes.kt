@@ -66,7 +66,7 @@ class ConsiderWorker(ctx:Context, params:WorkerParameters):Worker(ctx,params) {
         val db=app.tape
         if (!app.allows(Module.FIRST) || System.currentTimeMillis()-at>3600000L || !db.claimPlanner(id,seq)) return@run Result.success()
         try {
-            val secret=db.secret() ?: return@run Result.success()
+            val secret=db.account() ?: return@run Result.success()
             val book=db.load(id)
             val last=book.letters.lastOrNull() ?:return@run Result.success()
             if (last.answer==null || last.outgoing || db.latest(id)!=seq || book.memory.marks[last.id]==Marking.EXCLUDE) return@run Result.success()
@@ -119,7 +119,7 @@ class AgendaWorker(ctx:Context, params:WorkerParameters):Worker(ctx,params) {
                 }
             }
             if(!app.allows(Module.FIRST))continue
-            val secret=db.secret()
+            val secret=db.account()
             if (secret==null || book.pending!=null || book.queued.isNotEmpty() || book.resting?.pause?.live==true) continue
             val net=app.getSystemService(android.net.ConnectivityManager::class.java)
             if (net.activeNetwork==null) { retry=true; continue }

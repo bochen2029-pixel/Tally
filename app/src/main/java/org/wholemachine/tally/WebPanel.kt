@@ -1,0 +1,103 @@
+package org.wholemachine.tally
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.*
+
+@Composable fun WebPanel(vm:HomeModel,exit:()->Unit){
+    val b=vm.book?:return
+    val app=vm.app
+    val routes=vm.latest?.routes ?:return
+    val direct=routes.active?.host==ModelHost.DEEPSEEK
+    val saved=routes.saved.any{it.host==ModelHost.DEEPSEEK}
+    val initial=app.webAccess(b.id)
+    var search by remember(b.id){mutableStateOf(initial.search)}
+    var fetch by remember(b.id){mutableStateOf(initial.fetch)}
+    var pasted by remember{mutableStateOf("")}
+    val keyOk=pasted.isEmpty() || (validKey(pasted) && hintFor(pasted)==null)
+    val canSave=keyOk && (saved || pasted.isNotBlank() || (!search && !fetch))
+    Dialog(onDismissRequest=exit,properties=DialogProperties(usePlatformDefaultWidth=false)){
+        Column(Modifier.fillMaxSize().background(Paper).safeDrawingPadding().imePadding()){
+            Header("Web access",exit)
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal=edge,vertical=16.dp)){
+                Label("For "+b.displayName)
+                Spacer(Modifier.height(9.dp))
+                Text("Look it up",fontFamily=Serif,color=Ink,fontSize=26.sp)
+                Spacer(Modifier.height(8.dp))
+                Minor("Ask in chat or use the ear. An ordinary message stays on your usual route. The two switches below use a direct DeepSeek account.")
+                ChoiceRow("Search the web","Try “Search the web for night trains to Chicago.”",
+                    search,app.allows(Module.SEARCH)){search=it}
+                HorizontalDivider(color=Rule)
+                ChoiceRow("Read a page","Start with “Read” and paste a public URL. You can add a question after the link.",
+                    fetch,app.allows(Module.FETCH)){fetch=it}
+                if(!app.allows(Module.FETCH) || !app.allows(Module.SEARCH))Minor("A web tool is off in Circuit breakers.",color=Clay)
+                Spacer(Modifier.height(9.dp))
+                Column(Modifier.fillMaxWidth().clip(fieldShape).background(Tint).padding(15.dp)){
+                    Text("DeepSeek · api.deepseek.com",fontFamily=Serif,fontSize=18.sp,color=Leaf)
+                    Spacer(Modifier.height(5.dp))
+                    Minor(when{
+                        direct->"Your direct DeepSeek chat key also covers these tools."
+                        saved->"A direct DeepSeek key is saved. Chat stays with your selected provider."
+                        else->"Use a direct DeepSeek API key. A Refuseless key works only on Refuseless."
+                    })
+                }
+                if(!direct){
+                    Spacer(Modifier.height(13.dp))
+                    OutlinedTextField(pasted,{pasted=it.trim()},label={Text(if(saved)"Replace DeepSeek key" else "DeepSeek API key")},
+                        singleLine=true,shape=fieldShape,colors=lineColors(),modifier=Modifier.fillMaxWidth().testTag("webKey"),
+                        keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password,autoCorrectEnabled=false),
+                        visualTransformation=PasswordVisualTransformation())
+                    if(!keyOk)Minor("This does not look like a direct DeepSeek key.",color=Clay)
+                    Minor("This saves the DeepSeek connection across profiles. It does not change your active chat provider.",Modifier.padding(top=6.dp))
+                }
+                Spacer(Modifier.height(16.dp))
+                Minor("Explicit requests send search terms or the supplied address to DeepSeek. Results go to your chat provider. Titles and links stay with the reply. Both services can charge you, including for retries. Avoid personal and signed links.")
+                Spacer(Modifier.height(14.dp))
+            }
+            Box(Modifier.padding(horizontal=edge,vertical=12.dp)){
+                MainButton("Save web access",canSave && !vm.busy,false){vm.saveWeb(WebAccess(search,fetch),pasted)}
+            }
+        }
+    }
+}
+
+@Composable fun WebLinks(refs:String){
+    val items=remember(refs){references(refs)}
+    if(items.isEmpty())return
+    var open by remember {mutableStateOf(false)}
+    val uri=LocalUriHandler.current
+    var issue by remember{mutableStateOf(false)}
+    TextButton(onClick={open=true},contentPadding=PaddingValues(horizontal=3.dp)){
+        Icon(Icons.Outlined.Language,null,Modifier.size(17.dp))
+        Text("Web sources · "+items.size,Modifier.padding(start=6.dp))
+    }
+    if(open)Dialog(onDismissRequest={open=false},properties=DialogProperties(usePlatformDefaultWidth=false)){
+        Column(Modifier.fillMaxSize().background(Paper).safeDrawingPadding()){
+            Header("Web sources",{open=false})
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(edge)){
+                Label("Retrieved through DeepSeek")
+                Minor("Tap a link to open it in your browser. The list shows sources retrieved for this answer.",Modifier.padding(vertical=10.dp))
+                if(issue)Minor("No browser could open that link.",color=Clay)
+                items.forEachIndexed{i,item->
+                    HorizontalDivider(color=Rule)
+                    Column(Modifier.fillMaxWidth().clickable{
+                        runCatching{uri.openUri(item.url)}.onFailure{issue=true}
+                    }.padding(vertical=17.dp)){
+                        Text("["+(i+1)+"] "+item.title,color=Ink,fontFamily=Serif,fontSize=19.sp)
+                        Minor(item.url,Modifier.padding(top=7.dp),Leaf)
+                    }
+                }
+            }
+        }
+    }
+}

@@ -115,7 +115,7 @@ import kotlinx.coroutines.*
                         if(it)confirm="related" else save(true,false)
                     }
                     if(enabled)ChoiceRow("Answer from open chat",
-                        "Also accept direct recording questions while the hands-free photo listener is on. Deepgram transcribes them. Refuseless answers. Your voice and JEV settings apply.",
+                        "Also accept direct recording questions while the hands-free photo listener is on. Deepgram transcribes them. Your AI provider answers. Your voice and JEV settings apply.",
                         shortcuts,canRecall || shortcuts){
                         shortcuts=it;save(true,related)
                     }
@@ -153,7 +153,7 @@ import kotlinx.coroutines.*
     if(confirm.isNotBlank())AlertDialog(onDismissRequest={confirm=""},
         title={Text(if(confirm=="related")"Look for related recordings?" else "Use captions in replies?",fontFamily=Serif)},
         text={Text((if(confirm=="related")"Other questions can also trigger a lookup. " else "Requests about your past conversations can trigger a lookup. ")+
-            "Tally can send up to three matching passages, nearby words, titles and times from this profile to Refuseless. Audio stays here. Answers can include what was said and stay in chat. Enable only for recordings you can share.")},
+            "Tally can send up to three matching passages, nearby words, titles and times from this profile to your AI provider. Audio stays here. Answers can include what was said and stay in chat. Enable only for recordings you can share.")},
         confirmButton={TextButton(onClick={save(true,confirm=="related")}){Text("Allow excerpts")}},
         dismissButton={TextButton(onClick={confirm=""}){Text("Cancel")}})
 }

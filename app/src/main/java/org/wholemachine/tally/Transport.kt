@@ -49,20 +49,29 @@ class Transport(private val client: OkHttpClient) {
         stopped = true
         active?.cancel()
     }
-    fun receive(frame: Frame, secret: String, emit: (String) -> Unit): String {
-        require(validKey(secret))
-        val body = frame.body().toRequestBody("application/json; charset=utf-8".toMediaType())
-        val req = Request.Builder().url("$PROVIDER/chat/completions")
-            .header("Authorization", "Bearer $secret")
-            .header("Accept", "text/event-stream")
-            .post(body).build()
+    fun lookup(intent:WebIntent,deep:ChatAccount):List<WebHit>{
+        val call=client.newCall(intent.request(deep))
+        call.timeout().timeout(25,TimeUnit.SECONDS)
+        active=call
+        try{
+            if(stopped)throw RequestIssue("Web lookup stopped.")
+            return call.execute().use{
+                if(!it.isSuccessful)throw RequestIssue("DeepSeek web request failed (HTTP "+it.code+"). Check Web access or edit the message.")
+                val data=it.peekBody(2_000_001)
+                if(data.contentLength()>2_000_000)throw RequestIssue("That page was too large. Try a shorter page.")
+                parseWeb(data.string(),intent)
+            }
+        }finally{active=null}
+    }
+    fun receive(frame: Frame, account: ChatAccount, emit: (String) -> Unit): String {
+        val req = account.post(frame)
         val call = client.newCall(req)
         active = call
         try {
             if (stopped) throw RequestIssue("Reply stopped.")
             return call.execute().use { response ->
-                if (!response.isSuccessful) throw rejection(response.code)
-                val stream = AnswerStream()
+                if (!response.isSuccessful) throw rejection(response.code,account.route.host.label)
+                val stream = ProviderStream(account.route.protocol)
                 val data = response.body
                 if (data.contentType()?.subtype?.endsWith("json") == true) {
                     stream.consume(data.string())?.let(emit)

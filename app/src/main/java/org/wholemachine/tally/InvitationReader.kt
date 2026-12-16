@@ -16,7 +16,7 @@ class InvitationReader(private val app:TallyApp){
         if(words.isBlank() || words.length>2500 || (!edit && invitationBlocked(words)))return null
         if(!app.allows(Module.INVITES))return null
         val local=localInvitation(words,edit)
-        val key=runCatching{app.tape.secret()}.getOrNull() ?:return local
+        val key=runCatching{app.tape.account()}.getOrNull() ?:return local
         return try{
             val raw=api.receive(invitationFrame(words,prior),key){}
             if(!app.allows(Module.INVITES) || api.stopped)null

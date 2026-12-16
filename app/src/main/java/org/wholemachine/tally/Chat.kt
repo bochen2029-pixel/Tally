@@ -185,6 +185,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                                     }
                                 }
                                 else SelectionContainer { Text(words,color=Ink,fontFamily=Serif,fontSize=18.sp,lineHeight=28.sp) }
+                                if(e.webRefs.isNotEmpty())WebLinks(e.webRefs)
                                 if(e.recordingRefs.isNotEmpty() && vm.app.allows(Module.MEETING)){
                                     TextButton(enabled=free,onClick={vm.archiveRefs=e.recordingRefs}){
                                         Icon(Icons.Outlined.GraphicEq,null,Modifier.size(17.dp))
@@ -221,6 +222,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
         val attached=vm.photo
         if(waiting)WaitingBar(vm,book,free)
         if(voice.mode.isNotEmpty() || voice.status.isNotBlank()) VoiceBanner(vm,voice)
+        if(!pending && !waiting && attached==null && !vm.sending){
+            val intent=remember(vm.draft,book.id,vm.app.switches.off){webIntent(vm.draft,vm.app.webAccess(book.id))}
+            if(intent!=null)Minor(if(intent.valid())"DeepSeek · "+intent.verb+" on send" else "Check the public link or search terms",
+                Modifier.padding(horizontal=edge,vertical=5.dp),if(intent.valid())Leaf else Clay)
+        }
         Column(Modifier.fillMaxWidth().padding(start=13.dp,end=13.dp,top=5.dp,bottom=12.dp)
             .clip(RoundedCornerShape(25.dp)).background(Sheet).border(1.dp,Rule,RoundedCornerShape(25.dp)).padding(5.dp)) {
             if(attached!=null) Row(Modifier.fillMaxWidth().padding(horizontal=9.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically) {

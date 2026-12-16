@@ -195,7 +195,7 @@ private val recordingRed=Color(0xffc44529)
             else if(!canStart) {
                 Spacer(Modifier.height(10.dp))
                 Minor(if(!app.allows(Module.INPUT)|| (b.mode==MeetingMode.CUES && !app.allows(Module.PROMPTER)))"Check Circuit breakers for disabled features."
-                    else "Add a Deepgram key in Voice & JEV. Prompter also needs your Refuseless key.",color=Clay)
+                    else "Add a Deepgram key in Voice & JEV. Prompter also needs your AI key.",color=Clay)
                 TextButton(onClick=vm::toSettings){Text("Open settings")}
             }
             if(b.mode==MeetingMode.CUES) {
@@ -249,7 +249,7 @@ private val recordingRed=Color(0xffc44529)
             Text(when(b.mode) {
                 MeetingMode.AUDIO->"No audio or transcript will be sent to a provider."
                 MeetingMode.CAPTIONS->"Deepgram receives the audio for live transcription."
-                MeetingMode.CUES->"Deepgram receives audio. Refuseless receives the brief and selected transcript passages."+
+                MeetingMode.CUES->"Deepgram receives audio. Your AI provider receives the brief and selected transcript passages."+
                     (if(b.judge && judge)" TypeSafe JEV receives the focus, name and recent transcript." else "")+
                     " Usage costs apply. Suggestions can be wrong."
             })

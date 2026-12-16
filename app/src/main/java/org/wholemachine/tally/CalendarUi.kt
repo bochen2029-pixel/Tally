@@ -182,8 +182,8 @@ import java.time.format.DateTimeFormatter
             Spacer(Modifier.height(12.dp))
             Minor(when {
                 what==0 -> "Check it off when you’re done. To-dos live here on your phone."
-                source!=null -> "One paid follow-up may send this topic, the original exchange and recent letters to Refuseless. The profile must be open. Android may delay it."
-                letter -> "At this time Tally can send this topic and recent text to Refuseless for a paid follow-up. Keep this thread active. Android may delay delivery."
+                source!=null -> "One paid follow-up may send this topic, the original exchange and recent letters to your AI provider. The profile must be open. Android may delay it."
+                letter -> "At this time Tally can send this topic and recent text to your AI provider for a paid follow-up. Keep this thread active. Android may delay delivery."
                 else -> "A local notification only. Android may delay it during sleep."
             })
         }

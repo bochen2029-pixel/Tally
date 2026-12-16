@@ -88,7 +88,7 @@ import kotlinx.coroutines.*
                 }
                 if(busy)LinearProgressIndicator(Modifier.fillMaxWidth().padding(top=12.dp))
                 else TextButton(onClick=::interpret,enabled=words.isNotBlank()){Text("Interpret brief")}
-                Minor("Uses one Refuseless request for these words"+if(live)" and the current focus." else ".")
+                Minor("Uses one AI provider request for these words"+if(live)" and the current focus." else ".")
                 if(message.isNotBlank())Minor(message,Modifier.padding(top=10.dp),Clay)
                 proposal?.let{p->
                     Spacer(Modifier.height(18.dp))

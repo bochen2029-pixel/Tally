@@ -339,14 +339,14 @@ fun momentLabel(kind:String)=when(kind){
     if(askReview){
         val rows=reviewLines(transcript)
         AlertDialog(onDismissRequest={askReview=false},title={Text("Review your brief?",fontFamily=Serif)},
-            text={Text("One paid Refuseless call will send your priorities and the last "+rows.size+" of "+
+            text={Text("One paid AI provider call will send your priorities and the last "+rows.size+" of "+
                 transcript.count{it.kind=="line"}+" saved speech segments. Gaps may change the answer. The review stays with this meeting.")},
             confirmButton={TextButton(onClick={
                 askReview=false;reviewing=true
                 scope.launch {
                     try {
                         transcript=withContext(Dispatchers.IO){
-                            val key=vm.app.tape.secret() ?:throw RequestIssue("Add a Refuseless key to review.")
+                            val key=vm.app.tape.account() ?:throw RequestIssue("Add an AI key to review.")
                             val result=reviewer.receive(auditFrame(s.brief,rows),key){}
                             val notes=auditResults(result,s.brief,rows)
                             vault.saveReview(s.id,notes)

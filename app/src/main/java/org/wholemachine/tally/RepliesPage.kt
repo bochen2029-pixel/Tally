@@ -201,7 +201,7 @@ private val samples=listOf(
             Text("TypeSafe JEV can receive your message, the draft and selected earlier text in this profile. Checks use your JEV account.")
             if(opts.weak)Text("An older exchange may also be sent to check a possible memory.",Modifier.padding(top=10.dp))
             if(opts.speech)Text("This includes hands-free transcripts.",Modifier.padding(top=10.dp))
-            Text(if(opts.review==ReviewMode.FIRST)"Text and speech wait for review. You allow up to one extra paid Refuseless generation per eligible reply."
+            Text(if(opts.review==ReviewMode.FIRST)"Text and speech wait for review. You allow up to one extra paid model generation per eligible reply."
                 else "Observe never rewrites a reply or orders another generation.",Modifier.padding(top=10.dp),fontWeight=FontWeight.SemiBold)
         }},
         confirmButton={TextButton(onClick={confirm=false;save()}){Text(if(opts.review==ReviewMode.FIRST)"Allow one retry" else "Enable observation")}},
@@ -209,7 +209,7 @@ private val samples=listOf(
     if(confirmTurns)AlertDialog(onDismissRequest={confirmTurns=false},
         title={Text("Allow quiet turns?",fontFamily=Serif)},
         text={Column(Modifier.verticalScroll(rememberScrollState())){
-            Text("For eligible texts, Refuseless can receive a separate paid timing request with your message, part of the saved prompt and up to two earlier exchanges.")
+            Text("For eligible texts, your AI provider can receive a separate paid timing request with your message, part of the saved prompt and up to two earlier exchanges.")
             if(chosen.checkTurn)Text("TypeSafe may also receive the message and those earlier exchanges to check a proposed pause.",Modifier.padding(top=10.dp))
             Text("A delayed reply can use another paid request while the app is closed. Android may delay it. Answer now skips the timing decision.",Modifier.padding(top=12.dp))
             Text("You can always send a new message. Turn taking can be disabled at any time.",Modifier.padding(top=10.dp),fontWeight=FontWeight.Medium)

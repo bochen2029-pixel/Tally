@@ -69,7 +69,7 @@ import kotlinx.coroutines.*
             Text("A seat at the table",fontFamily=Serif,fontSize=26.sp,color=Ink)
             Spacer(Modifier.height(5.dp))
             Minor("Invite Tally in your own words. You’ll see the plan before you start.")
-            ChoiceRow("Hear invitations in chat","With chat open, listen locally for Hey Tally. After a match Deepgram gets your words and a short lead-in. Refuseless may interpret any wake request for a fee. Nearby voices can trigger it.",
+            ChoiceRow("Hear invitations in chat","With chat open, listen locally for Hey Tally. After a match Deepgram gets your words and a short lead-in. Your AI provider may interpret any wake request for a fee. Nearby voices can trigger it.",
                 opts.listen,app.allows(Module.INVITES) || opts.listen){saved=opts.copy(listen=it).packed}
             if(!app.allows(Module.HOT) || !app.allows(Module.INVITES))Minor("Check Wake words and Meeting invitations in Circuit breakers.",color=Clay)
             if(vm.latest?.deepgram!=true)Minor("Add a Deepgram key in Voice & JEV for hands-free use.",color=Clay)

@@ -32,6 +32,10 @@ import kotlinx.coroutines.*
     val has=vm.latest?.keySet==true
     var reveal by remember { mutableStateOf(false) }
     var forget by remember { mutableStateOf(false) }
+    var switching by remember{mutableStateOf(false)}
+    val route=vm.route
+    val old=vm.latest?.routes?.active
+    val saved=vm.latest?.routes?.saved?.any{it.sameDestination(route)}==true
     val focus=LocalFocusManager.current
     Column(Modifier.fillMaxSize()) {
         if(!first) Header(if(editing) "Settings" else "New correspondence",vm::closePage)
@@ -63,20 +67,21 @@ import kotlinx.coroutines.*
             if(editing || !has || first) {
                 Spacer(Modifier.height(20.dp))
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    Text("Refuseless API key",fontSize=15.sp,fontWeight=FontWeight.SemiBold,color=Ink)
+                    Text("AI provider key",fontSize=15.sp,fontWeight=FontWeight.SemiBold,color=Ink)
                     Spacer(Modifier.weight(1f))
-                    if(has) Text("Saved",color=Leaf,fontSize=13.sp)
+                    if(saved && vm.key.isBlank()) Text("Saved",color=Leaf,fontSize=13.sp)
                 }
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(value=vm.key,onValueChange={vm.key=it},modifier=Modifier.fillMaxWidth().testTag("key")
-                    .semantics{contentDescription="Refuseless API key"},colors=lineColors(),shape=fieldShape,
-                    singleLine=true,enabled=!vm.busy,placeholder={Text(if(has)"Enter a replacement key" else "Paste your key",color=Muted)},
+                OutlinedTextField(value=vm.key,onValueChange=vm::updatedKey,modifier=Modifier.fillMaxWidth().testTag("key")
+                    .semantics{contentDescription="AI provider key"},colors=lineColors(),shape=fieldShape,
+                    singleLine=true,enabled=!vm.busy,placeholder={Text(if(saved)"Enter a replacement key" else "Paste your key",color=Muted)},
                     leadingIcon={Icon(Icons.Outlined.Key,null,tint=Muted,modifier=Modifier.size(21.dp))},
                     trailingIcon={Action(if(reveal) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                         if(reveal)"Hide key" else "Show key"){reveal=!reveal}},
                     keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password,autoCorrectEnabled=false,imeAction=ImeAction.Done),
                     keyboardActions=KeyboardActions(onDone={focus.clearFocus()}),
                     visualTransformation=if(reveal) VisualTransformation.None else PasswordVisualTransformation())
+                ConnectionCard(vm)
             }
             Spacer(Modifier.height(19.dp))
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -96,9 +101,9 @@ import kotlinx.coroutines.*
                 }
             }
             Spacer(Modifier.height(18.dp))
-            Minor("DeepSeek V4.1 Flash · Fast Abliterated",color=Leaf)
+            Minor(route.host.label+" · "+(runCatching{route.base().host}.getOrNull() ?: "Set an endpoint"),color=Leaf)
             Spacer(Modifier.height(3.dp))
-            Minor("Refuseless receives your prompt, selected conversation and any photo you send. History lives on this phone.")
+            Minor("Your chosen provider receives the prompt, selected conversation and any photo you send. Usage charges apply.")
             if (editing) {
                 Spacer(Modifier.height(21.dp))
                 HorizontalDivider(color=Rule)
@@ -108,6 +113,7 @@ import kotlinx.coroutines.*
                     (if(vm.app.allows(Module.STYLE))vm.book?.replies?.length?.title else "Original").orEmpty()+" · Timing and optional JEV review",
                     Icons.Outlined.Forum){if(!vm.busy && !vm.sending)vm.page=Page.REPLIES}
                 if(vm.app.allows(Module.PHOTO))Options("Hands-free photos","Permissions, listening and automatic close-ups",Icons.Outlined.PhotoCamera){vm.page=Page.PHOTO_SETUP}
+                if(vm.app.allows(Module.SEARCH) || vm.app.allows(Module.FETCH))Options("Web access","Search and read pages with DeepSeek",Icons.Outlined.Language){vm.webSettings=true}
                 if(vm.app.allows(Module.MEMORY))Options("Memory",
                     if(vm.book?.memory?.enabled==true)"Long memory on · inspect earlier letters" else "Choose what this profile can recall",
                     Icons.Outlined.Bookmarks){vm.openMemory()}
@@ -118,19 +124,28 @@ import kotlinx.coroutines.*
                 if(vm.app.allows(Module.MEETING))Options("Search recordings","Local transcript search and recall in chat",Icons.Outlined.ManageSearch){vm.archiveRefs=""}
                 Options("View context","See the words selected for the next reply",Icons.Outlined.Notes){vm.preview()}
                 Options("Check tape","Verify the local sequence and hashes",Icons.Outlined.FactCheck){vm.verify()}
-                if(has) Options("Remove key","Keep your writing and pause automatic letters",Icons.Outlined.KeyOff){forget=true}
+                if(vm.latest?.routes?.saved?.isNotEmpty()==true || vm.latest?.locked==true) Options("Remove all provider keys","Keep your writing and pause automatic letters",Icons.Outlined.KeyOff){forget=true}
                 Spacer(Modifier.height(12.dp))
-                SelectionContainer { Text("Tally "+ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName+"\n$PROVIDER\n$MODEL",fontSize=12.sp,lineHeight=18.sp,fontFamily=FontFamily.Monospace,color=Muted) }
+                SelectionContainer { Text("Tally "+ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName+"\n"+route.model,fontSize=12.sp,lineHeight=18.sp,fontFamily=FontFamily.Monospace,color=Muted) }
             }
             Spacer(Modifier.height(18.dp))
         }
         Box(Modifier.padding(horizontal=edge,vertical=14.dp)) {
             MainButton(if(first)"Begin" else if(editing)"Save changes" else "Start writing",!vm.busy && !vm.sending,next=!editing){
-                focus.clearFocus();vm.saveSettings()
+                focus.clearFocus()
+                val issue=vm.providerProblem()
+                if(issue!=null)vm.problem=issue
+                else if((old!=null && !old.sameDestination(route)) || (route.host.origin.isEmpty() && (vm.key.isNotBlank() || old==null)))switching=true
+                else vm.saveSettings()
             }
         }
     }
-    if(forget) AlertDialog(onDismissRequest={forget=false},title={Text("Remove this key?")},text={Text("Tally will keep your history. Enter a key again to request replies.")},
+    if(vm.webSettings && editing)WebPanel(vm){vm.webSettings=false}
+    if(switching)AlertDialog(onDismissRequest={switching=false},title={Text("Use "+route.host.label+"?",fontFamily=Serif)},
+        text={Text("All profiles will use "+route.address()+" for future requests, including selected history and enabled background features. Existing letters stay on this phone. Confirm that you trust this destination.")},
+        confirmButton={TextButton(onClick={switching=false;vm.saveSettings()}){Text("Save connection")}},
+        dismissButton={TextButton(onClick={switching=false}){Text("Cancel")}})
+    if(forget) AlertDialog(onDismissRequest={forget=false},title={Text("Remove all provider keys?")},text={Text("Letters and prompts stay on this phone. Automatic letters pause. Voice and JEV keys stay separate.")},
         confirmButton={TextButton(onClick={forget=false;vm.clearKey()}){Text("Remove")}},
         dismissButton={TextButton(onClick={forget=false}){Text("Cancel")}})
 }

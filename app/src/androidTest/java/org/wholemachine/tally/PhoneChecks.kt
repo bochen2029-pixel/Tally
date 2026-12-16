@@ -33,6 +33,8 @@ class PhoneChecks {
         if(app.tape.currentId()==null) {
             screen("01-start")
             ui.onNodeWithTag("key").performTextInput("test-chat")
+            ui.onNodeWithContentDescription("Choose provider and model").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            ui.onNodeWithText("Use this provider").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             ui.onNodeWithText("Edit prompt").performScrollTo().assertIsEnabled().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             awaitText("Done")
             screen("08-editor")
@@ -125,7 +127,7 @@ class PhoneChecks {
         val buf=java.io.ByteArrayOutputStream()
         picture.compress(Bitmap.CompressFormat.JPEG,90,buf)
         val data=android.util.Base64.encodeToString(buf.toByteArray(),android.util.Base64.NO_WRAP)
-        assertEquals("A photo made it through.",Transport(app.client).receive(frame("sys",emptyList(),"",jpeg=data),"test-chat"){})
+        assertEquals("A photo made it through.",Transport(app.client).receive(frame("sys",emptyList(),"",jpeg=data),requireNotNull(db.account())){})
         assertNotNull(speech.locate("a".repeat(64),buf.toByteArray(),"clock"))
         app.approved=false
         assertNull(speech.locate("a".repeat(64),buf.toByteArray(),"clock"))

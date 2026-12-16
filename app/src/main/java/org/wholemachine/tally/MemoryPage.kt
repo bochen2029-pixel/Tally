@@ -156,7 +156,7 @@ import kotlinx.coroutines.*
         }
     }
     if(enable)AlertDialog(onDismissRequest={enable=false},title={Text("Let earlier letters return?",fontFamily=Serif)},
-        text={Text("This profile can send up to two matching older exchanges to Refuseless with your message, or revisit one linked to a scheduled letter. Selection happens on your phone. No extra model call. Review your letters here and exclude anything private.")},
+        text={Text("This profile can send up to two matching older exchanges to your AI provider with your message, or revisit one linked to a scheduled letter. Selection happens on your phone. No extra model call. Review your letters here and exclude anything private.")},
         confirmButton={TextButton(onClick={enable=false;vm.memoryOptions(true,profile.recent)}){Text("Enable recall")}},
         dismissButton={TextButton(onClick={enable=false}){Text("Cancel")}})
     if(disable)AlertDialog(onDismissRequest={disable=false},title={Text("Pause recall?",fontFamily=Serif)},

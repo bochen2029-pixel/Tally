@@ -160,7 +160,7 @@ class ReplyChecks {
             val b=db.load(id)
             val base=conversation(b,turnText,true)
             val emitted=StringBuilder()
-            val r=app.reviewer.deliver(b,key,base,Transport(app.client),"test-chat",spoken,{},{emitted.append(it)})
+            val r=app.reviewer.deliver(b,key,base,Transport(app.client),requireNotNull(db.account()),spoken,{},{emitted.append(it)})
             assertEquals(r.text,emitted.toString())
             assertEquals(expected,r.note.outcome)
             db.finish(id,key,true,r.text,r.frame.recalled,r.note)

@@ -43,6 +43,10 @@ class Fixtures:TallyApp() {
     @Volatile var floorChecks=0
     @Volatile var allowFloor=true
     @Volatile var roomBody=""
+    val callsByDestination=java.util.concurrent.CopyOnWriteArrayList<String>()
+    @Volatile var denyModels=false
+    @Volatile var webRequest=""
+    @Volatile var denyWeb=false
     @Volatile var voiceDelay=0L
     @Volatile var adviceAttempts=0
     val room=java.util.concurrent.ConcurrentLinkedQueue<String>()
@@ -151,6 +155,14 @@ class Fixtures:TallyApp() {
     @Volatile var slowSecond=false
     override fun network()=super.network().newBuilder().addInterceptor { chain ->
         val req=chain.request()
+        callsByDestination.add(req.url.host+req.url.encodedPath)
+        if(req.method=="GET"){
+            check(req.url.host=="api.openai.com" && req.url.encodedPath=="/v1/models")
+            check(req.header("Authorization")=="Bearer "+"sk-proj-"+"fixture")
+            return@addInterceptor Response.Builder().request(req).protocol(Protocol.HTTP_1_1)
+                .code(if(denyModels)401 else 200).message("fixture")
+                .body("""{"data":[{"id":"gpt-6-luna"},{"id":"gpt-6.3-astra"},{"id":"gpt-image"}]}""".toResponseBody("application/json".toMediaType())).build()
+        }
         val buf=Buffer()
         req.body!!.writeTo(buf)
         val b=buf.readByteArray()
@@ -167,6 +179,26 @@ class Fixtures:TallyApp() {
                 .message("fixture").body(ByteArray(if(joiningTest)144000 else 12000).toResponseBody("audio/l16".toMediaType())).build()
         }
         val output=when(host) {
+            "api.deepseek.com" -> {
+                require(req.header("Authorization")=="Bearer deep-fixture")
+                webRequest=String(b)
+                if(denyWeb)code=401
+                when(req.url.encodedPath){
+                    "/v1/tools/search" -> """{"results":[{"title":"The Night Shelf · Store hours","url":"https://example.org/hours","summary":"The shop opens at sunset and closes at midnight."},{"title":"Books at the station","url":"https://example.org/station","snippet":"The shop is inside the station."}]}"""
+                    "/v1/tools/fetch" -> """{"title":"The Night Shelf · Store hours","content":"The shop opens at sunset and closes at midnight."}"""
+                    else -> error("Unexpected DeepSeek path")
+                }
+            }
+            "api.openai.com" -> {
+                require(req.url.encodedPath=="/v1/responses")
+                require(req.header("Authorization")=="Bearer "+"sk-proj-"+"fixture")
+                lastBody=String(b)
+                val body=Json.parseToJsonElement(lastBody).jsonObject
+                require(body["store"]==JsonPrimitive(false) && body["instructions"]!=null)
+                "data: "+"""{"type":"response.reasoning_text.delta","delta":"PRIVATE"}"""+"\n\n"+
+                    "data: "+"""{"type":"response.output_text.delta","delta":"Still here."}"""+"\n\n"+
+                    "data: "+"""{"type":"response.completed","response":{"status":"completed"}}"""+"\n\n"
+            }
             "api.refuseless.com" -> {
                 chatCalls++
                 val raw=String(b)
@@ -210,6 +242,7 @@ class Fixtures:TallyApp() {
                     }
                     root.containsKey("response_format")->"""{"action":"revisit","topic":"The clock","minutes":1440}"""
                     last is JsonArray->"A photo made it through."
+                    last.jsonPrimitive.content.contains("The shop opens at sunset") -> "The Night Shelf opens at sunset and closes at midnight. [1]"
                     last.jsonPrimitive.content=="hi"->"Hi — what’s on your mind?"
                     last.jsonPrimitive.content.contains("Susan signs the offer. Richard approves the lease.") ->
                         "Richard approves it. Susan signs. In the bookshop recording, the distinction comes up three seconds in."
@@ -274,7 +307,7 @@ class Fixtures:TallyApp() {
             else -> error("No test route")
         }
         Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(code).message("fixture")
-            .body(output.toResponseBody((if(host=="api.refuseless.com")"text/event-stream" else "application/json").toMediaType())).build()
+            .body(output.toResponseBody((if(output.startsWith("data:"))"text/event-stream" else "application/json").toMediaType())).build()
     }.build()
 }
 

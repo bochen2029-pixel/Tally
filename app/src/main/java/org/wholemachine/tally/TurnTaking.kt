@@ -16,7 +16,7 @@ class TurnTaking(private val app:TallyApp) {
     private val pilot=Transport(app.client.newBuilder().callTimeout(10,TimeUnit.SECONDS).build())
     fun cancel(){stopped=true;pilot.stop();reader?.cancel()}
 
-    fun choose(book:LetterBook,text:String,secret:String):Pause? {
+    fun choose(book:LetterBook,text:String,secret:ChatAccount):Pause? {
         if(stopped || !app.allows(Module.TURNS))return null
         val evidence=timingEvidence(book,text)
         val response=runCatching{pilot.receive(timingFrame(book,evidence),secret){}}.getOrNull() ?:return null
@@ -87,7 +87,7 @@ class DelayedWorker(ctx:Context,params:WorkerParameters):Worker(ctx,params) {
             val due=e.pause!!.due
             val now=System.currentTimeMillis()
             if(now<due)return Result.retry()
-            val key=db.secret()
+            val key=db.account()
             if(isStopped || key==null || !app.allows(Module.TURNS) || app.meeting.value.active ||
                 app.voice.value.mode.isNotEmpty() || app.writingIn==id || !b.replies.chooseTurn ||
                 b.queued.isNotEmpty() || b.draft.isNotBlank() || db.currentId()!=id || now-due>900000L) {

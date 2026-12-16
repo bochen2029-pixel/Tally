@@ -90,7 +90,29 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         return n
     }
 
-    fun secret(): String? = readableDatabase.getValue("secret")?.let(KeyVault::open)
+    private fun SQLiteDatabase.bank():Accounts{
+        val blob=getValue("secret") ?:return Accounts()
+        val raw=KeyVault.open(blob)?:throw RequestIssue("The phone could not unlock the provider settings. Remove the saved keys and enter them again.")
+        return Accounts.decode(raw)
+    }
+    private fun SQLiteDatabase.saveBank(bank:Accounts){
+        if(bank.entries.isEmpty())execSQL("DELETE FROM local WHERE k='secret'")
+        else put("secret",KeyVault.seal(bank.encode()))
+    }
+    fun accounts()=readableDatabase.bank()
+    fun account()=accounts().current
+    fun keepWebKey(value:String)=edit{
+        val bank=bank()
+        check(bank.active!=ModelHost.DEEPSEEK)
+        val route=bank.entries[ModelHost.DEEPSEEK]?.route?:ModelRoute(ModelHost.DEEPSEEK)
+        saveBank(bank.select(route,value,activate=false))
+    }
+    fun secret()=account()?.key
+    fun removeAccount(host:ModelHost)=edit{
+        val bank=bank()
+        if(bank.active==host)getValue("active")?.let{stopWaiting(it)}
+        saveBank(bank.without(host))
+    }
     fun clearKey() = edit {
         getValue("active")?.let{stopWaiting(it)}
         execSQL("DELETE FROM local WHERE k='secret'")
@@ -126,12 +148,18 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         all
     }
 
-    fun settings(book: String?, input: String, newKey: String?, display:String?=null, initialReplies:ReplySettings?=null): String {
+    fun settings(book: String?, input: String, newKey: String?, display:String?=null, initialReplies:ReplySettings?=null,
+                 route:ModelRoute?=null): String {
         require(input.isNotBlank() && input.length<=MAX_PROMPT)
-        val sealed = newKey?.let { require(validKey(it)); KeyVault.seal(it) }
+        if(newKey!=null)require(validKey(newKey))
         val id = book ?: UUID.randomUUID().toString()
         edit {
-            if (sealed != null) put("secret",sealed)
+            val changed=if(route!=null || newKey!=null){
+                val bank=bank()
+                val target=route ?: ModelRoute()
+                saveBank(bank.select(target,newKey))
+                newKey!=null || target!=bank.current?.route
+            }else false
             if(book==null && initialReplies!=null)put("replies/$id",initialReplies.packed)
             val old = rawQuery("SELECT body FROM tape WHERE book=? AND kind='prompt' ORDER BY seq DESC LIMIT 1",arrayOf(id)).use {
                 if (it.moveToFirst()) it.getString(0) else null
@@ -145,7 +173,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
                 record(id,"","prompt","me",input)
             }
             getValue("active")?.takeIf{it!=id}?.let{stopWaiting(it)}
-            if(sealed!=null)stopWaiting(id)
+            if(changed)stopWaiting(id)
             put("active",id)
         }
         return id
@@ -173,11 +201,12 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         val versions = mutableListOf<String>()
         var started = 0L
         readableDatabase.rawQuery(
-            """SELECT kind,turn_id,body,stamped_ms,photo,zone.v,parts.v,decision.v,recordings.v FROM tape
+            """SELECT kind,turn_id,body,stamped_ms,photo,zone.v,parts.v,decision.v,recordings.v,web.v FROM tape
                 LEFT JOIN local zone ON zone.k=('offset/'||seq)
                 LEFT JOIN local parts ON parts.k=('parts/'||turn_id)
                 LEFT JOIN local decision ON decision.k=('turn/'||turn_id)
                 LEFT JOIN local recordings ON recordings.k=('recordings/'||turn_id)
+                LEFT JOIN local web ON web.k=('web/'||turn_id)
                 WHERE book=? AND kind NOT IN ('plan','closed') ORDER BY seq""", arrayOf(id)
         ).use { rows ->
             while (rows.moveToNext()) {
@@ -197,7 +226,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
                         val prior = history[at]
                         check(prior.id==turn && prior.canResume)
                         history[at] = when (kind) {
-                            "reply" -> prior.copy(answer=body, failure=null,posted=rows.getLong(3),offset=rows.getString(5),recordingRefs=rows.getString(8).orEmpty())
+                            "reply" -> prior.copy(answer=body, failure=null,posted=rows.getLong(3),offset=rows.getString(5),recordingRefs=rows.getString(8).orEmpty(),webRefs=rows.getString(9).orEmpty())
                             "failed" -> prior.copy(failure=body)
                             "retry" -> prior.copy(failure=null)
                             "aside" -> prior.copy(abandoned=true)
@@ -332,7 +361,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         put("draft/$id",keepDraft)
     }
 
-    fun finish(id: String, turn: String, success: Boolean, body: String, selected:List<Recall> = emptyList(), note:ReplyNote?=null,recordingRefs:String="") = edit {
+    fun finish(id: String, turn: String, success: Boolean, body: String, selected:List<Recall> = emptyList(), note:ReplyNote?=null,recordingRefs:String="",webRefs:String="") = edit {
         val tail = tail(id)
         check(lastPause(id)==null)
         check(tail?.first == turn && tail.second in setOf("ask","retry"))
@@ -340,6 +369,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         record(id,turn,if (success) "reply" else "failed",if (success) "agent" else "system",body)
         if(success)receipt(id,turn,selected)
         if(success && recordingRefs.isNotEmpty())put("recordings/$turn",recordingRefs)
+        if(success && webRefs.isNotEmpty())put("web/$turn",webRefs)
         if(success && note!=null && note.turn==turn)put("lastReply/$id",note.packed)
     }
 

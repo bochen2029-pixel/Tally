@@ -200,7 +200,7 @@ class Listener(private val app:TallyApp,val session:Session,private val service:
                     if(manual || calls.get()>=96)issue("Cue budget reached. Captions and recording continue.")
                     return@execute
                 }
-                val key=app.tape.secret() ?: return@execute
+                val key=app.tape.account() ?: return@execute
                 val t=Transport(app.client)
                 net=t
                 if(!active(ticket,start))return@execute

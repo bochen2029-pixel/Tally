@@ -16,7 +16,8 @@ import java.util.UUID
 enum class Page { START, CHAT, SETTINGS, PROMPT, LIBRARY, AGENDA, ADD, INSPECT, NEW, VOICE, CONTROLS, MEET, MEMORY, REPLIES, PHOTO_SETUP, MEETING_OPTIONS }
 data class Snapshot(val book: LetterBook?,val editions:List<Edition>,val plans:List<Plan>,
                     val initiative:Boolean,val status:String?,val keySet:Boolean,
-                    val deepgram:Boolean,val jev:Boolean,val speak:Boolean,val pause:String,val typed:Boolean,val interrupt:Boolean)
+                    val deepgram:Boolean,val jev:Boolean,val speak:Boolean,val pause:String,val typed:Boolean,val interrupt:Boolean,
+                    val routes:RouteList=RouteList(),val locked:Boolean=false)
 
 class HomeModel(application:Application):AndroidViewModel(application) {
     val app = application as TallyApp
@@ -58,6 +59,46 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     }
     var prompt by mutableStateOf(seed)
     var key by mutableStateOf("")
+    var selectedRoute by mutableStateOf<ModelRoute?>(null)
+    var confirmedHost by mutableStateOf(false)
+    val route get()=selectedRoute ?:latest?.routes?.active ?:ModelRoute()
+    fun updatedKey(text:String){
+        val newKey=text.trim()
+        val suggested=hintFor(newKey)
+        if(newKey.isNotEmpty() && suggested!=null && suggested!=route.host){
+            selectedRoute=latest?.routes?.route(suggested) ?:ModelRoute(suggested)
+            confirmedHost=false
+        }
+        if(newKey.isEmpty())confirmedHost=false
+        if(key.isNotBlank() && key.trim()!=newKey && newKey.length>key.length+3)confirmedHost=false
+        key=newKey
+    }
+    fun providerProblem():String?{
+        val r=route
+        val k=key.trim()
+        if(k.isNotBlank() && !validKey(k))return "Paste the key only, without spaces."
+        if(k.isNotBlank() && hintFor(k)!=r.host && !confirmedHost)return "Choose the provider for this key."
+        val issue=r.issue()
+        if(issue!=null)return issue
+        if(k.isBlank() && latest?.routes?.saved?.none{it.sameDestination(r)}!=false)
+            return "Enter a key for "+r.host.label+"."
+        return null
+    }
+    fun forgetProvider(host:ModelHost)=runLocal {
+        val active=latest?.routes?.active?.host==host
+        withContext(io){
+            db.removeAccount(host)
+            if(active)db.library().forEach{db.setAwake(it.id,false)}
+        }
+        key="";selectedRoute=null;confirmedHost=false
+        refresh()
+        info=host.label+" key removed."
+    }
+    suspend fun listAccount(r:ModelRoute,entered:String):ChatAccount=withContext(io){
+        if(entered.isNotBlank())ChatAccount(r,entered)
+        else db.accounts().entries[r.host]?.takeIf{it.route.sameDestination(r)}?.let{ChatAccount(r,it.key)}
+            ?:throw RequestIssue("Enter a key for this destination first.")
+    }
     var info by mutableStateOf<String?>(null)
     var problem by mutableStateOf<String?>(null)
     var fatal by mutableStateOf(false)
@@ -77,6 +118,17 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     var meetingSeed by mutableStateOf("")
     var meetingInvite by mutableStateOf<Invitation?>(null)
     var archiveRefs by mutableStateOf<String?>(null)
+    var webSettings by mutableStateOf(false)
+    fun saveWeb(access:WebAccess,value:String)=runLocal{
+        val id=book?.id ?:return@runLocal
+        withContext(io){
+            if(value.isNotBlank())db.keepWebKey(value)
+            check(app.webPrefs().edit().putBoolean("search/"+id,access.search).putBoolean("fetch/"+id,access.fetch).commit())
+        }
+        refresh()
+        webSettings=false
+        info="Web preferences saved."
+    }
     var clockEnd by mutableLongStateOf(0)
     var checking by mutableStateOf(false)
     var jump by mutableIntStateOf(0)
@@ -128,11 +180,13 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     private suspend fun refresh() {
         val next=withContext(io) {
             val id=db.currentId()
+            val providers=runCatching{db.accounts().visible()}
+            val list=providers.getOrDefault(RouteList())
             if(app.switches.plain) return@withContext Snapshot(id?.let(db::load),db.library(),emptyList(),false,null,
-                db.secret()!=null,false,false,false,"1.5",false,false)
+                list.active!=null,false,false,false,"1.5",false,false,list,providers.isFailure)
             Snapshot(id?.let(db::load), db.library(),id?.let { db.agenda(it) }.orEmpty(),
-                id!=null && db.awake(id),id?.let(db::planningStatus),db.secret()!=null,
-                db.serviceKey("deepgram")!=null,db.serviceKey("jev")!=null,db.setting("speak")=="1",db.setting("pause") ?: "1.5",db.setting("typed")=="1",db.setting("interrupt")=="1")
+                id!=null && db.awake(id),id?.let(db::planningStatus),list.active!=null,
+                db.serviceKey("deepgram")!=null,db.serviceKey("jev")!=null,db.setting("speak")=="1",db.setting("pause") ?: "1.5",db.setting("typed")=="1",db.setting("interrupt")=="1",list,providers.isFailure)
         }
         if(next.book!=null && next.book.id != book?.id) {
             pauseDispatch()
@@ -187,6 +241,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     }
     fun toSettings() {
         pauseDispatch()
+        confirmedHost=false;selectedRoute=null
         if(app.voice.value.mode.isNotEmpty())app.stopService(android.content.Intent(app,VoiceService::class.java))
         stopReading()
         prompt=book?.prompt ?: seed
@@ -280,6 +335,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     }
     fun closePage() {
         problem=null
+        if(webSettings){webSettings=false;return}
         when(page) {
             Page.REPLIES -> page=Page.SETTINGS
             Page.PHOTO_SETUP -> page=Page.SETTINGS
@@ -290,15 +346,19 @@ class HomeModel(application:Application):AndroidViewModel(application) {
             Page.MEMORY -> {memoryTarget=null;page=memoryFrom}
             Page.NEW -> { page=Page.LIBRARY; key="";prompt=book?.prompt ?: seed }
             Page.INSPECT -> { inspect="";previewReasons=emptyList();page=inspectFrom }
-            else -> { page=Page.CHAT; key="";prompt=book?.prompt ?: seed }
+            else -> { page=Page.CHAT; key="";confirmedHost=false;selectedRoute=null;prompt=book?.prompt ?: seed }
         }
     }
 
     fun saveSettings() {
         if (sending) return
         val given=key.trim().takeIf { it.isNotEmpty() }
-        if (given==null && latest?.keySet!=true) { problem="Enter your Refuseless API key.";return }
-        if (given!=null && !validKey(given)) { problem="Paste the key only, without spaces.";return }
+        providerProblem()?.let{problem=it;return}
+        val provider=route
+        if(app.meeting.value.active && (given!=null || latest?.routes?.active!=provider)){
+            problem="Finish the meeting before changing providers."
+            return
+        }
         val text=prompt
         if(text.isBlank() || text.length>MAX_PROMPT) { problem="Enter a system prompt of up to 100,000 characters.";return }
         val current=if (page==Page.NEW || page==Page.START) null else book?.id
@@ -309,9 +369,11 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                 if(original!=null) db.putDraft(original.id,draft)
                 app.reviewer.interrupt()
                 db.settings(current,text,given,profileName,
-                    if(current==null && text==seed)ReplySettings(LengthMode.AUTO) else null)
+                    if(current==null && text==seed)ReplySettings(LengthMode.AUTO) else null,
+                    if(given==null && latest?.routes?.active==provider)null else provider)
             }
             key=""
+            selectedRoute=null;confirmedHost=false
             openAgenda=false
             refresh()
             page=Page.CHAT
@@ -324,8 +386,9 @@ class HomeModel(application:Application):AndroidViewModel(application) {
             db.library().forEach { db.setAwake(it.id,false) }
         }
         key=""
+        selectedRoute=null;confirmedHost=false
         refresh()
-        info="Key removed. Automatic letters paused."
+        info="Provider keys removed. Automatic letters paused."
     }
     fun switch(id:String) {
         if (sending) return
@@ -437,6 +500,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         val text=prev?.user ?: if(waiting.isEmpty())extra else waiting.withDraft(extra).asLetter()
         if(text.length>MAX_LETTER){info="A complete letter can be up to 100,000 characters.";return}
         val attachment=if(retry || resume) prev?.photo else photo
+        val web=if(attachment==null && !resume)webIntent(text,app.webAccess(b.id)) else null
         if (text.isBlank() && attachment==null) return
         if (attachment!=null && !app.allows(Module.PHOTO)) {problem="Photo input is off. Edit the message to send just its text.";return}
         val api=Transport(app.client)
@@ -452,7 +516,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
             var finished=false
             try {
                 val prepared=withContext(io) {
-                    val secret=db.secret() ?: throw RequestIssue("Replace the API key in settings.")
+                    val secret=db.account() ?: throw RequestIssue("Replace the API key in settings.")
                     if(resume){
                         if(!db.claimAnswer(b.id,id,false,System.currentTimeMillis(),saved))
                             throw RequestIssue("This turn has already moved on.")
@@ -468,7 +532,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                 refresh()
                 jump++
                 val record=requireNotNull(book)
-                if(!retry && !resume && attachment==null && app.allows(Module.TURNS) && record.replies.chooseTurn){
+                if(!retry && !resume && attachment==null && web==null && app.allows(Module.TURNS) && record.replies.chooseTurn){
                     val pause=when(turnPath(record,text)) {
                         TurnPath.NORMAL ->null
                         TurnPath.REQUESTED_QUIET -> Pause(Move.QUIET,Basis.REQUEST,System.currentTimeMillis())
@@ -498,9 +562,12 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                         LiveSpeaker(app,it,record.replies).also{ s->live=s;playing=id }
                     }
                 }.getOrNull() else null
-                val request=withContext(io) {
-                    app.recordingContext(record.id,conversation(record,text,app.allows(Module.MEMORY),jpeg=attachment?.let(pictures::encoded),lane=app.historyLane))
+                if(web!=null)reviewStage=if(web.fetch)"Reading the page…" else "Searching the web…"
+                val request=withContext(Dispatchers.IO) {
+                    val f=conversation(record,text,app.allows(Module.MEMORY),jpeg=attachment?.let(pictures::encoded),lane=app.historyLane)
+                    if(web!=null)app.lookup(b.id,f,web,api) else app.recordingContext(record.id,f)
                 }
+                if(web!=null)reviewStage="Writing from sources…"
                 val result=withContext(Dispatchers.IO) {
                     val outgoing=StringBuilder()
                     var last=0L
@@ -520,7 +587,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                 speaker?.end()
                 if(api.stopped) throw RequestIssue("Reply stopped.")
                 withContext(io) {
-                    db.finish(b.id,id,true,result.text,result.frame.recalled,result.note,result.frame.recordingRefs)
+                    db.finish(b.id,id,true,result.text,result.frame.recalled,result.note,result.frame.recordingRefs,result.frame.webRefs)
                     finished=true
                     result.observe?.invoke()
                     if(app.allows(Module.FIRST) && db.awake(b.id)) runCatching { Wakes.consider(app,b.id,db.latest(b.id),System.currentTimeMillis()) }
@@ -537,7 +604,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                 val reason=if(api.stopped) "Reply stopped." else when(e) {
                     is RequestIssue -> e.human
                     is SocketTimeoutException -> "The connection timed out. Your letter is saved."
-                    is IOException -> "No connection to Refuseless. Your letter is saved."
+                    is IOException -> "Couldn’t reach your AI provider. Your letter is saved."
                     else -> "Couldn’t finish the exchange. Please try again."
                 }
                 if(started && !finished) {
@@ -618,15 +685,20 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         val b=book ?: return@runLocal
         inspectFrom=page
         val next=b.pending?.user ?: if(b.queued.isEmpty())draft else b.queued.withDraft(draft).asLetter()
+        val web=if((b.pending?.photo ?:photo)==null)webIntent(next,app.webAccess(b.id)) else null
         val f=withContext(io){
-            app.recordingContext(b.id,conversation(b,next.ifBlank{"…"},app.allows(Module.MEMORY),jpeg=if((b.pending?.photo ?:photo)!=null)"preview" else null,lane=app.historyLane))
+            val base=conversation(b,next.ifBlank{"…"},app.allows(Module.MEMORY),jpeg=if((b.pending?.photo ?:photo)!=null)"preview" else null,lane=app.historyLane)
+            if(web==null)app.recordingContext(b.id,base) else base
         }
         previewReasons=f.recalled
         inspect=withContext(io) {
             val decision=chooseStyle(b,f,if(app.allows(Module.STYLE))b.replies.length else LengthMode.ORIGINAL,
                 longMemory=app.allows(Module.MEMORY))
             buildString {
-                append("System prompt\n\n").append(f.prompt)
+                append("Provider · ").append(latest?.routes?.active?.host?.label.orEmpty()).append("\n")
+                if(web!=null)append("\nDeepSeek · ").append(web.verb).append("\n").append(web.term)
+                    .append("\nResults are added only when you send.\n")
+                append("\nSystem prompt\n\n").append(f.prompt)
                 f.pairs.forEach {
                     if(!it.outgoing) append("\n\nYou\n\n").append(it.user)
                     append("\n\nReply\n\n").append(it.answer)
