@@ -2,9 +2,9 @@
 
 **Write to an AI today, pick up the conversation tomorrow, and see which earlier letters came back.** Tally keeps each correspondence in SQLite on your Android phone. You choose the voice, decide what stays in context and can look at the exact text before you send it.
 
-**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.6.0/Tally-0.6.0.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.6.0/Tally-0.6.0.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.6.0)
+**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.7.0/Tally-0.7.0.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.7.0/Tally-0.7.0.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.7.0)
 
-Android 8 or newer · Version 0.6.0 · MIT-licensed source
+Android 8 or newer · Version 0.7.0 · MIT-licensed source
 
 | A voice of your own | A remembered detail | Room for quiet |
 | :---: | :---: | :---: |
@@ -21,25 +21,59 @@ Android 8 or newer · Version 0.6.0 · MIT-licensed source
 
 *Screenshots from the Android emulator use fictional conversations and simulated provider replies.*
 
-## New in 0.6.0
+## New in 0.7.0
+
+Give Tally a meeting brief in your own words, decide whether she listens, writes to you or speaks to the room, and change the focus as the conversation evolves.
+
+| Meeting preferences | Your invitation | A contribution to the room |
+| :---: | :---: | :---: |
+| ![Audience and initiative controls](docs/screenshots/preferences.png) | ![Tally shows the focus before recording](docs/screenshots/brief.png) | ![Simulated contribution with mute control](docs/screenshots/participant.png) |
+
+<details>
+<summary>See camera and recording features</summary>
 
 | Hands-free setup | Caption search | An answer with sources |
 | :---: | :---: | :---: |
 | ![Permission and photo automation controls](docs/screenshots/camera.png) | ![Caption search controls](docs/screenshots/archive.png) | ![An answer with recording sources](docs/screenshots/sources.png) |
 
-The [illustrated phone guide](docs/Tally-Phone-Guide.pdf) covers photos on pages 24–26 and recordings on pages 32–33.
+</details>
+
+The [illustrated phone guide](docs/Tally-Phone-Guide.pdf) covers photos on pages 24–26, meeting invitations on pages 28–34 and recording search on pages 36–37.
 
 ## Start on your phone
 
-1. Download **Tally-0.6.0.apk** or extract it from **Tally-0.6.0.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
+1. Download **Tally-0.7.0.apk** or extract it from **Tally-0.7.0.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
 2. Open the APK in Downloads. If Android asks, allow installation from that source and turn the permission off again afterward.
 3. Bring your own [Refuseless API key](https://docs.refuseless.com/quickstart) for chat. Each person should use their own account. Your phone sends selected context directly to the provider and its [usage charges](https://refuseless.com/pricing) apply. You don’t need a VM, VPN or personal server.
 
-Deepgram adds dictation and spoken replies. TypeSafe JEV can check selected decisions. Both are optional and use separate credentials. You can build and test the app without any keys.
+Deepgram adds dictation and spoken replies. TypeSafe JEV can check selected decisions. Both are optional for ordinary text chat. Join requires both keys. You can build and test the app without any keys.
 
 Even a single “hi” has a receipt. One check means saved on your phone. Two green checks and **Read** mean a reply started or the model chose a pause or quiet ending. Auto passes simple greetings through unchanged.
 
 Prefer fewer dashes? Turn on **Settings → Reply style → Remove em dashes**, then tap **Save reply style**. This local setting changes how this profile’s replies appear in chat and sound in speech. It works on earlier replies too. Your own messages, original tape and prompt stay unchanged. See pages 2 and 8 of the [phone guide](docs/Tally-Phone-Guide.pdf).
+
+## Invite Tally into a meeting
+
+Try “Hey Tally, I’m going into a meeting. Focus on the order of operations and chime in whenever you want.” With a Deepgram key and Refuseless credit, tap the ear in chat and speak once the listener is ready. Keep chat visible. You can also tap **Meetings → Write an invitation → Interpret brief** to type the same request.
+
+For access from open chat, enable **Settings → Meeting preferences → Hear invitations in chat**, grant mic access and notifications, and save. That switch starts off. After a local wake match, Deepgram receives your words and a short audio lead-in. Refuseless may interpret any wake request, including false triggers. Nearby voices can trigger it. Tap **Stop** to pause. A model decision prepares a plan. It cannot start recording.
+
+### Choose the audience
+
+- **Listen** keeps captions without automatic suggestions.
+- **Whisper** puts a private suggestion on your screen. This is the initial fallback when your invitation leaves the audience unclear.
+- **Join** proposes a spoken contribution to the room. Choose it for a meeting, turn on **Use JEV to spot clues** and enable the relevant services. At **Review and start**, confirm the agreement of everyone present and separately check **Allow Tally to speak to everyone this meeting**. Leaving the speech box unchecked keeps suggestions on screen.
+- **Auto** follows your invitation. “Chime in when you want” leaves the audience open. Set the fallback to Whisper or Join. Review the actual choice before starting. Permission to speak lasts for one meeting.
+
+Under **Meeting preferences**, choose Auto, Reserved, Balanced or Outspoken for initiative. Topic focus can be Auto, Prefer or Strict. “Focus on price” can bring a change in financing to your attention. “Only interrupt about price” limits the topic. Review the interpreted priorities for errors. You can adjust them in the preview before you confirm.
+
+### During a meeting
+
+Tap **Mute** to return to the screen. Leaving the live view also mutes spoken participation. The recorder continues until paused or stopped. **Resume Join** is available only in a meeting approved for speech. **Suggest now** requests a private cue.
+
+Use **Change brief** during a Prompter session. Type or tap **Dictate a change** and say “Actually, watch the deadline now. Keep this between us.” Tap **Finish listening**, **Interpret brief**, review the focus, then tap **Apply change**. A change cannot enable the speaker. Dictated instructions are still recorded in the MP3. Captions handled as instructions are left out of transcript search. Pause recording for anything off the record.
+
+Join is experimental. The group request uses recent room speech and focus topics. Keep private information out of the focus list. It leaves out the private notes field, past chat and private cues. Refuseless proposes a sentence. JEV checks relevance and timing. Deepgram receives the text for speech. New words or a correction can cancel it. One microphone can pick up echoes, miss interruptions or confuse who is talking. If speech services are unavailable, check the screen. These calls can use credit. See **Circuit breakers** for Meeting invitations and Room speech.
 
 ## Hands-free photos
 
@@ -107,6 +141,7 @@ To see recall at work, select **Last 4**, mention a lantern garden, exchange fou
 | Optional checks | [TypeSafe JEV](https://docs.typesafe.ai/) receives inputs for the checks you enable. These can include transcripts, draft replies and relevant excerpts. Image lookup sends a JPEG and description when requested or for named shots with automatic lookup enabled. |
 | Local recording | **Meetings → MP3** saves a private recording on the device. Captions send room audio to Deepgram. Prompter adds a brief and selected transcript passages for Refuseless, with optional text checks by JEV. |
 | Agenda | Ordinary to-dos and dated reminders are local. **Write first** permits additional paid planning and check-in requests. Android may delay scheduled work. |
+| Meeting invitations and Join | Refuseless interprets a spoken or typed brief. For an authorized room, JEV checks a proposed sentence against recent lines and Deepgram synthesizes speech. |
 | Recording recall | Optional excerpts from this profile go to Refuseless with relevant questions. Local keyword searches and MP3 replay stay on the phone. |
 | Turn taking | Opt-in paid timing calls send the message, prompt excerpt and up to two recent exchanges to Refuseless. An optional JEV check on a proposed pause sends the current and recent text to TypeSafe. A delayed reply can use a paid call in the background. |
 
@@ -170,6 +205,8 @@ The [app sources](app/src/main/java/org/wholemachine/tally) are Kotlin and Jetpa
 - [JVM tests](app/src/test/java/org/wholemachine/tally) and [instrumentation tests](app/src/androidTest/java/org/wholemachine/tally) cover logic and application behavior.
 
 - `LensCamera`, `PhotoSetup` and `PhotoUi` use CameraX, per-profile storage and local framing. `RecordingIndex` and `ArchiveQuery` rank saved speech.
+
+- `Invitation`, `InvitationReader`, `MeetingOptions` and `ChangeBrief` interpret owner requests. `Listener` and `RoomFloor` check current speech, time and authorization.
 
 ## License and dependencies
 

@@ -58,7 +58,7 @@ private val recordingRed=Color(0xffc44529)
     var showing by rememberSaveable{mutableStateOf("")}
     var past by rememberSaveable{mutableStateOf(false)}
     var last by rememberSaveable{mutableStateOf("")}
-    var config by remember{mutableStateOf(Brief("","",vm.meetingSeed,"",MeetingMode.AUDIO,false))}
+    var config by remember(book){mutableStateOf(invitationBrief(vm.app,book,vm.meetingSeed,vm.meetingInvite,vm.latest?.jev==true))}
     var error by remember{mutableStateOf<String?>(null)}
     DisposableEffect(book){
         onDispose {
@@ -73,6 +73,8 @@ private val recordingRed=Color(0xffc44529)
                 .onFailure{ error="Couldn’t load meeting history. Your chat is still available." }
             val saved=state.stoppedId
             if(saved!=null && last!=saved && rows.any{it.id==saved}) {
+                vm.meetingInvite=null;vm.meetingSeed=""
+                config=invitationBrief(vm.app,book,"",null,vm.latest?.jev==true)
                 last=saved
                 showing=saved
                 vm.app.meeting.value=MeetingState()
@@ -83,7 +85,7 @@ private val recordingRed=Color(0xffc44529)
     fun back(){
         if(showing.isNotEmpty()) {showing="";past=true}
         else if(past)past=false
-        else {vm.meetingSeed="";vm.closePage()}
+        else {vm.meetingSeed="";vm.meetingInvite=null;vm.closePage()}
     }
     BackHandler { if(state.active)vm.page=Page.CHAT else back() }
     val chosen=rows.firstOrNull{it.id==showing}
@@ -114,10 +116,18 @@ private val recordingRed=Color(0xffc44529)
     val dictation=rememberMicrophone(vm)
     var confirm by remember{mutableStateOf(false)}
     var confirmed by remember{mutableStateOf(false)}
+    var roomConsent by remember{mutableStateOf(false)}
+    var writingBrief by remember{mutableStateOf(false)}
+    if(writingBrief)ChangeBrief(vm,Session("",vm.book!!.id,0,b,0,"setup"),false,b.plan.instruction,
+        end={writingBrief=false}){proposal->update(proposal);writingBrief=false}
     val captions=snap.deepgram && app.allows(Module.INPUT)
     val coach=captions && snap.keySet && app.allows(Module.PROMPTER)
     val judge=coach && snap.jev && app.allows(Module.WATCH)
-    val canStart=when(b.mode){MeetingMode.AUDIO->true;MeetingMode.CAPTIONS->captions;MeetingMode.CUES->coach}
+    val wantsRoom=b.mode==MeetingMode.CUES && b.plan.role==Participation.JOIN
+    val roomReady=judge && b.judge && app.allows(Module.ROOM) && captions
+    val proposeRoom=wantsRoom && roomReady
+    val missingFocus=b.mode==MeetingMode.CUES && b.plan.scope==FocusPolicy.STRICT && b.focus.isBlank()
+    val canStart=!missingFocus && when(b.mode){MeetingMode.AUDIO->true;MeetingMode.CAPTIONS->captions;MeetingMode.CUES->coach}
     fun start(){
         if(app.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             vm.problem="Microphone access is off. Allow it before starting a meeting.";return
@@ -126,7 +136,9 @@ private val recordingRed=Color(0xffc44529)
             vm.problem="Allow notifications to keep the recording indicator and Stop control available.";return
         }
         val title=b.title.trim().ifBlank{"Meeting · "+whenText(System.currentTimeMillis())}
-        runCatching { MeetingService.launch(app,b.copy(title=title,judge=b.mode==MeetingMode.CUES && judge && b.judge)) }
+        val plan=if(proposeRoom && roomConsent)b.plan.copy(roomConsent=true) else
+            b.plan.copy(role=if(b.mode==MeetingMode.CUES)Participation.WHISPER else Participation.LISTEN,roomConsent=false)
+        runCatching { MeetingService.launch(app,b.copy(title=title,judge=b.mode==MeetingMode.CUES && judge && b.judge,plan=plan)) }
             .onFailure{vm.problem="Couldn’t start recording. Check the microphone and try again."}
     }
     val permissions=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){start()}
@@ -147,9 +159,15 @@ private val recordingRed=Color(0xffc44529)
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal=edge,vertical=16.dp)) {
             error?.let{Minor(it,color=Clay)}
-            Text("A quiet seat at the table",fontFamily=Serif,color=Ink,fontSize=25.sp,lineHeight=30.sp)
+            Text(if(b.plan.instruction.isBlank())"A seat at the table" else "What I heard",fontFamily=Serif,color=Ink,fontSize=25.sp,lineHeight=30.sp)
             Spacer(Modifier.height(6.dp))
-            Minor("Record the room. Add live words or a short suggestion when a question needs your attention.")
+            if(b.plan.instruction.isBlank())Minor("Record the room or give Tally a role in the conversation.")
+            else Minor(if(vm.meetingInvite?.local==true)"Local interpretation. Check the focus before starting." else "Review the focus and who should hear Tally.")
+            if(b.mode!=MeetingMode.AUDIO)PlanCard(b,roomReady,update)
+            if(app.allows(Module.INVITES))TextButton(onClick={writingBrief=true},contentPadding=PaddingValues(horizontal=0.dp)){
+                Icon(Icons.Outlined.EditNote,null)
+                Text(if(b.plan.instruction.isBlank())" Write an invitation" else " Revise invitation")
+            }
             Spacer(Modifier.height(17.dp))
             OutlinedTextField(b.title,{if(it.length<=95)update(b.copy(title=it))},shape=fieldShape,colors=lineColors(),
                 modifier=Modifier.fillMaxWidth(),label={Text("Meeting name · optional")},singleLine=true)
@@ -158,7 +176,12 @@ private val recordingRed=Color(0xffc44529)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
                 listOf("MP3","Captions","Prompter").forEachIndexed{ i,word->
                     val item=MeetingMode.entries[i]
-                    FilterChip(selected=b.mode==item,onClick={update(b.copy(mode=item,judge=judge))},
+                    FilterChip(selected=b.mode==item,onClick={update(b.copy(mode=item,judge=judge,
+                        plan=b.plan.copy(role=when(item){
+                            MeetingMode.CAPTIONS->Participation.LISTEN
+                            MeetingMode.CUES->if(b.plan.role==Participation.LISTEN)Participation.WHISPER else b.plan.role
+                            else->b.plan.role
+                        },roomConsent=false)))},
                         colors=FilterChipDefaults.filterChipColors(selectedContainerColor=Tint,selectedLabelColor=Leaf),
                         label={Text(word)},modifier=Modifier.heightIn(min=47.dp))
                 }
@@ -166,9 +189,10 @@ private val recordingRed=Color(0xffc44529)
             Minor(when(b.mode) {
                 MeetingMode.AUDIO -> "Local MP3 only. No cloud calls from this meeting."
                 MeetingMode.CAPTIONS -> "Local MP3 plus a live transcript from Deepgram."
-                MeetingMode.CUES -> "Recording, captions and silent AI cues. Tally never reads them aloud."
+                MeetingMode.CUES -> if(proposeRoom)"Captions with optional spoken contributions." else "Recording, captions and private screen cues."
             })
-            if(!canStart) {
+            if(missingFocus)Minor("Add a topic below for strict focus.",color=Clay)
+            else if(!canStart) {
                 Spacer(Modifier.height(10.dp))
                 Minor(if(!app.allows(Module.INPUT)|| (b.mode==MeetingMode.CUES && !app.allows(Module.PROMPTER)))"Check Circuit breakers for disabled features."
                     else "Add a Deepgram key in Voice & JEV. Prompter also needs your Refuseless key.",color=Clay)
@@ -210,11 +234,16 @@ private val recordingRed=Color(0xffc44529)
             Spacer(Modifier.height(6.dp))
         }
         Box(Modifier.padding(horizontal=edge,vertical=12.dp)){
-            MainButton("Review and start",canStart && voice.mode.isEmpty() && error==null,false){confirmed=false;confirm=true}
+            MainButton("Review and start",canStart && voice.mode.isEmpty() && error==null,false){confirmed=false;roomConsent=false;confirm=true}
         }
     }
     if(confirm) AlertDialog(onDismissRequest={confirm=false},title={Text("Before recording",fontFamily=Serif)},
         text={Column(Modifier.verticalScroll(rememberScrollState())){
+            if(b.mode!=MeetingMode.AUDIO){
+                Text(if(proposeRoom)"Join · room audio requested" else if(b.mode==MeetingMode.CUES)"Whisper · screen only" else "Listen · captions only",fontWeight=FontWeight.SemiBold,color=Leaf)
+                if(b.focus.isNotBlank()) Text(b.focus,Modifier.padding(top=5.dp),fontFamily=Serif)
+                Spacer(Modifier.height(12.dp))
+            }
             Text("Tally records the room microphone to a local MP3 until stopped, even if you leave this screen.")
             Spacer(Modifier.height(12.dp))
             Text(when(b.mode) {
@@ -224,6 +253,13 @@ private val recordingRed=Color(0xffc44529)
                     (if(b.judge && judge)" TypeSafe JEV receives the focus, name and recent transcript." else "")+
                     " Usage costs apply. Suggestions can be wrong."
             })
+            if(proposeRoom){
+                Minor("Room remarks use current meeting speech and focus only. Deepgram receives the words to speak. JEV checks timing. Audio may be picked up by the mic. Leave unchecked for screen only.",Modifier.padding(top=10.dp))
+                Row(Modifier.clickable{roomConsent=!roomConsent},verticalAlignment=Alignment.CenterVertically){
+                    Checkbox(checked=roomConsent,onCheckedChange={roomConsent=it},modifier=Modifier.testTag("room-consent"))
+                    Text("Allow Tally to speak to everyone this meeting",fontWeight=FontWeight.SemiBold,fontSize=14.sp)
+                }
+            }
             Row(Modifier.padding(top=13.dp).clickable{confirmed=!confirmed},verticalAlignment=Alignment.CenterVertically) {
                 Checkbox(checked=confirmed,onCheckedChange={confirmed=it},modifier=Modifier.testTag("consent"))
                 Text("Everyone agrees to this recording and the services selected.",fontWeight=FontWeight.SemiBold,fontSize=14.sp)

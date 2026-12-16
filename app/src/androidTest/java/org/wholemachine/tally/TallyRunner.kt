@@ -37,6 +37,13 @@ class Fixtures:TallyApp() {
     @Volatile var meetingTest=false
     @Volatile var meetingDrop=false
     @Volatile var proposalDelay=0L
+    @Volatile var joiningTest=false
+    @Volatile var invitationCount=0
+    @Volatile var roomAttempts=0
+    @Volatile var floorChecks=0
+    @Volatile var allowFloor=true
+    @Volatile var roomBody=""
+    @Volatile var voiceDelay=0L
     @Volatile var adviceAttempts=0
     val room=java.util.concurrent.ConcurrentLinkedQueue<String>()
     @Volatile var spokenSockets=0
@@ -108,6 +115,7 @@ class Fixtures:TallyApp() {
         override fun read(into:ShortArray):Int {
             if(meetingTest) {
                 Thread.sleep(40)
+                if(joiningTest){into.fill(0);return into.size}
                 for(i in into.indices)into[i]=(kotlin.math.sin(2.0*Math.PI*440.0*(index++)/16000.0)*5200).toInt().toShort()
                 return into.size
             }
@@ -154,8 +162,9 @@ class Fixtures:TallyApp() {
             require(Json.parseToJsonElement(String(b)).jsonObject["text"]!=null)
             if(recording)overlapped=true
             speechCount++
+            if(joiningTest && voiceDelay>0)Thread.sleep(voiceDelay)
             return@addInterceptor Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200)
-                .message("fixture").body(ByteArray(12000).toResponseBody("audio/l16".toMediaType())).build()
+                .message("fixture").body(ByteArray(if(joiningTest)144000 else 12000).toResponseBody("audio/l16".toMediaType())).build()
         }
         val output=when(host) {
             "api.refuseless.com" -> {
@@ -167,7 +176,22 @@ class Fixtures:TallyApp() {
                 require(root["model"]!!.jsonPrimitive.content==MODEL)
                 require(req.header("Authorization")=="Bearer test-chat")
                 if(failed) code=401
+                val system=root["messages"]!!.jsonArray.first().jsonObject.getValue("content").jsonPrimitive.content
                 val answer=when {
+                    system.startsWith("Interpret one owner's") -> {
+                        invitationCount++
+                        val input=Json.parseToJsonElement(last.jsonPrimitive.content).jsonObject["utterance"]!!.jsonPrimitive.content
+                        if(input.contains("deadline",true))"""{"action":"brief","focus":["Deadline"],"audience":"whisper","initiative":"reserved","scope":"strict"}"""
+                        else """{"action":"brief","focus":["Project order of operations"],"audience":"auto","initiative":"auto","scope":"prefer"}"""
+                    }
+                    system.startsWith("You are Tally, a guest") -> {
+                        roomBody=raw
+                        roomAttempts++
+                        if(proposalDelay>0)Thread.sleep(proposalDelay)
+                        val rows=Json.parseToJsonElement(last.jsonPrimitive.content).jsonObject["lines"]!!.jsonArray
+                        val source=rows.last().jsonObject["id"]!!.jsonPrimitive.long
+                        """{"kind":"speak","text":"Can we confirm the inspection date before scheduling the installation?","source":$source,"topic":1}"""
+                    }
                     root["messages"]!!.jsonArray.first().jsonObject.getValue("content").jsonPrimitive.content.startsWith("Choose the next conversational action") -> {
                         timingCalls++
                         timingBody=raw
@@ -224,7 +248,11 @@ class Fixtures:TallyApp() {
                 val v=if(approved) "0.95" else "0.05"
                 val questions=if(req.body?.contentType()?.subtype=="json")
                     Json.parseToJsonElement(String(b)).jsonObject["questions"]?.jsonObject else null
-                if(questions?.containsKey("pause")==true) {
+                if(questions?.containsKey("opening")==true) {
+                    floorChecks++
+                    val open=if(allowFloor)0.96 else 0.2
+                    """{"answers":{"opening":{"noul":$open},"helpful":{"noul":0.97},"relevant":{"noul":0.98}}}"""
+                } else if(questions?.containsKey("pause")==true) {
                     timingChecks++
                     timingJevBody=String(b)
                     code=timingJevStatus

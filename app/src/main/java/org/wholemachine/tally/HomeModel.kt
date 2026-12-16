@@ -13,7 +13,7 @@ import java.net.SocketTimeoutException
 import java.io.IOException
 import java.util.UUID
 
-enum class Page { START, CHAT, SETTINGS, PROMPT, LIBRARY, AGENDA, ADD, INSPECT, NEW, VOICE, CONTROLS, MEET, MEMORY, REPLIES, PHOTO_SETUP }
+enum class Page { START, CHAT, SETTINGS, PROMPT, LIBRARY, AGENDA, ADD, INSPECT, NEW, VOICE, CONTROLS, MEET, MEMORY, REPLIES, PHOTO_SETUP, MEETING_OPTIONS }
 data class Snapshot(val book: LetterBook?,val editions:List<Edition>,val plans:List<Plan>,
                     val initiative:Boolean,val status:String?,val keySet:Boolean,
                     val deepgram:Boolean,val jev:Boolean,val speak:Boolean,val pause:String,val typed:Boolean,val interrupt:Boolean)
@@ -75,6 +75,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     var openAgenda by mutableStateOf(false)
     var openMeeting by mutableStateOf(false)
     var meetingSeed by mutableStateOf("")
+    var meetingInvite by mutableStateOf<Invitation?>(null)
     var archiveRefs by mutableStateOf<String?>(null)
     var clockEnd by mutableLongStateOf(0)
     var checking by mutableStateOf(false)
@@ -138,6 +139,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
             draft=next.book.draft
             app.writingIn=next.book.id.takeIf{draft.isNotBlank()}
             photoMenu=false;camera=null;snapshot=null;roll=false;findOnOpen=false;archiveRefs=null
+            meetingInvite=null;meetingSeed="";quietCamera=false
             photo=null
             prompt=next.book.prompt
             page=when {
@@ -205,7 +207,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         if(app.meeting.value.active) {
             if(!app.allows(Module.MEETING))MeetingService.send(app,MeetingService.END)
             else {
-                val blocked=setOf(Module.INPUT,Module.PROMPTER,Module.WATCH).filterNot{app.allows(it)}.toSet()
+                val blocked=setOf(Module.INPUT,Module.PROMPTER,Module.WATCH,Module.ROOM,Module.OUTPUT,Module.INVITES).filterNot{app.allows(it)}.toSet()
                 if(!app.meeting.value.disabled.containsAll(blocked)) {
                     app.meeting.update{it.limit(blocked)}
                     MeetingService.send(app,MeetingService.LIMIT)
@@ -281,6 +283,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         when(page) {
             Page.REPLIES -> page=Page.SETTINGS
             Page.PHOTO_SETUP -> page=Page.SETTINGS
+            Page.MEETING_OPTIONS -> page=Page.SETTINGS
             Page.CONTROLS -> page=if(app.meeting.value.active && app.allows(Module.MEETING)) Page.MEET else Page.CHAT
             Page.PROMPT -> page=returnTo
             Page.ADD -> {page=if(invitation==null)Page.AGENDA else Page.MEMORY;invitation=null}

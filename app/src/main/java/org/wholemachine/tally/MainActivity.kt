@@ -68,7 +68,8 @@ class MainActivity:ComponentActivity() {
         vm.stopPhotoListening()
         vm.pauseDispatch()
         vm.app.visibleChat=null
-        vm.app.command.value?.takeIf{it.photo!=null}?.let{vm.app.command.compareAndSet(it,null)}
+        vm.app.command.value?.takeIf{it.photo!=null || it.invite!=null || it.meetingFocus!=null}?.let{vm.app.command.compareAndSet(it,null)}
+        if(vm.app.meeting.value.session?.brief?.plan?.maySpeak==true)MeetingService.send(vm.app,MeetingService.MUTE)
         super.onPause()
     }
     override fun onStop() { vm.stopReading();vm.flush(); super.onStop() }
@@ -121,6 +122,7 @@ private val nightColors = darkColorScheme(
                     page==Page.MEMORY && vm.book!=null -> MemoryPage(vm)
                     page==Page.REPLIES && vm.book!=null -> RepliesPage(vm)
                     page==Page.PHOTO_SETUP && vm.book!=null -> PhotoSetup(vm)
+                    page==Page.MEETING_OPTIONS && vm.book!=null -> MeetingOptions(vm)
                     page==Page.CONTROLS -> Controls(vm)
                     page==Page.MEET && vm.book!=null -> MeetingPage(vm)
                     page==Page.VOICE -> VoiceSettings(vm)

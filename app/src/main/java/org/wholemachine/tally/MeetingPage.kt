@@ -32,6 +32,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.LifecycleResumeEffect
 
 private val spruce=Color(0xff143e35)
 private val milk=Color(0xfffaf8f2)
@@ -40,6 +41,7 @@ fun momentLabel(kind:String)=when(kind){
     "say" ->"Suggested answer"
     "ask" ->"Ask next"
     "note" ->"Worth noting"
+    "speak" ->"To the room"
     "mark" ->"Bookmark"
     "line" ->"Transcript"
     "supported" ->"Supported"
@@ -57,6 +59,14 @@ fun momentLabel(kind:String)=when(kind){
         onDispose {view.keepScreenOn=before}
     }
     fun act(tag:String)=MeetingService.send(app,tag)
+    val session=s.session
+    LifecycleResumeEffect(session?.id){
+        app.visibleMeeting=session?.id
+        onPauseOrDispose{
+            app.visibleMeeting=null
+            if(session?.brief?.plan?.maySpeak==true)act(MeetingService.MUTE)
+        }
+    }
     val b=s.session?.brief?.let {
         when {
             Module.INPUT in s.disabled -> it.copy(mode=MeetingMode.AUDIO)
@@ -66,6 +76,9 @@ fun momentLabel(kind:String)=when(kind){
     }
     var selected by remember { mutableStateOf<Moment?>(null) }
     var focus by remember{mutableStateOf(false)}
+    if(s.changing && session!=null)ChangeBrief(vm,session,true,end={act(MeetingService.KEEP)}){
+        MeetingService.applyDirection(app,session.id,it)
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().heightIn(min=60.dp).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically) {
             Action(Icons.AutoMirrored.Outlined.ArrowBack,"Back to chat"){vm.page=Page.CHAT}
@@ -82,7 +95,20 @@ fun momentLabel(kind:String)=when(kind){
                 maxLines=1,overflow=TextOverflow.Ellipsis)
             if(b?.mode==MeetingMode.CUES) {
                 val c=s.cue
-                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                    Minor(when{
+                        b.plan.role==Participation.LISTEN->"Listen · captions only"
+                        b.plan.maySpeak && !s.muted && !s.paused->if(s.speaking)"Speaking to room" else "Join · room audio on"
+                        else->"Whisper · screen only"
+                    },Modifier.weight(1f),if(b.plan.maySpeak && !s.muted)Clay else Leaf)
+                    if(b.plan.maySpeak && app.inMeeting(Module.ROOM) && app.inMeeting(Module.WATCH)){
+                        TextButton(enabled=!s.closing && !s.paused,onClick={act(if(s.muted)MeetingService.ALLOW else MeetingService.MUTE)}){
+                            Text(if(s.muted)"Resume Join" else "Mute")
+                        }
+                    }
+                    if(app.inMeeting(Module.INVITES))TextButton(enabled=!s.closing,onClick={act(MeetingService.GUIDE)}){Text("Change brief")}
+                }
+                if(b.plan.role!=Participation.LISTEN){
                 Column(Modifier.fillMaxWidth().heightIn(max=255.dp).clip(fieldShape)
                     .background(if(c!=null)spruce else Tint).animateContentSize()
                     .verticalScroll(rememberScrollState()).padding(start=17.dp,end=12.dp,bottom=15.dp,top=10.dp)){
@@ -90,7 +116,7 @@ fun momentLabel(kind:String)=when(kind){
                         Mark(Modifier.size(22.dp),if(c!=null)milk else Ink,if(c!=null)spruce else Tint,
                             if(s.evaluating && app.allows(Module.MOTION))Motion.WRITING else Motion.STILL)
                         Spacer(Modifier.width(10.dp))
-                        Text((if(c!=null)momentLabel(c.kind) else "Silent prompter").uppercase(),
+                        Text((if(c!=null)momentLabel(c.kind) else if(b.plan.maySpeak && !s.muted)"Meeting participant" else "Silent prompter").uppercase(),
                             fontSize=11.sp,letterSpacing=1.3.sp,fontWeight=FontWeight.Bold,color=if(c!=null)copper else Clay,modifier=Modifier.weight(1f))
                         if(c!=null)IconButton(onClick={act(MeetingService.DISMISS)}){
                             Icon(Icons.Outlined.Close,"Dismiss cue",tint=milk,modifier=Modifier.size(19.dp))
@@ -114,6 +140,7 @@ fun momentLabel(kind:String)=when(kind){
                         },color=Ink,fontFamily=Serif,fontSize=17.sp,lineHeight=23.sp)
                     }
                 }
+                }
             }
             s.issue?.let { Text(it,color=Clay,fontSize=12.sp,lineHeight=16.sp,modifier=Modifier.padding(top=7.dp)) }
             Spacer(Modifier.height(14.dp))
@@ -135,7 +162,7 @@ fun momentLabel(kind:String)=when(kind){
                     }
                 }
                 if(rows.isEmpty()&&s.interim.isBlank())item {
-                    Minor(if(b?.mode==MeetingMode.AUDIO)"Audio is saved on this phone. Mark a moment to find it easily later." else "Words appear as the room speaks. Suggestions stay on this screen.")
+                    Minor(if(b?.mode==MeetingMode.AUDIO)"Audio is saved on this phone. Mark a moment to find it easily later." else "Words appear as the room speaks.")
                 }
             }
         }
@@ -146,7 +173,7 @@ fun momentLabel(kind:String)=when(kind){
                 Icon(Icons.Outlined.BookmarkBorder,null,Modifier.size(18.dp));Spacer(Modifier.width(4.dp));Text("Mark"+if(s.marked>0)" ("+s.marked+")" else "")
             }
             Spacer(Modifier.weight(1f))
-            if(b?.mode==MeetingMode.CUES)TextButton(onClick={act(MeetingService.PROMPT)},enabled=ready && !s.paused && !s.evaluating && s.lines.any{it.kind=="line"}){
+            if(b?.mode==MeetingMode.CUES && b.plan.role!=Participation.LISTEN)TextButton(onClick={act(MeetingService.PROMPT)},enabled=ready && !s.paused && !s.evaluating && !s.speaking && s.lines.any{it.kind=="line"}){
                 Text("Suggest now")
             }
         }

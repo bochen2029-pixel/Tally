@@ -17,6 +17,7 @@ class VoiceService: Service() {
     private val db get()=app.tape
     private val speech by lazy { SpeechApi(app) }
     private val api by lazy { Transport(app.client) }
+    private val interpreter by lazy { InvitationReader(app) }
     private var task:Thread?=null
     private var wake:PowerManager.WakeLock?=null
     @Volatile private var closing=false
@@ -92,7 +93,7 @@ class VoiceService: Service() {
         if(task!=null) return START_NOT_STICKY
         if(app.meeting.value.active || app.delayedTurn.value!=null || !app.allows(Module.INPUT) ||
             (action!=ONCE && !app.allows(Module.HOT)) ||
-            (action==PHOTOS && (app.visibleChat==null || !app.allows(Module.CAMERA)))) {
+            (action==PHOTOS && app.visibleChat?.let{app.cameraArmed(it) || app.briefsArmed(it)}!=true)) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -118,6 +119,7 @@ class VoiceService: Service() {
         if(task?.isAlive==true) {speech.cancel();api.stop();task?.interrupt()}
         wake?.let {if(it.isHeld)it.release()}
         overlap?.cancel();asr?.cancel();live?.cancel();aura?.cancel()
+        interpreter.stop()
         if(app.voice.value.mode==mode)app.voice.value=VoiceState()
         super.onDestroy()
     }
@@ -149,6 +151,7 @@ class VoiceService: Service() {
                 }
                 val photo=photoOrder(text)
                 if(photo!=null){
+                    if(mode==PHOTOS && !app.cameraArmed(id))continue
                     outcome=when {
                         continuation -> VoiceState(status="Say Hey Tally again to take a photo.")
                         !app.allows(Module.CAMERA) -> VoiceState(status="Camera is off in Circuit breakers.")
@@ -158,17 +161,34 @@ class VoiceService: Service() {
                     }
                     break
                 }
-                if(mode==PHOTOS && (!app.listenForRecall(id) ||
-                    !runCatching{archiveQuery(text).explicit}.getOrDefault(false)))continue
+                val armed=app.briefsArmed(id)
+                val meetingShortcut=briefFor(text)
+                val recallRequest=app.listenForRecall(id) && runCatching{archiveQuery(text).explicit}.getOrDefault(false)
+                if(!continuation && app.command.value==null && app.visibleChat==id && app.allows(Module.INVITES) &&
+                    (mode!=PHOTOS || armed) && !invitationBlocked(text) && secondsFor(text)==null &&
+                    !recallRequest && (armed || potentialInvitation(text)) && meetingShortcut!=""){
+                    status("Listening for a meeting brief…")
+                    val invite=interpreter.parse(text)
+                    if(closing || app.visibleChat!=id || db.currentId()!=id)break
+                    if(invite!=null && app.allows(Module.INVITES)){
+                        app.command.compareAndSet(null,Shortcut(profile=id,invite=invite))
+                        break
+                    }
+                }
+                if(mode==PHOTOS && armed && !continuation && meetingShortcut!=null){
+                    app.command.compareAndSet(null,Shortcut(profile=id,meetingFocus=meetingShortcut))
+                    break
+                }
+                if(mode==PHOTOS && !recallRequest)continue
                 if(mode!=PHOTOS && !continuation && app.command.value==null) {
                     val seconds=secondsFor(text)
-                    val brief=briefFor(text)
+                    val brief=meetingShortcut
                     if(seconds!=null && app.allows(Module.CLOCK)){
                         app.command.value=Shortcut(seconds)
                         break
                     }
                     if(brief!=null && app.allows(Module.MEETING)){
-                        app.command.value=Shortcut(meetingFocus=brief)
+                        app.command.value=Shortcut(meetingFocus=brief,profile=id)
                         break
                     }
                 }
@@ -306,6 +326,7 @@ class VoiceService: Service() {
             if(engine==null){status("Dictating · tap to finish",true); asr=listen()}
             else status(when{
                 mode!=PHOTOS->"Listening for Hey Tally or Hi Tally"
+                app.visibleChat?.let{app.briefsArmed(it)}==true->"Hey Tally · meeting invitations"+(if(app.visibleChat?.let{app.cameraArmed(it)}==true)" and photos" else "")
                 app.visibleChat?.let{app.listenForRecall(it)}==true->"Hey Tally · photos and recall"
                 else->"Hey Tally · photos only"
             })

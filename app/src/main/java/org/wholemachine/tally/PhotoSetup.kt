@@ -29,8 +29,9 @@ fun Context.findAllowed(id:String)=photoPrefs().getBoolean("find/$id",false)
     val ctx=LocalContext.current
     val owner=LocalLifecycleOwner.current
     val state by owner.lifecycle.currentStateAsState()
-    val enabled=vm.app.allows(Module.HOT) && vm.app.allows(Module.CAMERA) && vm.latest?.deepgram==true &&
-        !vm.quietCamera && ctx.photoPrefs().getBoolean("listen/"+b.id,false)
+    val photos=vm.app.cameraArmed(b.id)
+    val enabled=vm.app.allows(Module.HOT) && vm.latest?.deepgram==true &&
+        !vm.quietCamera && (photos || vm.app.briefsArmed(b.id))
     val ready=enabled && clear && state==Lifecycle.State.RESUMED && b.pending==null && b.queued.isEmpty()
     DisposableEffect(ready,b.id){
         onDispose {if(ready)vm.stopPhotoListening()}
@@ -40,12 +41,13 @@ fun Context.findAllowed(id:String)=photoPrefs().getBoolean("find/$id",false)
         delay(350)
         if(vm.app.visibleChat!=b.id || vm.app.voice.value.mode.isNotBlank() || vm.app.voice.value.draft!=null ||
             vm.app.command.value!=null || vm.camera!=null)return@LaunchedEffect
-        if(ctx.missingPhotoGrants().isNotEmpty()){
-            vm.info="Check camera and microphone access in Hands-free photos."
+        if(Manifest.permission.RECORD_AUDIO in ctx.missingPhotoGrants() ||
+            (photos && !vm.app.briefsArmed(b.id) && ctx.missingPhotoGrants().isNotEmpty())){
+            vm.info="Check access in Meeting preferences or Hands-free photos."
             return@LaunchedEffect
         }
         try{ VoiceService.start(ctx,VoiceService.PHOTOS) }
-        catch(_:Exception){vm.info="Photo listening unavailable. Check Hands-free photos."}
+        catch(_:Exception){vm.info="Check microphone access in your listening preferences."}
     }
 }
 

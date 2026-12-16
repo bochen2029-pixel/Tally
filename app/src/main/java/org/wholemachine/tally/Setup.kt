@@ -112,7 +112,8 @@ import kotlinx.coroutines.*
                     if(vm.book?.memory?.enabled==true)"Long memory on · inspect earlier letters" else "Choose what this profile can recall",
                     Icons.Outlined.Bookmarks){vm.openMemory()}
                 Options("Circuit breakers","Text only and individual feature switches",Icons.Outlined.Tune){vm.page=Page.CONTROLS}
-                if(vm.app.allows(Module.MEETING)) Options("Meetings","Record, transcribe and get quiet suggestions",Icons.Outlined.Groups){vm.page=Page.MEET}
+                if(vm.app.allows(Module.MEETING))Options("Meeting preferences","Invitations, participation and initiative",Icons.Outlined.Forum){vm.page=Page.MEETING_OPTIONS}
+                if(vm.app.allows(Module.MEETING))Options("Meetings","Record, transcribe or invite Tally",Icons.Outlined.Groups){vm.page=Page.MEET}
                 if(!vm.app.switches.plain)Options("Voice & JEV","Deepgram, Hey Tally and optional checks",Icons.Outlined.Mic){vm.page=Page.VOICE}
                 if(vm.app.allows(Module.MEETING))Options("Search recordings","Local transcript search and recall in chat",Icons.Outlined.ManageSearch){vm.archiveRefs=""}
                 Options("View context","See the words selected for the next reply",Icons.Outlined.Notes){vm.preview()}

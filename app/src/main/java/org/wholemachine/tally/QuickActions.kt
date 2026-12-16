@@ -32,7 +32,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 data class Shortcut(val seconds:Int=0,val meetingFocus:String?=null,val elapsed:Long=SystemClock.elapsedRealtime(),
-                    val photo:PhotoOrder?=null,val profile:String?=null)
+                    val photo:PhotoOrder?=null,val profile:String?=null,val invite:Invitation?=null)
 
 // Only complete, unambiguous imperative phrases may start a clock. Discussing
 // a timer, quoting a command, and revising a phrase must not start two alarms.
@@ -89,8 +89,10 @@ fun timerIntent(seconds:Int):Intent = Intent(AlarmClock.ACTION_SET_TIMER).apply 
                 vm.app.allows(Module.CAMERA) && !vm.app.meeting.value.active && !vm.busy && !vm.sending) {
                 vm.openCamera(cmd.photo)
             } else vm.info="Camera paused. Try again from the open conversation."
-        } else if(cmd.meetingFocus!=null && vm.app.allows(Module.MEETING)){
-            vm.meetingSeed=cmd.meetingFocus
+        } else if((cmd.meetingFocus!=null || cmd.invite!=null) && vm.app.allows(Module.MEETING)){
+            if(cmd.profile!=null && (cmd.profile!=vm.book?.id || cmd.profile!=vm.app.visibleChat))return@LaunchedEffect
+            vm.meetingSeed=cmd.meetingFocus.orEmpty()
+            vm.meetingInvite=cmd.invite
             vm.page=Page.MEET
         } else if(cmd.seconds>0 && vm.app.allows(Module.CLOCK)) {
             try{

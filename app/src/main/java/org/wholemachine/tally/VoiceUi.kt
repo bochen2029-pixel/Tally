@@ -53,6 +53,7 @@ import android.os.Build
             (if(vm.latest?.jev==true && vm.app.allows(Module.SPOKEN_CHECK))"JEV checks chat transcripts. " else "")+
             (if(vm.app.allows(Module.CLOCK))"Clear timer commands can start Android Clock with Tally open. " else "")+
             (if(vm.app.allows(Module.CAMERA))"A photo request can open the back camera and take one shot in chat. " else "")+
+            (if(vm.app.allows(Module.INVITES))"A possible invitation may use a paid Refuseless call to prepare a meeting. Recording requires confirmation. " else "")+
             (if(vm.latest?.interrupt==true && vm.app.allows(Module.OVERLAP))"Conversation mode streams mic audio to Deepgram during each voice reply and briefly afterwards. Anyone nearby can interrupt. " else "")+
             "Accepted text is sent to Refuseless automatically. Stop in Tally or in the microphone notification.")},
         confirmButton={TextButton(onClick={consent=false;permissions()}){Text("Start listening")}},

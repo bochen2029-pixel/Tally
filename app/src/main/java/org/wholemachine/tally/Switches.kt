@@ -44,6 +44,8 @@ enum class Module(val title:String,val detail:String) {
     OUTPUT("Spoken replies","Let Deepgram read replies in Thalia’s voice."),
     OVERLAP("Interruptions","Two-way audio for conversation mode."),
     MEETING("Meetings","Local recording, playback and private history."),
+    INVITES("Meeting invitations","Interpret a spoken brief or a change of direction with Refuseless."),
+    ROOM("Room speech","Allow Join only with separate permission in each meeting."),
     ARCHIVE("Recording recall","Allow this profile to use matching captions in chat when enabled in Search recordings."),
     PROMPTER("Silent suggestions","Let DeepSeek read the meeting brief and selected transcript excerpts."),
     WATCH("JEV · meetings","Check finalized speech against the meeting brief."),
@@ -71,6 +73,8 @@ class Switches(ctx:Context) {
         Module.PROMPTER -> listOf(Module.MEETING,Module.INPUT)
         Module.WATCH -> listOf(Module.PROMPTER)
         Module.ARCHIVE -> listOf(Module.MEETING)
+        Module.INVITES -> listOf(Module.MEETING)
+        Module.ROOM -> listOf(Module.OUTPUT,Module.PROMPTER,Module.WATCH)
         Module.TURN_CHECK -> listOf(Module.TURNS)
         else -> emptyList()
     }

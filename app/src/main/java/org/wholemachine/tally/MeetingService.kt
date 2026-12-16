@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * A separate foreground service for deliberate meeting capture. A session is
  * created by a visible activity after confirmation. Never started at boot.
- * No sharing, speech synthesis, tool invocation or chat injection in this path.
+ * Room speech requires the per-session grant in the reviewed plan.
  */
 class MeetingService:Service() {
     private val app get()=application as TallyApp
@@ -35,6 +35,23 @@ class MeetingService:Service() {
         const val PROMPT="prompt-meeting"
         const val DISMISS="dismiss-meeting"
         const val LIMIT="limit-meeting"
+        const val MUTE="mute-room"
+        const val ALLOW="resume-room"
+        const val GUIDE="change-direction"
+        const val KEEP="cancel-direction"
+        const val APPLY="apply-direction"
+        const val HEAR="hear-direction"
+        const val DONE="end-direction"
+        fun applyDirection(app:TallyApp,id:String,b:Brief){
+            if(app.meeting.value.session?.id!=id)return
+            app.startService(Intent(app,MeetingService::class.java).apply{
+                action=APPLY
+                putExtra("session",id)
+                putExtra("focus",b.focus);putExtra("instruction",b.plan.instruction)
+                putExtra("rate",b.plan.initiative.name);putExtra("scope",b.plan.scope.name)
+                putExtra("listen",b.plan.role==Participation.LISTEN)
+            })
+        }
         fun launch(app:TallyApp,brief:Brief) {
             check(app.allows(Module.MEETING) && !app.meeting.value.active && app.voice.value.mode.isEmpty())
             require(brief.kbps in listOf(32,48,64))
@@ -46,6 +63,11 @@ class MeetingService:Service() {
                     putExtra("focus",brief.focus);putExtra("notes",brief.notes)
                     putExtra("mode",brief.mode.name);putExtra("judge",brief.judge)
                     putExtra("kbps",brief.kbps)
+                    putExtra("role",brief.plan.role.name)
+                    putExtra("rate",brief.plan.initiative.name)
+                    putExtra("scope",brief.plan.scope.name)
+                    putExtra("instruction",brief.plan.instruction)
+                    putExtra("room",brief.mode==MeetingMode.CUES && brief.judge && brief.plan.maySpeak && app.allows(Module.ROOM))
                 })
             } catch(e:Exception) {
                 app.meeting.value=MeetingState(problem="Open Tally and check microphone access.")
@@ -66,7 +88,7 @@ class MeetingService:Service() {
         },PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.notification)
             .setContentTitle(if(stop.get())"Tally · Saving meeting" else if(pause)"Tally · Recording paused" else "Tally · Recording")
-            .setContentText(if(pause)"The microphone is off." else "Open for transcript and quiet cues.")
+            .setContentText(if(pause)"The microphone is off." else "Open for transcript and meeting controls.")
             .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(tap)
             .apply {if(Build.VERSION.SDK_INT>=31)setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)}
@@ -100,6 +122,17 @@ class MeetingService:Service() {
                 }
                 PROMPT -> if(!pause)listener?.manual()
                 DISMISS -> listener?.invalidate()
+                MUTE -> listener?.mute()
+                ALLOW -> if(!pause)listener?.allow()
+                GUIDE -> listener?.edit()
+                HEAR -> if(!pause)listener?.hearChange()
+                DONE -> listener?.endDirection()
+                KEEP -> listener?.leaveEditor()
+                APPLY -> if(intent.getStringExtra("session")==state.value.session?.id){
+                    listener?.change(intent.getStringExtra("focus").orEmpty(),intent.getStringExtra("instruction").orEmpty(),
+                        Initiative.valueOf(intent.getStringExtra("rate")!!),FocusPolicy.valueOf(intent.getStringExtra("scope")!!),
+                        intent.getBooleanExtra("listen",false))
+                }
                 LIMIT -> {
                     if(!app.inMeeting(Module.INPUT))pipe?.cancel()
                     listener?.limit()
@@ -119,7 +152,10 @@ class MeetingService:Service() {
                 .apply {setReferenceCounted(false);acquire(4*3600_000L+60000)}
             val b=Brief(intent.getStringExtra("title").orEmpty(),intent.getStringExtra("name").orEmpty(),
                 intent.getStringExtra("focus").orEmpty(),intent.getStringExtra("notes").orEmpty(),
-                MeetingMode.valueOf(intent.getStringExtra("mode")!!),intent.getBooleanExtra("judge",false),intent.getIntExtra("kbps",48))
+                MeetingMode.valueOf(intent.getStringExtra("mode")!!),intent.getBooleanExtra("judge",false),intent.getIntExtra("kbps",48),
+                MeetingPlan(Participation.valueOf(intent.getStringExtra("role")!!),Initiative.valueOf(intent.getStringExtra("rate")!!),
+                    FocusPolicy.valueOf(intent.getStringExtra("scope")!!),intent.getStringExtra("instruction").orEmpty(),
+                    intent.getBooleanExtra("room",false)))
             thread=Thread({capture(b)},"TallyRecorder").apply{start()}
         } catch (_:Exception) {
             state.value=MeetingState(problem="Couldn’t start. Check microphone access and end other voice sessions.")
@@ -167,7 +203,7 @@ class MeetingService:Service() {
             val checkLimit=4L*3600000
             while(!stop.get() && app.allows(Module.MEETING) && SystemClock.elapsedRealtime()-startWall<checkLimit){
                 if(pause){ Thread.sleep(80);continue }
-                val mic=app.microphone()
+                val mic=app.microphone(brief.plan.maySpeak)
                 microphone=mic
                 try {
                     if(stop.get()||pause)continue
@@ -179,14 +215,16 @@ class MeetingService:Service() {
                         if(pause||stop.get())break
                         check(n>0){"Microphone interrupted"}
                         val now=SystemClock.elapsedRealtime()
+                        if(brief.plan.maySpeak)coach.audio(buffer,n,now)
                         if(key!=null && pipe==null && app.inMeeting(Module.INPUT) && now>=nextConnection && attempts<4) {
                             val base=writer.ms
                             try {
                                 pipe=LiveAsr(app,key,finalized={ words,elapsed ->
                                     val time=if(elapsed<0)state.value.ms else base+elapsed
                                     if(app.inMeeting(Module.INPUT))coach.arrived(time,words)
-                                }){ text-> if(!pause && !stop.get())state.update{
-                                    if(Module.INPUT in it.disabled)it else it.copy(interim=text.takeLast(600),connected=true)
+                                }){ text-> if(!pause && !stop.get()){
+                                    coach.partial(text)
+                                    state.update{if(Module.INPUT in it.disabled)it else it.copy(interim=text.takeLast(600),connected=true)}
                                 } }
                             }catch(_:Exception){ attempts++;nextConnection=now+15000
                                 coach.add(writer.ms,"gap","Could not open transcription.")
@@ -201,6 +239,7 @@ class MeetingService:Service() {
                             try {stream.feed(buffer,n)}
                             catch(_:Exception){
                                 stream.cancel();pipe=null;attempts++;nextConnection=now+15000
+                                coach.invalidate()
                                 state.update{it.copy(connected=false,interim="")}
                                 val note=if(attempts>=4 || !app.inMeeting(Module.INPUT))"Captions offline. Recording continues." else "Caption gap. Reconnecting in 15 seconds."
                                 coach.add(writer.ms,"gap",note)

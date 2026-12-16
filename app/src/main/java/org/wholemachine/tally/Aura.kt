@@ -76,7 +76,7 @@ class Aura(private val app:TallyApp) {
         }
     }
 
-    fun play(words:String) {
+    fun play(words:String,beforeFirstSample:()->Boolean={true}) {
         val format=AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
             .setSampleRate(24000).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()
         val track=AudioTrack.Builder().setAudioAttributes(AudioAttributes.Builder()
@@ -88,6 +88,7 @@ class Aura(private val app:TallyApp) {
             var frames=0L
             track.play()
             stream(words) { buffer,n ->
+                if(!started && !cancelled && !beforeFirstSample())cancel()
                 var off=0
                 while(off<n && !cancelled){
                     val w=track.write(buffer,off,n-off,AudioTrack.WRITE_BLOCKING)

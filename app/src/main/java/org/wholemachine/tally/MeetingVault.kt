@@ -15,18 +15,19 @@ fun clockMark(ms: Long):String {
 }
 enum class MeetingMode { AUDIO, CAPTIONS, CUES }
 data class Brief(val title:String, val name:String, val focus:String, val notes:String,
-                 val mode:MeetingMode, val judge:Boolean, val kbps:Int=48)
+                 val mode:MeetingMode, val judge:Boolean, val kbps:Int=48,val plan:MeetingPlan=MeetingPlan())
 data class Session(val id:String, val book:String, val started:Long, val brief:Brief, val duration:Long, val status:String)
 data class Moment(val seq:Long, val ms:Long, val kind:String, val text:String, val source:Long=0,
                   val topic:Int=0)
-val cueKinds=setOf("say","ask","note")
+val cueKinds=setOf("say","ask","note","speak")
 data class MeetingState(
     val active:Boolean=false, val session:Session?=null, val paused:Boolean=false, val closing:Boolean=false,
     val ms:Long=0, val interim:String="",val lines:List<Moment> = emptyList(),val cue:Moment?=null,
     val evaluating:Boolean=false,val question:Boolean=false,val problem:String?=null,
     val calls:Int=0,val votes:Int=0,val connected:Boolean=false,val stoppedId:String?=null,
     val issue:String?=null,val marked:Int=0,val interrupted:Boolean=false,
-    val disabled:Set<Module> = emptySet()
+    val disabled:Set<Module> = emptySet(),val muted:Boolean=false,val speaking:Boolean=false,
+    val changing:Boolean=false,val direction:String=""
 )
 
 // Breakers can only narrow an active recording's permissions. The user
@@ -46,7 +47,9 @@ fun MeetingState.limit(blocked:Set<Module>):MeetingState {
         Module.WATCH in removed && b?.judge==true -> "JEV off for this meeting. Using local matching."
         else -> issue
     }
+    val hush=noCues || removed.any{it==Module.WATCH || it==Module.OUTPUT || it==Module.ROOM}
     return copy(disabled=disabled+blocked,issue=message,interim=if(noCaptions)"" else interim,
+        muted=muted || hush,speaking=speaking && !hush,
         connected=connected && !noCaptions,cue=if(noCues)null else cue,
         question=question && !noCues,evaluating=evaluating && !noCues)
 }
@@ -104,6 +107,8 @@ class MeetingVault(private val ctx:Context):SQLiteOpenHelper(ctx,"meetings.db",n
     fun tick(id:String,time:Long,status:String="recording")=writableDatabase.execSQL(
         "UPDATE meetings SET duration=?, status=? WHERE id=?",arrayOf<Any>(time,status,id)
     )
+    fun reviseFocus(id:String,focus:String)=writableDatabase.execSQL(
+        "UPDATE meetings SET focus=? WHERE id=? AND status='recording'",arrayOf(focus,id))
     fun saveReview(id:String,rows:List<Moment>) {
         val db=writableDatabase
         db.beginTransaction()

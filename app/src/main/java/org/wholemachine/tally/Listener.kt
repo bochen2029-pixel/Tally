@@ -8,7 +8,14 @@ import kotlinx.coroutines.flow.update
 // The hot record loop never waits for an inference or a UI frame.
 class Listener(private val app:TallyApp,val session:Session,private val service:MeetingService) {
     private val journal=app.meetings
-    private val brief=session.brief
+    @Volatile private var brief=session.brief
+    private val floor=RoomFloor()
+    @Volatile private var speaker:Aura?=null
+    @Volatile private var lastSpoken=""
+    @Volatile private var echoUntil=0L
+    @Volatile private var heardChangeUntil=0L
+    @Volatile private var roomAfter=0L
+    @Volatile private var speakingTicket=0L
     private val events=app.meeting
     private val fence=CueFence()
     private val pool=Executors.newSingleThreadExecutor()
@@ -40,22 +47,87 @@ class Listener(private val app:TallyApp,val session:Session,private val service:
         local{ s->s.copy(lines=(s.lines+m).takeLast(90),marked=s.marked+if(kind=="mark")1 else 0) }
         return m
     }
-    fun arrived(ms:Long,s:String) {
+    fun partial(s:String){
+        if(s.isBlank() || ended || paused)return
+        val now=SystemClock.elapsedRealtime()
+        if(now<echoUntil && readsLikeEcho(s,lastSpoken))return
+        floor.speech(now)
+        if(speaker!=null)invalidate()
+    }
+    fun audio(buffer:ShortArray,n:Int,now:Long){
+        if(floor.interrupt(buffer,n,now,events.value.speaking))invalidate()
+    }
+    @Synchronized fun arrived(ms:Long,s:String) {
         if(ended || s.isBlank())return
+        val now=SystemClock.elapsedRealtime()
+        if(now<echoUntil && readsLikeEcho(s,lastSpoken))return
+        floor.line(now)
+        if(events.value.changing && now<heardChangeUntil){
+            local{it.copy(direction=(it.direction+" "+s).trim().take(750),interim="")}
+            return
+        }
+        if(busy.get() || speaker!=null)invalidate()
+        if(brief.plan.maySpeak && (asksForPrivacy(s) || s.contains("stop talking",true)))mute()
         val m=add(ms,"line",s) ?:return
         local{it.copy(interim="")}
-        if (paused || brief.mode!=MeetingMode.CUES || !available || !app.inMeeting(Module.PROMPTER))return
+        if(settled(s) && roomReady(brief)){invalidate();return}
+        if (paused || events.value.changing || brief.mode!=MeetingMode.CUES || brief.plan.role==Participation.LISTEN ||
+            !available || !app.inMeeting(Module.PROMPTER))return
         val reason=trigger(brief,s)
         if(corrected(s) || reason==Trigger.DIRECT)invalidate()
-        if(reason==Trigger.OTHER && !useJev && !corrected(s))return
+        if(reason==Trigger.OTHER && !useJev && !corrected(s) && brief.focus.isBlank() && brief.plan.initiative!=Initiative.OUTSPOKEN)return
         consider(if(corrected(s) && reason==Trigger.OTHER) Trigger.FOCUS else reason,m)
     }
     @Synchronized fun invalidate(){
         current=fence.invalidate()
         busy.set(false)
+        speaker?.cancel()
+        speaker=null
+        speakingTicket=0L
         fast?.cancel()
         net?.stop()
-        local{it.copy(cue=null,question=false,evaluating=false)}
+        local{it.copy(cue=null,question=false,evaluating=false,speaking=false)}
+    }
+    @Synchronized fun mute(){
+        local{it.copy(muted=true)}
+        invalidate()
+    }
+    @Synchronized fun allow(){
+        if(!session.brief.plan.maySpeak || !brief.plan.maySpeak || !app.inMeeting(Module.ROOM) ||
+            !useJev || app.visibleMeeting!=session.id || events.value.changing)return
+        roomAfter=events.value.lines.lastOrNull()?.seq ?:0L
+        invalidate()
+        local{it.copy(muted=false)}
+    }
+    @Synchronized fun edit(){
+        if(brief.mode!=MeetingMode.CUES)return
+        mute()
+        heardChangeUntil=0L
+        local{it.copy(changing=true,direction="")}
+    }
+    @Synchronized fun hearChange(){
+        if(!events.value.changing || !app.inMeeting(Module.INPUT))return
+        heardChangeUntil=SystemClock.elapsedRealtime()+15000L
+        local{it.copy(direction="")}
+    }
+    fun endDirection(){heardChangeUntil=0L}
+    @Synchronized fun leaveEditor(){
+        heardChangeUntil=0L
+        local{it.copy(changing=false,direction="")}
+    }
+    @Synchronized fun change(focus:String,instruction:String,rate:Initiative,policy:FocusPolicy,listen:Boolean){
+        if(!events.value.changing || ended || !app.inMeeting(Module.PROMPTER))return
+        if(policy==FocusPolicy.STRICT && focus.isBlank())return
+        invalidate()
+        matches.clear()
+        lastCue=null;lastAt= -100000L;lastAuto= -100000L
+        val next=brief.copy(focus=focus.take(750),plan=brief.plan.copy(
+            role=if(listen)Participation.LISTEN else if(session.brief.plan.maySpeak)Participation.JOIN else Participation.WHISPER,
+            instruction=instruction.take(2500),initiative=rate,scope=policy))
+        brief=next
+        local{it.copy(session=session.copy(brief=next),muted=true,issue=null)}
+        leaveEditor()
+        pool.execute {runCatching{journal.reviseFocus(session.id,next.focus)}}
     }
     fun limit() {
         if(!app.inMeeting(Module.WATCH)) {
@@ -63,8 +135,10 @@ class Listener(private val app:TallyApp,val session:Session,private val service:
             fast?.cancel()
         }
         if(!app.inMeeting(Module.PROMPTER))invalidate()
+        if(!app.inMeeting(Module.ROOM) && brief.plan.maySpeak)mute()
     }
     fun manual() {
+        if(brief.plan.role==Participation.LISTEN)return
         val line=events.value.lines.lastOrNull{it.kind=="line"}
         if(line==null) { issue("Wait for the first complete line, then try again."); return }
         invalidate()
@@ -74,15 +148,16 @@ class Listener(private val app:TallyApp,val session:Session,private val service:
         val minute=SystemClock.elapsedRealtime()/60000
         return bucket.merge(rate+minute,1L){a,b->a+b}!!<=limit
     }
-    private fun active(ticket:Long,start:Long) = !ended && !paused && !events.value.closing &&
+    private fun active(ticket:Long,start:Long) = !ended && !paused && !events.value.closing && !events.value.changing &&
         app.inMeeting(Module.PROMPTER) && fence.live(ticket,SystemClock.elapsedRealtime()-start)
 
     @Synchronized private fun consider(reason:Trigger,m:Moment) {
-        if(paused || ended || !app.inMeeting(Module.PROMPTER) || brief.mode!=MeetingMode.CUES)return
+        val brief=this.brief
+        if(paused || ended || events.value.changing || !app.inMeeting(Module.PROMPTER) || brief.mode!=MeetingMode.CUES)return
         val start=SystemClock.elapsedRealtime()
         val manual=reason==Trigger.MANUAL
         val direct=reason==Trigger.DIRECT || manual
-        if(!direct && (start-lastAt<4300L || start-lastAuto<13500L))return
+        if(!direct && (start-lastAt<4300L || start-lastAuto<brief.plan.interval))return
         if(!manual && start-lastCall<1500L)return
         if(!busy.compareAndSet(false,true))return
         lastAt=start
@@ -95,8 +170,9 @@ class Listener(private val app:TallyApp,val session:Session,private val service:
             try {
                 if(!active(ticket,start))return@execute
                 var odds:Map<String,Double>?=null
-                val judgeKey=if(useJev && !direct && app.inMeeting(Module.WATCH)) app.tape.serviceKey("jev") else null
-                if(judgeKey!=null && start-lastVote>=4300 && votes.get()<360 && book("J",10)){
+                val judgeKey=if(useJev && app.inMeeting(Module.WATCH)) app.tape.serviceKey("jev") else null
+                val strict=brief.plan.scope==FocusPolicy.STRICT
+                if(judgeKey!=null && (!direct || strict) && (strict || start-lastVote>=4300) && votes.get()<360 && book("J",10)){
                     lastVote=start
                     val api=SpeechApi(app)
                     fast=api
@@ -111,10 +187,15 @@ class Listener(private val app:TallyApp,val session:Session,private val service:
                             for(i in 1..3) if((odds["watch$i"]?:0.0)>=.72)matches[i]=m
                         }
                     }catch(_:Exception){
-                        if(active(ticket,start) && app.inMeeting(Module.WATCH)) {useJev=false;issue("JEV unavailable. Using local question and topic matching.")}
+                        if(active(ticket,start) && app.inMeeting(Module.WATCH)) {
+                            useJev=false
+                            local{it.copy(muted=true,disabled=it.disabled+Module.WATCH+Module.ROOM)}
+                            issue("JEV unavailable. Suggestions will stay on the screen.")
+                        }
                     }
                 }
-                if(!worthy(reason,odds,brief.focus.isNotBlank()) || !active(ticket,start))return@execute
+                if(!candidate(brief,reason,odds) || !active(ticket,start))return@execute
+                if(strict && odds==null && watchList(brief).none{focusOverlap(it,m.text)})return@execute
                 if(calls.get()>=96 || (!manual && !book("D",5))) {
                     if(manual || calls.get()>=96)issue("Cue budget reached. Captions and recording continue.")
                     return@execute
@@ -126,8 +207,15 @@ class Listener(private val app:TallyApp,val session:Session,private val service:
                 lastCall=SystemClock.elapsedRealtime()
                 val count=calls.incrementAndGet()
                 local{it.copy(evaluating=true,calls=count)}
-                val raw=t.receive(cueFrame(brief,lines,reason,lastCue),key){}
-                val choice=parseCue(raw,brief,lines,lastCue)
+                val room=!manual && judgeKey!=null && roomReady(brief) && m.seq>roomAfter
+                val evidence=if(room)lines.filter{it.seq>roomAfter}.takeLast(12) else lines
+                val raw=t.receive(cueFrame(brief,evidence,reason,lastCue,room),key){}
+                val choice=parseCue(raw,brief,evidence,lastCue,room)
+                if(strict && choice!=null && odds!=null && (odds["watch"+choice.topic] ?:0.0) !in .72..1.0)return@execute
+                if(room && choice!=null){
+                    contribute(brief,choice,evidence,requireNotNull(judgeKey),ticket,start)
+                    return@execute
+                }
                 synchronized(this) {
                     if(!active(ticket,start))return@synchronized
                     if(choice==null) {
@@ -154,11 +242,75 @@ class Listener(private val app:TallyApp,val session:Session,private val service:
         }
     }
 
+    private fun roomReady(b:Brief):Boolean{
+        val s=events.value
+        return b.plan.maySpeak && useJev && app.inMeeting(Module.ROOM) && app.inMeeting(Module.WATCH) &&
+            app.inMeeting(Module.OUTPUT) && app.visibleMeeting==session.id && s.active && !s.muted &&
+            !s.changing && !s.paused && !s.closing && s.session?.id==session.id
+    }
+    private fun contribute(b:Brief,c:CueChoice,lines:List<Moment>,key:String,ticket:Long,start:Long){
+        fun valid()=active(ticket,start) && roomReady(b) &&
+            events.value.lines.lastOrNull{it.kind=="line"}?.seq==c.evidence.seq &&
+            SystemClock.elapsedRealtime()-start<=9500
+        if(!valid() || c.kind!="speak" || votes.get()>=360 || !book("J",10))return
+        val api=SpeechApi(app)
+        fast=api
+        val total=votes.incrementAndGet()
+        local{it.copy(votes=total)}
+        val result=try{
+            api.judged(key,mapOf("recent" to lines.takeLast(4).joinToString("\n"){it.text}.takeLast(1600),
+                "proposal" to c.text,"focus" to b.focus),roomChecks())
+        }catch(_:Exception){
+            if(valid()){
+                mute()
+                issue("Room check unavailable. Continuing privately.")
+            }
+            return
+        }
+        if(!valid() || !canVoice(result,b.plan.scope==FocusPolicy.STRICT))return
+        while(valid() && !floor.clear(SystemClock.elapsedRealtime())){
+            if(SystemClock.elapsedRealtime()-start>3500)return
+            Thread.sleep(60)
+        }
+        val audio=Aura(app)
+        synchronized(this){
+            if(!valid())return
+            speaker=audio
+            speakingTicket=ticket
+        }
+        try{
+            audio.play(c.text){
+                synchronized(this){
+                    val now=SystemClock.elapsedRealtime()
+                    if(!valid() || speakingTicket!=ticket || !floor.clear(now) || events.value.interim.isNotBlank())false
+                    else{
+                        floor.started(now)
+                        lastSpoken=c.text
+                        echoUntil=now+17000
+                        lastCue=c.text;lastAuto=now
+                        val m=add(events.value.ms,"speak",c.text,c.evidence.seq,c.topic)
+                        local{it.copy(cue=m,speaking=true,evaluating=false)}
+                        true
+                    }
+                }
+            }
+        }catch(_:Exception){
+            if(valid()){mute();issue("Speech unavailable. Continuing privately.")}
+        }finally{
+            synchronized(this){
+                if(speaker===audio){
+                    speaker=null; speakingTicket=0L
+                    echoUntil=SystemClock.elapsedRealtime()+1100
+                    local{it.copy(speaking=false)}
+                }
+            }
+        }
+    }
     fun expire(t:Long) {
         val m=events.value.cue
         if(m!=null && t-m.ms>24000)local{if(it.cue==m)it.copy(cue=null) else it}
     }
-    fun halt() {paused=true;invalidate()}
+    fun halt() {paused=true;heardChangeUntil=0L;invalidate()}
     @Synchronized fun stop(){
         ended=true
         invalidate()

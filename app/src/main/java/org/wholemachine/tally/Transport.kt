@@ -17,6 +17,7 @@ open class TallyApp : Application(), androidx.work.Configuration.Provider {
     @Volatile var writingIn:String?=null
     val command = kotlinx.coroutines.flow.MutableStateFlow<Shortcut?>(null)
     @Volatile var visibleChat:String?=null
+    @Volatile var visibleMeeting:String?=null
     @Synchronized fun changed() { revision.value += 1 }
     val tape by lazy { Tape(this) }
     val historyLane=HistoryLane()
