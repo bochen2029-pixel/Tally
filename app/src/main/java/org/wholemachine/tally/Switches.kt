@@ -33,6 +33,7 @@ enum class Module(val title:String,val detail:String) {
     MOTION("Moving mark","A small ripple in the newest tally mark. It quickens while Tally writes."),
     MEMORY("Long memory","Allow each profile to recall earlier exchanges. Turn it on for a profile in Memory."),
     STYLE("Reply length","Let each profile choose a short cue for a particular turn."),
+    TIMING("Message timing","Allow several typed messages to go together. Choose timing in Reply style."),
     SCHEDULE("Agenda","Local timers, to-dos and dated reminders."),
     CLOCK("Clock shortcut","Send a clear hands-free timer request to Android Clock."),
     FIRST("Initiative","Allow the agenda to plan and send letters when Write first is on."),

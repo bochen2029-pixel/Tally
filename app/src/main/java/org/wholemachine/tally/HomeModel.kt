@@ -52,6 +52,14 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     var clockEnd by mutableLongStateOf(0)
     var checking by mutableStateOf(false)
     var jump by mutableIntStateOf(0)
+    var sendAt by mutableLongStateOf(0L)
+        private set
+    private var pauseVersion=0L
+    var filing by mutableStateOf<List<String>?>(null)
+        private set
+    fun pauseDispatch() { pauseVersion++;sendAt=0L }
+    val timing:MessageTiming get()=if(app.allows(Module.TIMING))
+        book?.replies?.timing ?:MessageTiming.INSTANT else MessageTiming.INSTANT
     private var saveDraft:Job? = null
     private var transport:Transport?=null
     private var output:Aura?=null
@@ -96,6 +104,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                 db.serviceKey("deepgram")!=null,db.serviceKey("jev")!=null,db.setting("speak")=="1",db.setting("pause") ?: "1.5",db.setting("typed")=="1",db.setting("interrupt")=="1")
         }
         if(next.book!=null && next.book.id != book?.id) {
+            pauseDispatch()
             draft=next.book.draft
             photo=null
             prompt=next.book.prompt
@@ -124,7 +133,10 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         }
     }
     fun changeDraft(s:String) {
-        if(s.length>MAX_LETTER) { info="Letters can be up to 100,000 characters."; return }
+        if(sending || (busy && filing==null))return
+        pauseDispatch()
+        val parts=filing ?: book?.queued.orEmpty()
+        if(!parts.fits(s)) { info="A complete letter can be up to 100,000 characters."; return }
         val id=book?.id ?: return
         draft=s
         saveDraft?.cancel()
@@ -132,12 +144,13 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     }
     fun flush() {
         val id=book?.id ?: return
-        if (sending || busy) return
+        if (sending || (busy && filing==null)) return
         val txt=draft
         saveDraft?.cancel()
         saveDraft=viewModelScope.launch(io) { db.putDraft(id,txt) }
     }
     fun toSettings() {
+        pauseDispatch()
         if(app.voice.value.mode.isNotEmpty())app.stopService(android.content.Intent(app,VoiceService::class.java))
         stopReading()
         prompt=book?.prompt ?: seed
@@ -146,6 +159,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         page=Page.SETTINGS
     }
     fun setSwitches(disabled:Set<String>) {
+        pauseDispatch()
         val previous=app.switches.off
         app.switches.save(disabled)
         if(!app.allows(Module.REVIEW) || !app.allows(Module.STYLE) || !app.allows(Module.MEMORY))app.reviewer.interrupt()
@@ -289,13 +303,82 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         try {photo=withContext(io){pictures.add(uri)}}
         catch (_:Exception){problem="Couldn’t read that image. Try another photo."}
     }
+    private fun canDispatch()=page==Page.CHAT && !busy && !sending && playing==null &&
+        app.voice.value.mode.isEmpty() && !app.meeting.value.active && book?.pending==null
+
+    fun submitText(){
+        if(!canDispatch())return
+        val b=book ?:return
+        val mode=timing
+        if(photo!=null || mode==MessageTiming.INSTANT){
+            send()
+            return
+        }
+        if(b.queued.size>=MAX_PARTS){info="Send these parts or edit them together first.";return}
+        val text=draft
+        if(text.isBlank())return
+        if(latest?.keySet!=true){toSettings();problem="Enter a key to send a letter.";return}
+        if(!b.queued.fits(text)){info="This letter is full. Send or edit the waiting parts first.";return}
+        pauseDispatch()
+        val version=pauseVersion
+        saveDraft?.cancel()
+        runLocal {
+            // Keep the editor focused while the send action writes to disk.
+            // New keystrokes belong only to the next part and cancel the timer.
+            filing=b.queued+text
+            draft=""
+            var committed=false
+            try {
+                withContext(io){db.hold(b.id,b.queued,text);committed=true}
+                refresh()
+                jump++
+                if(version==pauseVersion && page==Page.CHAT && book?.id==b.id && timing==mode && draft.isEmpty()) {
+                    val delay=waitMillis(mode,text)
+                    if(delay!=null && delay>0)sendAt=SystemClock.elapsedRealtime()+delay
+                }
+            } finally {
+                if(!committed && book?.id==b.id) {
+                    val restored=listOf(text).withDraft(draft).asLetter()
+                    draft=restored
+                    saveDraft?.cancel()
+                    saveDraft=viewModelScope.launch(io){runCatching{db.putDraft(b.id,restored)}}
+                }
+                filing=null
+            }
+        }
+    }
+
+    fun dispatchIfDue(id:String,deadline:Long){
+        if(deadline==0L || deadline!=sendAt || book?.id!=id || SystemClock.elapsedRealtime()<deadline)return
+        pauseDispatch()
+        if(canDispatch() && timing==MessageTiming.PAUSE && book?.queued?.isNotEmpty()==true &&
+            draft.isEmpty() && photo==null && latest?.keySet==true)send()
+    }
+
+    fun editTogether(){
+        if(!canDispatch())return
+        val b=book ?:return
+        if(b.queued.isEmpty())return
+        pauseDispatch()
+        saveDraft?.cancel()
+        val current=draft
+        runLocal{
+            draft=withContext(io){db.resumeEditing(b.id,b.queued,current)}
+            refresh()
+        }
+    }
     fun send(retry:Boolean=false) {
         if (busy || sending) return
+        pauseDispatch()
         val b=book ?: return
         if(latest?.keySet!=true) { toSettings();problem="Enter a key to send a letter.";return }
         val prev=b.pending
         if(retry!=(prev!=null))return
-        val text=prev?.user ?: draft
+        val waiting=b.queued
+        val extra=draft
+        if(waiting.isNotEmpty() && (!canDispatch() || photo!=null || retry))return
+        val text=prev?.user ?: if(waiting.isEmpty())extra else waiting.withDraft(extra).asLetter()
+        if(text.length>MAX_LETTER){info="A complete letter can be up to 100,000 characters.";return}
         val attachment=if(retry) prev?.photo else photo
         if (text.isBlank() && attachment==null) return
         if (attachment!=null && !app.allows(Module.PHOTO)) {problem="Photo input is off. Edit the message to send just its text.";return}
@@ -313,7 +396,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
             try {
                 val prepared=withContext(io) {
                     val secret=db.secret() ?: throw RequestIssue("Replace the API key in settings.")
-                    db.begin(b.id,id,text,retry,saved,attachment)
+                    db.begin(b.id,id,text,retry,saved,attachment,waiting,extra)
                     secret
                 }
                 started=true
@@ -443,7 +526,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     fun preview()=runLocal {
         val b=book ?: return@runLocal
         inspectFrom=page
-        val next=b.pending?.user ?: draft
+        val next=b.pending?.user ?: if(b.queued.isEmpty())draft else b.queued.withDraft(draft).asLetter()
         val f=withContext(io){
             conversation(b,next.ifBlank{"…"},app.allows(Module.MEMORY),jpeg=if((b.pending?.photo ?:photo)!=null)"preview" else null,lane=app.historyLane)
         }

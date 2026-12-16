@@ -103,8 +103,8 @@ import kotlinx.coroutines.*
                 HorizontalDivider(color=Rule)
                 Spacer(Modifier.height(18.dp))
                 Label("On this phone")
-                if(vm.app.allows(Module.STYLE) || vm.app.allows(Module.REVIEW))Options("Reply style",
-                    (if(vm.app.allows(Module.STYLE))vm.book?.replies?.length?.title else "Original").orEmpty()+" · Length and optional JEV review",
+                if(vm.app.allows(Module.STYLE) || vm.app.allows(Module.REVIEW) || vm.app.allows(Module.TIMING))Options("Reply style",
+                    (if(vm.app.allows(Module.STYLE))vm.book?.replies?.length?.title else "Original").orEmpty()+" · Timing and optional JEV review",
                     Icons.Outlined.Forum){if(!vm.busy && !vm.sending)vm.page=Page.REPLIES}
                 if(vm.app.allows(Module.MEMORY))Options("Memory",
                     if(vm.book?.memory?.enabled==true)"Long memory on · inspect earlier letters" else "Choose what this profile can recall",
@@ -116,7 +116,7 @@ import kotlinx.coroutines.*
                 Options("Check tape","Verify the local sequence and hashes",Icons.Outlined.FactCheck){vm.verify()}
                 if(has) Options("Remove key","Keep your writing and pause automatic letters",Icons.Outlined.KeyOff){forget=true}
                 Spacer(Modifier.height(12.dp))
-                SelectionContainer { Text("Tally 0.4.0\n$PROVIDER\n$MODEL",fontSize=12.sp,lineHeight=18.sp,fontFamily=FontFamily.Monospace,color=Muted) }
+                SelectionContainer { Text("Tally 0.4.1\n$PROVIDER\n$MODEL",fontSize=12.sp,lineHeight=18.sp,fontFamily=FontFamily.Monospace,color=Muted) }
             }
             Spacer(Modifier.height(18.dp))
         }

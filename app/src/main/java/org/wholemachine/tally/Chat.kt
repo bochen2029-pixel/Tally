@@ -45,9 +45,12 @@ import androidx.compose.ui.graphics.asImageBitmap
     val voice by vm.app.voice.collectAsState()
     val meeting by vm.app.meeting.collectAsState()
     val free=!vm.sending && !vm.busy && voice.mode.isEmpty() && vm.playing==null && !meeting.active
+    val waiting=book.queued.isNotEmpty() && !vm.sending
+    val grouping=vm.timing!=MessageTiming.INSTANT && vm.photo==null
+    LaunchedEffect(fullPhoto,sky) {if(fullPhoto!=null || sky!=null)vm.pauseDispatch()}
     val mic=rememberMicrophone(vm)
     val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(vm::photo) }
-    LaunchedEffect(vm.jump,book.id) { if(book.letters.isNotEmpty()) list.scrollToItem(0) }
+    LaunchedEffect(vm.jump,book.id) { if(book.letters.isNotEmpty() || waiting) list.scrollToItem(0) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal=10.dp).heightIn(min=62.dp),verticalAlignment=Alignment.CenterVertically) {
             Action(Icons.Outlined.AutoStories,"Library",free){vm.page=Page.LIBRARY}
@@ -70,7 +73,7 @@ import androidx.compose.ui.graphics.asImageBitmap
                     if(latest.plans.any{it.state=="open"})Box(Modifier.align(Alignment.TopEnd).padding(top=7.dp,end=6.dp).size(7.dp).background(Clay,CircleShape))
                 }
             }
-            if(vm.app.allows(Module.HOT))Action(Icons.Outlined.Hearing,"Hands-free",free && vm.book?.pending==null){
+            if(vm.app.allows(Module.HOT))Action(Icons.Outlined.Hearing,"Hands-free",free && !waiting && vm.book?.pending==null){
                 if(!latest.deepgram)vm.page=Page.VOICE else mic(VoiceService.HOT)
             }
             if(vm.app.switches.plain) TextButton(onClick={vm.page=Page.CONTROLS}){Text("Text only")}
@@ -80,7 +83,7 @@ import androidx.compose.ui.graphics.asImageBitmap
         if(meeting.active) MeetingStrip(vm,meeting)
         ClockStrip(vm)
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if(book.letters.isEmpty()) {
+            if(book.letters.isEmpty() && !waiting) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=edge),
                     horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
                     Spacer(Modifier.height(12.dp))
@@ -94,9 +97,13 @@ import androidx.compose.ui.graphics.asImageBitmap
             } else {
                 LazyColumn(Modifier.fillMaxSize().testTag("thread"),state=list,reverseLayout=true,
                     contentPadding=PaddingValues(horizontal=21.dp,vertical=18.dp),verticalArrangement=Arrangement.spacedBy(24.dp,Alignment.Bottom)) {
+                    if(waiting)item(key="waiting"){PartBubbles(book.queued)}
                     items(book.letters.asReversed(),key={it.id}) { e ->
                         Column(Modifier.fillMaxWidth()) {
-                            if (!e.outgoing) {
+                            if(e.parts.isNotEmpty()){
+                                PartBubbles(e.parts,answered=e.answer!=null,abandoned=e.abandoned)
+                                Spacer(Modifier.height(12.dp))
+                            }else if (!e.outgoing) {
                                 Box(Modifier.padding(start=30.dp).align(Alignment.End).clip(RoundedCornerShape(18.dp,18.dp,4.dp,18.dp))
                                     .background(if(e.abandoned)Sheet else Tint).padding(horizontal=15.dp,vertical=12.dp)) {
                                     Column {
@@ -136,7 +143,7 @@ import androidx.compose.ui.graphics.asImageBitmap
                                         Spacer(Modifier.weight(1f))
                                         val active=vm.playing==e.id
                                         Action(if(active)Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp,
-                                            if(active)"Stop audio" else "Read with Deepgram",free||active){vm.read(e.id,e.answer)}
+                                            if(active)"Stop audio" else "Read with Deepgram",free||active){vm.pauseDispatch();vm.read(e.id,e.answer)}
                                     }
                                 }
                                 Spacer(Modifier.height(7.dp))
@@ -174,6 +181,7 @@ import androidx.compose.ui.graphics.asImageBitmap
         }
         val pending=book.pending!=null
         val attached=vm.photo
+        if(waiting)WaitingBar(vm,book,free)
         if(voice.mode.isNotEmpty() || voice.status.isNotBlank()) VoiceBanner(vm,voice)
         Column(Modifier.fillMaxWidth().padding(start=13.dp,end=13.dp,top=5.dp,bottom=12.dp)
             .clip(RoundedCornerShape(25.dp)).background(Sheet).border(1.dp,Rule,RoundedCornerShape(25.dp)).padding(5.dp)) {
@@ -183,12 +191,12 @@ import androidx.compose.ui.graphics.asImageBitmap
                 Action(Icons.Outlined.Close,"Remove photo",free){vm.photo=null}
             }
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                if(vm.app.allows(Module.PHOTO)) Action(Icons.Outlined.Image,"Attach photo",free && !pending){
+                if(vm.app.allows(Module.PHOTO) && !waiting) Action(Icons.Outlined.Image,"Attach photo",free && !pending){
                     photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 } else Spacer(Modifier.width(12.dp))
                 BasicTextField(vm.draft,vm::changeDraft,Modifier.weight(1f).padding(horizontal=5.dp,vertical=11.dp)
                     .testTag("letter").semantics{contentDescription="Message"},
-                    enabled=free && !pending,
+                    enabled=(free || vm.filing!=null) && !pending,
                     maxLines=6,cursorBrush=SolidColor(Leaf),
                     keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Sentences),
                     textStyle=TextStyle(fontSize=17.sp,lineHeight=23.sp,color=Ink),
@@ -198,19 +206,22 @@ import androidx.compose.ui.graphics.asImageBitmap
                                 vm.sending -> "Receiving…"
                                 pending -> "Retry or edit above"
                                 attached!=null -> "Add a note…"
+                                waiting || vm.filing!=null -> "Add another part…"
+                                grouping && vm.timing==MessageTiming.MANUAL -> "Write a part…"
                                 else -> "Write a message…"
                             },color=Muted,fontSize=16.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                             input()
                         }
                     })
                 val ready=free && !pending && (vm.draft.isNotBlank() || attached!=null)
-                if(vm.app.allows(Module.INPUT) && !vm.sending && attached==null)Action(Icons.Outlined.MicNone,"Dictate",free && !pending){
+                if(vm.app.allows(Module.INPUT) && !vm.sending && !waiting && attached==null)Action(Icons.Outlined.MicNone,"Dictate",free && !pending){
                     if(!latest.deepgram) vm.page=Page.VOICE else mic(VoiceService.ONCE)
                 }
-                IconButton(onClick={if(vm.sending)vm.stop() else vm.send()},enabled=ready||vm.sending) {
-                    Box(Modifier.size(41.dp).background(if(ready||vm.sending)Leaf else Tint,CircleShape),contentAlignment=Alignment.Center) {
-                        Icon(if(vm.sending) Icons.Outlined.Stop else Icons.Outlined.ArrowUpward,
-                            if(vm.sending)"Stop" else "Send",tint=if(ready||vm.sending)OnLeaf else Muted)
+                val canSubmit=ready && (!grouping || book.queued.size<MAX_PARTS)
+                IconButton(onClick={if(vm.sending)vm.stop() else vm.submitText()},enabled=canSubmit||vm.sending) {
+                    Box(Modifier.size(41.dp).background(if(canSubmit||vm.sending)Leaf else Tint,CircleShape),contentAlignment=Alignment.Center) {
+                        Icon(when{vm.sending->Icons.Outlined.Stop; grouping->Icons.Outlined.Add;else->Icons.Outlined.ArrowUpward},
+                            if(vm.sending)"Stop" else if(grouping)"Add part" else "Send",tint=if(canSubmit||vm.sending)OnLeaf else Muted)
                     }
                 }
             }

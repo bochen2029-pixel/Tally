@@ -103,6 +103,22 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
     fun putDraft(id: String, draft: String) = edit { put("draft/$id",draft) }
     fun currentId() = readableDatabase.getValue("active")
 
+    private fun SQLiteDatabase.holding(id:String)=!getValue("hold/$id").isNullOrBlank()
+    fun hold(id:String,expected:List<String>,next:String)=edit {
+        check(currentId()==id && loadParts(getValue("hold/$id"))==expected)
+        check(tail(id)?.second !in setOf("ask","retry","failed"))
+        put("hold/$id",storeParts(expected+next))
+        put("draft/$id","")
+    }
+    fun resumeEditing(id:String,expected:List<String>,draft:String):String=edit {
+        check(currentId()==id && loadParts(getValue("hold/$id"))==expected)
+        require(expected.isNotEmpty() && expected.fits(draft))
+        val all=expected.withDraft(draft).asLetter()
+        put("draft/$id",all)
+        execSQL("DELETE FROM local WHERE k=?",arrayOf("hold/$id"))
+        all
+    }
+
     fun settings(book: String?, input: String, newKey: String?, display:String?=null, initialReplies:ReplySettings?=null): String {
         require(input.isNotBlank() && input.length<=MAX_PROMPT)
         val sealed = newKey?.let { require(validKey(it)); KeyVault.seal(it) }
@@ -147,7 +163,10 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         val versions = mutableListOf<String>()
         var started = 0L
         readableDatabase.rawQuery(
-            "SELECT kind,turn_id,body,stamped_ms,photo,v FROM tape LEFT JOIN local ON local.k=('offset/'||seq) WHERE book=? AND kind NOT IN ('plan','closed') ORDER BY seq", arrayOf(id)
+            """SELECT kind,turn_id,body,stamped_ms,photo,zone.v,parts.v FROM tape
+                LEFT JOIN local zone ON zone.k=('offset/'||seq)
+                LEFT JOIN local parts ON parts.k=('parts/'||turn_id)
+                WHERE book=? AND kind NOT IN ('plan','closed') ORDER BY seq""", arrayOf(id)
         ).use { rows ->
             while (rows.moveToNext()) {
                 val kind = rows.getString(0)
@@ -158,7 +177,8 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
                         if (versions.isEmpty()) started = rows.getLong(3)
                         versions.add(body)
                     }
-                    "ask" -> history.add(Exchange(turn, body, photo=rows.getString(4).ifEmpty { null },generation=versions.size))
+                    "ask" -> history.add(Exchange(turn, body, photo=rows.getString(4).ifEmpty { null },
+                        generation=versions.size,parts=splitLetter(body,rows.getString(6))))
                     "outreach" -> history.add(Exchange(turn,"",answer=body,outgoing=true,posted=rows.getLong(3),offset=rows.getString(5),generation=versions.size))
                     else -> {
                         val at = history.lastIndex
@@ -190,7 +210,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
             db.getValue("recent/$id")?.toIntOrNull()?.takeIf{it in horizons} ?: 0,marks,receipts)
         return LetterBook(id,versions.last(),history,started,versions,db.getValue("draft/$id").orEmpty(),
             db.getValue("name/$id").orEmpty(),memory,ReplySettings.read(db.getValue("replies/$id")),
-            ReplyNote.read(db.getValue("lastReply/$id")))
+            ReplyNote.read(db.getValue("lastReply/$id")),loadParts(db.getValue("hold/$id")))
     }
 
     fun replySettings(id:String,value:ReplySettings)=edit {
@@ -240,14 +260,23 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
             if (it.moveToFirst()) it.getString(0) to it.getString(1) else null
         }
 
-    fun begin(id: String, turn: String, text: String, retry: Boolean, keepDraft: String = "", photo: String? = null) = edit {
+    fun begin(id: String, turn: String, text: String, retry: Boolean, keepDraft: String = "", photo: String? = null,
+              waiting:List<String> = emptyList(), extra:String="") = edit {
         val tail = tail(id)
+        check(loadParts(getValue("hold/$id"))==waiting)
         if (retry) {
+            require(waiting.isEmpty())
             check(tail?.first == turn && tail.second in setOf("ask","failed","retry"))
             record(id,turn,"retry","system","Retry requested")
         } else {
             check(tail == null || tail.second in setOf("aside","reply","outreach"))
             require((text.isNotBlank() || photo!=null) && text.length <= MAX_LETTER)
+            if(waiting.isNotEmpty()){
+                val parts=waiting.withDraft(extra)
+                check(currentId()==id && photo==null && parts.asLetter()==text)
+                put("parts/$turn",parts.joinToString(","){it.length.toString()})
+                execSQL("DELETE FROM local WHERE k=?",arrayOf("hold/$id"))
+            }
             record(id,turn,"ask","me",text,photo.orEmpty())
         }
         put("draft/$id",keepDraft)
@@ -305,6 +334,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         true
     }
     fun claim(p: Plan, now: Long): Boolean = edit {
+        if(p.mode=="wake" && holding(p.book))return@edit false
         execSQL("UPDATE agenda SET attempt=? WHERE id=? AND state='open' AND attempt=0 AND due<=?",
             arrayOf<Any>(now,p.id,now))
         rawQuery("SELECT changes()",null).use { it.moveToFirst(); it.getInt(0)==1 }
@@ -312,7 +342,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
     fun closePlan(p: Plan, state: String, letter: String? = null, expected: Long? = null,selected:List<Recall> = emptyList()): Boolean = edit {
         val live = agenda(p.book).firstOrNull { it.id==p.id } ?: return@edit false
         if (live.state!="open") return@edit false
-        val usable = expected==null || (latest(p.book)==expected && currentId()==p.book && awake(p.book))
+        val usable = expected==null || (latest(p.book)==expected && currentId()==p.book && awake(p.book) && !holding(p.book))
         val outcome = if (usable) state else "superseded"
         execSQL("UPDATE agenda SET state=? WHERE id=?",arrayOf(outcome,p.id))
         record(p.book,p.id,"closed","system",outcome)

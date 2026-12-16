@@ -169,7 +169,7 @@ class VoiceService: Service() {
                 val b=db.load(id)
                 val secret=db.secret()
                 if(closing) break
-                if(b.pending!=null || secret==null || db.currentId()!=id || b.draft.isNotBlank()) {
+                if(b.pending!=null || secret==null || db.currentId()!=id || b.draft.isNotBlank() || b.queued.isNotEmpty()) {
                     outcome=VoiceState(status="Transcript ready to review.",draft=text,book=id)
                     break
                 }

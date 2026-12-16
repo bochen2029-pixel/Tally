@@ -64,6 +64,7 @@ class MainActivity:ComponentActivity() {
         super.onResume()
         if(vm.latest!=null) vm.resume(false)
     }
+    override fun onPause(){ vm.pauseDispatch();super.onPause() }
     override fun onStop() { vm.stopReading();vm.flush(); super.onStop() }
 }
 

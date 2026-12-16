@@ -6,19 +6,21 @@ import java.util.Locale
 enum class LengthMode(val title:String) { AUTO("Auto"), BRIEF("Brief"), DETAILED("Detailed"), ORIGINAL("Original") }
 enum class ReviewMode(val title:String) { OFF("Off"), OBSERVE("Observe"), FIRST("Review first") }
 data class ReplySettings(val length:LengthMode=LengthMode.ORIGINAL,val review:ReviewMode=ReviewMode.OFF,
-                         val threshold:Int=95,val deadline:Int=750,val speech:Boolean=false,val weak:Boolean=false) {
-    val packed get()=listOf(length.name,review.name,threshold,deadline,speech,weak).joinToString("|")
+                         val threshold:Int=95,val deadline:Int=750,val speech:Boolean=false,val weak:Boolean=false,
+                         val timing:MessageTiming=MessageTiming.INSTANT) {
+    val packed get()=listOf(length.name,review.name,threshold,deadline,speech,weak,timing.name).joinToString("|")
     companion object {
         fun read(raw:String?,standard:Boolean=false):ReplySettings {
             if(raw==null)return ReplySettings(if(standard)LengthMode.AUTO else LengthMode.ORIGINAL)
             return runCatching {
                 val p=raw.split('|')
-                require(p.size==6)
+                require(p.size in 6..7)
                 val t=p[2].toInt()
                 val d=p[3].toInt()
                 require(t in 80..99 && d in listOf(250,750,1500))
                 ReplySettings(LengthMode.valueOf(p[0]),ReviewMode.valueOf(p[1]),t,d,
-                    p[4].toBooleanStrict(),p[5].toBooleanStrict())
+                    p[4].toBooleanStrict(),p[5].toBooleanStrict(),
+                    p.getOrNull(6)?.let{MessageTiming.valueOf(it)} ?:MessageTiming.INSTANT)
             }.getOrDefault(ReplySettings())
         }
     }

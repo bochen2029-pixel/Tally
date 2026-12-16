@@ -135,6 +135,39 @@ private val samples=listOf(
                     "Requires long memory for this profile.",canReview && memory,opts.weak){update(opts.copy(weak=it))}
                 Minor("JEV receives the current message, draft and selected dialogue as text. No photos, recordings or system prompt. Usage charges may apply.",color=Clay)
             }
+            Spacer(Modifier.height(22.dp))
+            HorizontalDivider(color=Rule)
+            Spacer(Modifier.height(18.dp))
+            Label("Text messages")
+            Spacer(Modifier.height(6.dp))
+            Text("Give me a moment",fontFamily=Serif,fontSize=25.sp,color=Ink)
+            FlowRow(Modifier.fillMaxWidth().padding(vertical=5.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                MessageTiming.entries.forEach { m->
+                    ModeChip(m.title,opts.timing==m,app.allows(Module.TIMING)){update(opts.copy(timing=m))}
+                }
+            }
+            Minor(if(!app.allows(Module.TIMING))"Message timing is off in Circuit breakers."
+                else when(opts.timing) {
+                    MessageTiming.INSTANT -> "The arrow sends each message straight away. Photos and hands-free turns always use this timing."
+                    MessageTiming.PAUSE -> "Tap + to add each part. After 4 seconds Tally gets them together. An unfinished thought gets 8 seconds. Typing again or leaving chat pauses the countdown."
+                    MessageTiming.MANUAL -> "Tap + to add each part. Tap Send now when you’re ready. Nothing goes to the model while the parts are waiting."
+                })
+            if(opts.timing!=MessageTiming.INSTANT && app.allows(Module.TIMING)) {
+                Spacer(Modifier.height(13.dp))
+                Column(Modifier.fillMaxWidth().clip(fieldShape).background(Tint).padding(15.dp)){
+                    Row(verticalAlignment=Alignment.CenterVertically){
+                        Icon(Icons.Outlined.Done,null,Modifier.size(17.dp),tint=Leaf)
+                        Minor("Saved on this phone",Modifier.padding(start=9.dp),Leaf)
+                    }
+                    Spacer(Modifier.height(7.dp))
+                    Row(verticalAlignment=Alignment.CenterVertically){
+                        Icon(Icons.Outlined.DoneAll,null,Modifier.size(17.dp),tint=Leaf)
+                        Minor("Reply received",Modifier.padding(start=9.dp),Leaf)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Minor("The parts count as one exchange. Review and edit them together before sending.")
+                }
+            }
             book.lastNote?.let { note ->
                 Spacer(Modifier.height(22.dp));HorizontalDivider(color=Rule);Spacer(Modifier.height(18.dp))
                 Label("Last reply")

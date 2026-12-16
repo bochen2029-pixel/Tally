@@ -120,7 +120,7 @@ class AgendaWorker(ctx:Context, params:WorkerParameters):Worker(ctx,params) {
             }
             if(!app.allows(Module.FIRST))continue
             val secret=db.secret()
-            if (secret==null || book.pending!=null) continue
+            if (secret==null || book.pending!=null || book.queued.isNotEmpty()) continue
             val net=app.getSystemService(android.net.ConnectivityManager::class.java)
             if (net.activeNetwork==null) { retry=true; continue }
             if (!db.claim(p,now)) continue

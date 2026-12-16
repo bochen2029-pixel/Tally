@@ -119,6 +119,7 @@ class Fixtures:TallyApp() {
     @Volatile var failed=false
     @Volatile var approved=true
     @Volatile var lastBody=""
+    @Volatile var chatCalls=0
     @Volatile var styleCase=false
     @Volatile var reviewChoice="quiet"
     @Volatile var reviewStatus=200
@@ -146,6 +147,7 @@ class Fixtures:TallyApp() {
         }
         val output=when(host) {
             "api.refuseless.com" -> {
+                chatCalls++
                 val raw=String(b)
                 val root=Json.parseToJsonElement(raw).jsonObject
                 val last=root["messages"]!!.jsonArray.last().jsonObject.getValue("content")

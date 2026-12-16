@@ -17,6 +17,12 @@ Under **Settings → Reply style**, choose **Auto**, **Brief**, **Detailed** or 
 
 The optional TypeSafe JEV reply review starts off. **Observe** checks a finished answer without holding up delivery. **Review first** waits for a draft and may make one additional paid model call when a specific recommendation meets your threshold. Delays, a missing key and unavailable review service have fallbacks. For ordinary streaming with no reply review, keep review off. Style cues leave the system prompt and saved user letters unchanged.
 
+### A pause between texts
+
+Choose a timing under **Settings → Reply style → Give me a moment**. Immediate sends as usual. Short pause gives you four seconds to add another part, or eight after a phrase like “one more thing…”. Manual waits for an explicit send. Tap **+** to add each part, the pencil to edit them together or **Send now** to finish. **Send all** includes your unfinished draft.
+
+Typing or leaving chat pauses the countdown. The phone holds parts locally for the current profile. One check means the text is saved on the phone. Two mean a reply arrived. The provider receives one message with blank lines between parts. Photos and hands-free turns keep their usual timing.
+
 ### Memory
 
 Open **Library → Memory** to inspect complete exchanges. Long memory is optional. With it enabled, Tally can retrieve up to two matching older exchanges in their original speaking roles. It picks the words locally and sends them as part of the conversation. Tap **Recalled** above a reply to inspect the source.
