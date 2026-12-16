@@ -112,7 +112,9 @@ import kotlinx.coroutines.*
                 if(vm.app.allows(Module.STYLE) || vm.app.allows(Module.REVIEW) || vm.app.allows(Module.TIMING) || vm.app.allows(Module.TURNS))Options("Reply style",
                     (if(vm.app.allows(Module.STYLE))vm.book?.replies?.length?.title else "Original").orEmpty()+" · Timing and optional JEV review",
                     Icons.Outlined.Forum){if(!vm.busy && !vm.sending)vm.page=Page.REPLIES}
-                if(vm.app.allows(Module.PHOTO))Options("Hands-free photos","Permissions, listening and automatic close-ups",Icons.Outlined.PhotoCamera){vm.page=Page.PHOTO_SETUP}
+                if(vm.app.allows(Module.PHOTO))Options("Hands-free photos",
+                    if(vm.app.findAllowed(vm.book!!.id) && vm.app.allows(Module.LOCATE) && vm.latest?.jev==true)"Automatic close-ups on" else "Named shots wait for Find · Set up close-ups",
+                    Icons.Outlined.PhotoCamera){vm.page=Page.PHOTO_SETUP}
                 if(vm.app.allows(Module.SEARCH) || vm.app.allows(Module.FETCH)){
                     val access=vm.app.webAccess(vm.book!!.id)
                     val hasDirect=vm.latest?.routes?.saved?.any{it.host==ModelHost.DEEPSEEK}==true
@@ -125,6 +127,7 @@ import kotlinx.coroutines.*
                 if(vm.app.allows(Module.MEMORY))Options("Memory",
                     if(vm.book?.memory?.enabled==true)"Long memory on · inspect earlier letters" else "Choose what this profile can recall",
                     Icons.Outlined.Bookmarks){vm.openMemory()}
+                if(vm.app.allows(Module.RECORDS))Options("Connected records","Gmail, Calendar and Google Tasks · Composio",Icons.Outlined.FolderOpen){vm.openRecords(setup=true)}
                 Options("Circuit breakers","Text only and individual feature switches",Icons.Outlined.Tune){vm.page=Page.CONTROLS}
                 if(vm.app.allows(Module.MEETING))Options("Meeting preferences","Invitations, participation and initiative",Icons.Outlined.Forum){vm.page=Page.MEETING_OPTIONS}
                 if(vm.app.allows(Module.MEETING))Options("Meetings","Record, transcribe or invite Tally",Icons.Outlined.Groups){vm.page=Page.MEET}
@@ -211,7 +214,8 @@ import kotlinx.coroutines.*
             item {
                 Spacer(Modifier.height(19.dp)); Label("Profiles")
                 Spacer(Modifier.height(9.dp))
-                Minor("Each profile has its own prompt, letters, memory, meetings and agenda. Keys are shared.")
+                Minor("Each profile has its own prompt, letters, memory, meetings, Agenda and connected records. Chat and voice keys are shared.")
+                if(vm.app.allows(Module.RECORDS))Options("My records","Search saved sources and Agenda",Icons.Outlined.FolderOpen){vm.openRecords()}
                 if(vm.app.allows(Module.MEMORY))Options("Memory","Review the open profile",Icons.Outlined.Bookmarks){vm.openMemory()}
                 Spacer(Modifier.height(15.dp))
             }

@@ -52,6 +52,7 @@ import java.time.format.DateTimeFormatter
     var cancel by remember { mutableStateOf<Plan?>(null) }
     Column(Modifier.fillMaxSize()) {
         Header("Agenda",vm::closePage) {
+            if(vm.app.allows(Module.RECORDS))Action(Icons.Outlined.Search,"Search my records",!vm.busy){vm.openRecords()}
             Action(Icons.Outlined.Add,"New item",!vm.busy){vm.page=Page.ADD}
         }
         LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(horizontal=edge,vertical=17.dp)) {

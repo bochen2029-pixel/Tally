@@ -10,7 +10,7 @@ import java.util.UUID
  * preferences and unsent drafts live in a separate table in the same transaction.
  * Unlike a desktop Tape file this layout works with API 26's built-in SQLite.
  */
-class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(context, name, null, 2) {
+class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(context, name, null, 3) {
     init { setWriteAheadLoggingEnabled(true) }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -42,6 +42,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         }
         db.execSQL("CREATE TABLE local (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
         addMemory(db)
+        createRecordCache(db)
     }
 
     // v2 is additive. Never rebuild the immutable tape or its hash chain.
@@ -54,8 +55,9 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
             PRIMARY KEY(book,reply,source))""")
     }
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
-        check(old==1 && new==2)
-        addMemory(db)
+        check(old in 1..2 && new==3)
+        if(old<2)addMemory(db)
+        if(old<3)createRecordCache(db)
     }
     private fun <T> edit(block: SQLiteDatabase.() -> T): T {
         val db = writableDatabase
@@ -201,12 +203,13 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         val versions = mutableListOf<String>()
         var started = 0L
         readableDatabase.rawQuery(
-            """SELECT kind,turn_id,body,stamped_ms,photo,zone.v,parts.v,decision.v,recordings.v,web.v FROM tape
+            """SELECT kind,turn_id,body,stamped_ms,photo,zone.v,parts.v,decision.v,recordings.v,web.v,docs.v FROM tape
                 LEFT JOIN local zone ON zone.k=('offset/'||seq)
                 LEFT JOIN local parts ON parts.k=('parts/'||turn_id)
                 LEFT JOIN local decision ON decision.k=('turn/'||turn_id)
                 LEFT JOIN local recordings ON recordings.k=('recordings/'||turn_id)
                 LEFT JOIN local web ON web.k=('web/'||turn_id)
+                LEFT JOIN local docs ON docs.k=('docs/'||turn_id)
                 WHERE book=? AND kind NOT IN ('plan','closed') ORDER BY seq""", arrayOf(id)
         ).use { rows ->
             while (rows.moveToNext()) {
@@ -219,7 +222,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
                         versions.add(body)
                     }
                     "ask" -> history.add(Exchange(turn, body, photo=rows.getString(4).ifEmpty { null },
-                        generation=versions.size,parts=splitLetter(body,rows.getString(6)),pause=Pause.read(rows.getString(7))))
+                        generation=versions.size,parts=splitLetter(body,rows.getString(6)),pause=Pause.read(rows.getString(7)),recordRefs=rows.getString(10).orEmpty()))
                     "outreach" -> history.add(Exchange(turn,"",answer=body,outgoing=true,posted=rows.getLong(3),offset=rows.getString(5),generation=versions.size))
                     else -> {
                         val at = history.lastIndex
@@ -338,7 +341,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
     }
 
     fun begin(id: String, turn: String, text: String, retry: Boolean, keepDraft: String = "", photo: String? = null,
-              waiting:List<String> = emptyList(), extra:String="") = edit {
+              waiting:List<String> = emptyList(), extra:String="",recordRefs:String="") = edit {
         val tail = tail(id)
         check(loadParts(getValue("hold/$id"))==waiting)
         if (retry) {
@@ -357,6 +360,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
                 execSQL("DELETE FROM local WHERE k=?",arrayOf("hold/$id"))
             }
             record(id,turn,"ask","me",text,photo.orEmpty())
+            if(recordRefs.isNotEmpty())put("docs/$turn",recordRefs)
         }
         put("draft/$id",keepDraft)
     }

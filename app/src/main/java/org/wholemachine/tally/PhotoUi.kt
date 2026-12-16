@@ -92,7 +92,7 @@ import kotlin.math.roundToInt
             when{
                 !canFind->status="Photo saved. Add a JEV key and enable JEV · photo to find the subject."
                 vm.app.findAllowed(book.id)->locate()
-                else->{search=true;status="Photo saved. Enable automatic lookup in Hands-free photos."}
+                else->{search=true;status="Saved. Find & remember opens future named shots as close-ups."}
             }
         }
     }
@@ -101,7 +101,7 @@ import kotlin.math.roundToInt
             if(!clean)Row(Modifier.fillMaxWidth().padding(6.dp),verticalAlignment=Alignment.CenterVertically){
                 Action(Icons.Outlined.Close,"Close",action=exit)
                 Text(label.ifBlank{"Photo"}.replaceFirstChar{it.titlecase()},fontFamily=Serif,color=Ink,fontSize=22.sp,
-                    maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))
+                    maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))
                 if(canFind)TextButton(onClick={search=!search},enabled=!querying){
                     Text(if(search)"Hide search" else "Find with JEV")
                 }
@@ -117,12 +117,26 @@ import kotlin.math.roundToInt
                 if(status.isNotEmpty())Minor(status,Modifier.padding(horizontal=edge,vertical=7.dp))
                 if(search){
                     Column(Modifier.padding(horizontal=17.dp,vertical=12.dp)){
-                        Minor("Find sends the image and description to TypeSafe JEV. Positions are approximate.")
+                        val rememberShot=shot?.subject?.isNotBlank()==true && !vm.app.findAllowed(book.id)
+                        Minor(if(rememberShot)"TypeSafe JEV receives a smaller photo and the subject. Future named shots use the same service. Charges may apply."
+                            else "Find sends the image and description to TypeSafe JEV. Positions are approximate.")
                         Row(verticalAlignment=Alignment.CenterVertically){
                             OutlinedTextField(query,{if(it.length<=150)query=it},modifier=Modifier.weight(1f),
                                 shape=fieldShape,placeholder={Text("An object to find")},colors=lineColors(),singleLine=true)
                             Spacer(Modifier.width(9.dp))
-                            Button(onClick=::locate,enabled=query.isNotBlank() && picture!=null){Text("Find")}
+                            if(!rememberShot)Button(onClick=::locate,enabled=query.isNotBlank() && picture!=null){Text("Find")}
+                        }
+                        if(rememberShot){
+                            Row(Modifier.fillMaxWidth().padding(top=7.dp),horizontalArrangement=Arrangement.SpaceBetween){
+                                TextButton(onClick=::locate,enabled=query.isNotBlank() && picture!=null){Text("Find once")}
+                                Button(onClick={
+                                    vm.app.rememberCloseUps(book.id,true)
+                                    locate()
+                                },enabled=canFind && query.isNotBlank() && picture!=null,
+                                    colors=ButtonDefaults.buttonColors(containerColor=Leaf,contentColor=OnLeaf)){
+                                    Text("Find & remember")
+                                }
+                            }
                         }
                     }
                 }else{

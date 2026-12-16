@@ -24,6 +24,32 @@ private val grants=listOf(Manifest.permission.CAMERA,Manifest.permission.RECORD_
 private fun Context.missingPhotoGrants()=grants.filter{checkSelfPermission(it)!=PackageManager.PERMISSION_GRANTED}
 fun Context.photoPrefs()=getSharedPreferences("photoChoices",Context.MODE_PRIVATE)
 fun Context.findAllowed(id:String)=photoPrefs().getBoolean("find/$id",false)
+internal fun Context.rememberCloseUps(id:String,on:Boolean){
+    photoPrefs().edit().putBoolean("find/$id",on).putBoolean("offered/$id",true).apply()
+}
+
+// Upgrade path for a profile that used to get stuck at the pre-filled Find
+// field. Make the choice while the user can still use their hands.
+@Composable fun OfferCloseUps(vm:HomeModel,id:String,mode:String){
+    val app=vm.app
+    if(vm.latest?.jev!=true || vm.latest?.deepgram!=true || !app.allows(Module.LOCATE) ||
+        !app.allows(Module.HOT) || !app.allows(Module.CAMERA) || app.findAllowed(id))return
+    val prefs=app.photoPrefs()
+    if(prefs.getBoolean("offered/$id",false) || (!app.cameraArmed(id) && !prefs.contains("find/$id") &&
+        mode!=VoiceService.HOT && app.missingPhotoGrants().isNotEmpty()))return
+    var answered by remember(id){mutableStateOf(false)}
+    if(answered)return
+    Column(Modifier.fillMaxWidth().padding(horizontal=edge,vertical=5.dp).clip(fieldShape)
+        .background(Tint).padding(horizontal=14.dp,vertical=9.dp)){
+        Text("Hands-free close-ups",fontFamily=Serif,fontSize=19.sp,color=Leaf)
+        Minor("Say “take a picture of the steering wheel” to save and zoom in. Named shots send a smaller image and subject to TypeSafe JEV. Charges may apply.",Modifier.padding(top=4.dp))
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+            TextButton(onClick={app.rememberCloseUps(id,false);answered=true}){Text("Keep local")}
+            Button(onClick={app.rememberCloseUps(id,true);answered=true;vm.info="Automatic close-ups on for this profile."},
+                colors=ButtonDefaults.buttonColors(containerColor=Leaf,contentColor=OnLeaf)){Text("Enable close-ups")}
+        }
+    }
+}
 
 @Composable fun PhotoListening(vm:HomeModel,b:LetterBook,clear:Boolean){
     val ctx=LocalContext.current
@@ -98,8 +124,14 @@ fun Context.findAllowed(id:String)=photoPrefs().getBoolean("find/$id",false)
                 listening,voice || listening){listening=it}
             HorizontalDivider(color=Rule)
             ChoiceRow("Find the subject automatically",
-                "For named shots, send a smaller photo and the subject to TypeSafe JEV for a close-up. This can cost credit. Plain photos stay local.",
+                "Named photos go straight to a close-up. A smaller photo and subject go to TypeSafe JEV. Charges may apply. Plain shots stay local.",
                 find,locate || find){find=it}
+            if(voice && locate)Minor(when{
+                !find->"Named photos will wait for you to tap Find."
+                missing.isNotEmpty()->"Allow camera and mic above for a hands-free shot."
+                listening->"Ready in open chat after saving. Say the subject and the close-up opens automatically."
+                else->"After saving, tap the ear in chat to start listening."
+            },Modifier.padding(bottom=10.dp),if(find && missing.isEmpty())Leaf else Clay)
             HorizontalDivider(color=Rule)
             if(!keys.deepgram || !keys.jev){
                 Minor("Add Deepgram for voice and a TypeSafe key for close-ups.",Modifier.padding(top=12.dp),Clay)
@@ -111,7 +143,8 @@ fun Context.findAllowed(id:String)=photoPrefs().getBoolean("find/$id",false)
         }
         Box(Modifier.padding(horizontal=edge,vertical=12.dp)){
             MainButton("Save photo settings",true,false){
-                pref.edit().putBoolean("listen/"+b.id,listening).putBoolean("find/"+b.id,find).apply()
+                pref.edit().putBoolean("listen/"+b.id,listening).apply()
+                if(locate || ctx.findAllowed(b.id))ctx.rememberCloseUps(b.id,find)
                 vm.quietCamera=false
                 vm.page=Page.CHAT
                 vm.info="Photo settings saved for this profile."

@@ -30,6 +30,8 @@ import android.content.Context
 enum class Module(val title:String,val detail:String) {
     PHOTO("Photo input","Attach a picture to a letter."),
     SEARCH("Web search","Allow explicit searches with a direct DeepSeek key. Enable per profile in Web access."),
+    RECORDS("My records","Search this profile’s selected records on the phone and review excerpts before sharing."),
+    CONNECTED("Composio","Allow manual connections and refreshes. Turn off to work from saved records."),
     AUTO_SEARCH("Automatic search","Let your model decide if a public question needs sources. Enable per profile in Web access."),
     FETCH("Read web pages","Read a public URL you supply. Enable per profile in Web access."),
     CAMERA("Camera","Take a photo in Tally, including explicit hands-free requests while chat is open."),
@@ -68,6 +70,7 @@ class Switches(ctx:Context) {
         else pref.getStringSet("off",emptySet()).orEmpty().toSet())
         private set
     fun requires(m:Module):List<Module> = when(m) {
+        Module.CONNECTED -> listOf(Module.RECORDS)
         Module.OVERLAP -> listOf(Module.OUTPUT,Module.HOT)
         Module.CLOCK,Module.SPOKEN_CHECK -> listOf(Module.HOT)
         Module.HOT -> listOf(Module.INPUT)

@@ -183,7 +183,7 @@ class LiveSpeaker(private val app:TallyApp,private val key:String,private val st
         val pending=ArrayDeque<Pair<Long,Int>>()
         try {
             val phraser=Phraser { raw ->
-                val part=style.forReader(if(webReply)spokenWeb(raw) else raw)
+                val part=speechText(style.forReader(if(webReply)spokenWeb(raw) else raw))
                 if(part.isBlank())return@Phraser
                 if(failed || stopped)throw InterruptedException()
                 if(ws==null) {
@@ -192,18 +192,22 @@ class LiveSpeaker(private val app:TallyApp,private val key:String,private val st
                         .header("Authorization","Token $key").build(),this)
                     socket=ws
                 }
-                // Stay inside both the rolling character and flush limits.
-                while(true){
-                    val now=SystemClock.elapsedRealtime()
-                    while(pending.isNotEmpty() && now-pending.first().first>60200) pending.removeFirst()
-                    if(pending.size<18 && pending.sumOf{it.second}+part.length<=2300)break
-                    Thread.sleep(100)
-                    if(stopped || failed)throw InterruptedException()
+                // A long string of multiplications can expand during speech
+                // formatting. Do not queue a phrase larger than the minute limit.
+                val sections=if(part.length<=1200)listOf(part) else speechParts(part)
+                for(section in sections){
+                    while(true){
+                        val now=SystemClock.elapsedRealtime()
+                        while(pending.isNotEmpty() && now-pending.first().first>60200) pending.removeFirst()
+                        if(pending.size<18 && pending.sumOf{it.second}+section.length<=2300)break
+                        Thread.sleep(100)
+                        if(stopped || failed)throw InterruptedException()
+                    }
+                    pending.addLast(SystemClock.elapsedRealtime() to section.length)
+                    val msg=buildJsonObject {put("type","Speak"); put("text",section)}.toString()
+                    if(!ws.send(msg) || !ws.send("""{"type":"Flush"}""") || !ack.tryAcquire(35,TimeUnit.SECONDS))
+                        throw RequestIssue("Voice stream interrupted.")
                 }
-                pending.addLast(SystemClock.elapsedRealtime() to part.length)
-                val msg=buildJsonObject {put("type","Speak"); put("text",part)}.toString()
-                if(!ws.send(msg) || !ws.send("""{"type":"Flush"}""") || !ack.tryAcquire(35,TimeUnit.SECONDS))
-                    throw RequestIssue("Voice stream interrupted.")
             }
             while(!failed && !stopped){
                 val part=pieces.poll(100,TimeUnit.MILLISECONDS)

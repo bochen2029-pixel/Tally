@@ -49,6 +49,32 @@ class ChatTextTests {
         assertTrue(f.body().contains(words))
         assertEquals("and — this",f.fresh)
     }
+    @Test fun emphasisIsLocalAndCodeRemainsLiteral(){
+        val r=ReplySettings()
+        val source="*done*. **Very** good. ***Yes!***"
+        val view=r.displayReply(source)
+        assertEquals("done. Very good. Yes!",view.text)
+        assertEquals(3,view.spanStyles.size)
+        assertEquals("• First\n• Second",r.forReader("* First\n* **Second**"))
+        assertEquals("2 * 3, 4*5, *.kt and `*x*`",r.forReader("2 * 3, 4*5, *.kt and `*x*`"))
+        assertEquals("An *asterisk*",r.forReader("An \\*asterisk\\*"))
+        assertEquals("2 times 3",speechText("2 * 3"))
+        assertEquals("done.",speechText("*done*."))
+        assertEquals(source,frame("Voice",listOf(Exchange("1","Go",source)),"next").pairs.single().answer)
+    }
+    @Test fun emphasisAcrossStreamingBoundaries(){
+        val r=ReplySettings()
+        var raw=""
+        for(delta in listOf("*","do","ne","*","."," **","N","ext.","*","*")){
+            raw+=delta
+            assertFalse(r.displayReply(raw,true).text.contains("*"))
+        }
+        val phrases=mutableListOf<String>()
+        val p=Phraser{speechText(r.forReader(it)).takeIf{it.isNotEmpty()}?.let{v->phrases+=v}}
+        "**Done.** *And done again*.".forEachIndexed{i,c->p.push(c.toString(),i.toLong())}
+        p.finish()
+        assertEquals(listOf("Done.","And done again."),phrases)
+    }
     @Test fun autoLeavesSimpleGreetingsAlone(){
         val b=LetterBook("a","Own voice",emptyList(),0,listOf("Own voice"))
         for(hello in listOf("hi","Hi, Tally!","hey","HELLO.","Good morning","Good night, Tally.")){

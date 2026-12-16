@@ -162,6 +162,10 @@ class VoiceService: Service() {
                     break
                 }
                 val armed=app.briefsArmed(id)
+                if(mode==HOT && app.allows(Module.RECORDS) && recordQuestion(text)){
+                    outcome=VoiceState(status="Review records",draft=text,book=id)
+                    break
+                }
                 val explicit=if(mode==HOT)requestedWeb(text) else null
                 val access=app.webAccess(id)
                 if(explicit!=null){

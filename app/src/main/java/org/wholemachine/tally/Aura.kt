@@ -44,7 +44,7 @@ class Aura(private val app:TallyApp) {
     internal fun stream(words:String,consume:(ByteArray,Int)->Unit) {
         val key=app.tape.serviceKey("deepgram") ?: throw RequestIssue("Add a Deepgram key to listen.")
         val client=app.client.newBuilder().callTimeout(70,TimeUnit.SECONDS).readTimeout(35,TimeUnit.SECONDS).build()
-        for(part in speechParts(words)) {
+        for(part in speechParts(speechText(words))) {
             if(cancelled)return
             val json=buildJsonObject{put("text",part)}.toString()
             val req=Request.Builder().url("https://api.deepgram.com/v1/speak?model=aura-2-thalia-en&encoding=linear16&sample_rate=24000&container=none")

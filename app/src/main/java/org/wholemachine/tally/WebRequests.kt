@@ -22,7 +22,7 @@ private fun tidySearch(raw:String):String{
 }
 
 fun requestedWeb(text:String):WebIntent? {
-    if(text.isBlank() || text.length>8192)return null
+    if(text.isBlank() || text.length>8192 || recordQuestion(text))return null
     val original=text.trim()
     if(original.contains('\n') || original.contains('\r'))return null
     val sentence=wideSpace.replace(original," ").replace('’','\'')

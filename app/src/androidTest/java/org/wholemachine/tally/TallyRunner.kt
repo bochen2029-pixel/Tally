@@ -26,6 +26,7 @@ class Fixtures:TallyApp() {
     @Volatile var fixture:ShortArray?=null
     @Volatile var recording=false
     @Volatile var speechCount=0
+    @Volatile var spokenAgain=""
     @Volatile var listens=0
     @Volatile var overlapped=false
     @Volatile var jevCount=0
@@ -47,6 +48,7 @@ class Fixtures:TallyApp() {
     @Volatile var denyModels=false
     @Volatile var webRequest=""
     @Volatile var denyWeb=false
+    @Volatile var recordServer:RecordServer?=null
     @Volatile var split:HeldStream?=null
     @Volatile var webScore=0.95
     @Volatile var webDecision="search"
@@ -163,6 +165,7 @@ class Fixtures:TallyApp() {
     override fun network()=super.network().newBuilder().addInterceptor { chain ->
         val req=chain.request()
         callsByDestination.add(req.url.host+req.url.encodedPath)
+        if(req.url.host=="backend.composio.dev")return@addInterceptor requireNotNull(recordServer).answer(req)
         if(req.method=="GET"){
             check(req.url.host=="api.openai.com" && req.url.encodedPath=="/v1/models")
             check(req.header("Authorization")=="Bearer "+"sk-proj-"+"fixture")
@@ -179,6 +182,7 @@ class Fixtures:TallyApp() {
             require(req.header("Authorization")=="Token test-voice")
             require(req.url.queryParameter("model")=="aura-2-thalia-en" && req.url.queryParameter("container")=="none")
             require(Json.parseToJsonElement(String(b)).jsonObject["text"]!=null)
+            spokenAgain=Json.parseToJsonElement(String(b)).jsonObject.word("text")
             if(recording)overlapped=true
             speechCount++
             if(joiningTest && voiceDelay>0)Thread.sleep(voiceDelay)
@@ -226,6 +230,7 @@ class Fixtures:TallyApp() {
                         .code(200).message("fixture").body(split!!).build()
                 }
                 val answer=when {
+                    system.contains("writer selected saved records")->"Friday is a proposal [1]. The calendar still shows an invitation [2]. I’d confirm the date before booking the van."
                     system.startsWith("Decide whether a live web search")->{
                         webDecisions++
                         webDecisionBody=last.jsonPrimitive.content

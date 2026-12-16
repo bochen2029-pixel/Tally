@@ -91,9 +91,10 @@ import android.os.Build
         }
     }
     LaunchedEffect(s) {
-        if(vm.page==Page.CHAT && s.status=="Transcribed" && s.draft!=null && s.book==vm.book?.id && !vm.sending) {
+        if(vm.page==Page.CHAT && s.status in setOf("Transcribed","Review records") && s.draft!=null && s.book==vm.book?.id && !vm.sending) {
             vm.changeDraft(listOf(vm.draft,s.draft).filter{it.isNotBlank()}.joinToString(" "))
             vm.app.voice.value=VoiceState()
+            if(s.status=="Review records")vm.openRecords()
         }
     }
 }

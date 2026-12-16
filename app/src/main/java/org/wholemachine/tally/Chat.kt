@@ -37,7 +37,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     var fullPhoto by remember {mutableStateOf<String?>(null)}
     var searchSheet by remember(book.id){mutableStateOf(false)}
     var sky by remember {mutableStateOf<Exchange?>(null)}
-    val clear=fullPhoto==null && sky==null && !vm.photoMenu && vm.camera==null && vm.snapshot==null && !vm.roll && vm.problem==null && vm.archiveRefs==null && !searchSheet && !vm.webSettings
+    val clear=fullPhoto==null && vm.recordsWindow==null && sky==null && !vm.photoMenu && vm.camera==null && vm.snapshot==null && !vm.roll && vm.problem==null && vm.archiveRefs==null && !searchSheet && !vm.webSettings
     val web=vm.app.webAccess(book.id)
     val webKey=latest.routes.saved.any{it.host==ModelHost.DEEPSEEK}
     LifecycleResumeEffect(book.id,clear) {
@@ -57,7 +57,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     val free=!vm.sending && !vm.busy && (voice.mode.isEmpty() || (voice.mode==VoiceService.PHOTOS && voice.status.startsWith("Hey Tally"))) && vm.playing==null && !meeting.active && delayed==null
     PhotoListening(vm,book,clear && !meeting.active && !vm.busy && !vm.sending && vm.playing==null && delayed==null)
     val waiting=book.queued.isNotEmpty() && !vm.sending
-    val grouping=vm.timing!=MessageTiming.INSTANT && vm.photo==null && (waiting || requestedWeb(vm.draft)==null)
+    val personal=vm.app.allows(Module.RECORDS) && vm.photo==null && !waiting && recordQuestion(vm.draft)
+    val grouping=!personal && vm.timing!=MessageTiming.INSTANT && vm.photo==null && (waiting || requestedWeb(vm.draft)==null)
     LaunchedEffect(fullPhoto,sky) {if(fullPhoto!=null || sky!=null)vm.pauseDispatch()}
     val mic=rememberMicrophone(vm)
     val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(vm::photo) }
@@ -149,7 +150,10 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                             } else if(e.abandoned) {
                                 Minor("Set aside · excluded from context",Modifier.align(Alignment.End))
                             } else if (e.answer!=null || (e.canResume && (vm.sending || voice.mode.isNotEmpty() || delayed==e.id))) {
-                                val full=remember(body,book.replies.removeEmDashes){book.replies.forReader(body)}
+                                val formatted=remember(body,e.answer!=null,book.replies.removeEmDashes){
+                                    book.replies.displayReply(body,e.answer==null)
+                                }
+                                val full=formatted.text
                                 val words=progressiveText(e.id,full,e.answer!=null,motion)
                                 Row(verticalAlignment=Alignment.CenterVertically) {
                                     val gesture=when {
@@ -176,7 +180,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                                         val active=vm.playing==e.id
                                         Action(if(active)Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp,
                                             if(active)"Stop audio" else "Read with Deepgram",free||active){
-                                                vm.pauseDispatch();vm.read(e.id,if(e.webRefs.isEmpty())full else spokenWeb(full))
+                                                vm.pauseDispatch();vm.read(e.id,if(e.webRefs.isEmpty() && e.recordRefs.isEmpty())full else spokenWeb(full))
                                             }
                                     }
                                 }
@@ -191,8 +195,14 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                                         TextButton(onClick={Delayed.cancel(vm.app,e.id)}){Text("Stop")}
                                     }
                                 }
-                                else SelectionContainer { Text(words,color=Ink,fontFamily=Serif,fontSize=18.sp,lineHeight=28.sp) }
+                                else SelectionContainer { Text(formatted.subSequence(0,words.length),color=Ink,fontFamily=Serif,fontSize=18.sp,lineHeight=28.sp) }
                                 if(e.webRefs.isNotEmpty() && words==full)WebLinks(e.webRefs)
+                                if(e.recordRefs.isNotBlank() && vm.app.allows(Module.RECORDS) && words==full){
+                                    TextButton(enabled=free,onClick={vm.openRecords(refs=e.recordRefs)}){
+                                        Icon(Icons.Outlined.FolderOpen,null,Modifier.size(17.dp))
+                                        Text("My sources · "+e.recordRefs.split('|').size,Modifier.padding(start=6.dp))
+                                    }
+                                }
                                 if(e.recordingRefs.isNotEmpty() && vm.app.allows(Module.MEETING)){
                                     TextButton(enabled=free,onClick={vm.archiveRefs=e.recordingRefs}){
                                         Icon(Icons.Outlined.GraphicEq,null,Modifier.size(17.dp))
@@ -202,7 +212,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                             } else if(e.canResume) {
                                 Minor(e.failure ?: "This exchange was interrupted. It won’t resend automatically.",color=Clay)
                                 Row(verticalAlignment=Alignment.CenterVertically) {
-                                    TextButton(onClick={vm.send(true)},enabled=free) { Text("Retry") }
+                                    if(e.recordRefs.isBlank())TextButton(onClick={vm.send(true)},enabled=free) { Text("Retry") }
                                     TextButton(onClick=vm::editFailed,enabled=free) { Text("Edit message") }
                                 }
                             }
@@ -228,10 +238,19 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
         val pending=book.pending!=null
         val attached=vm.photo
         if(waiting)WaitingBar(vm,book,free)
+        if(clear && !waiting && !pending && !vm.sending && !meeting.active && vm.draft.isBlank() &&
+            vm.playing==null && attached==null && voice.draft==null && !voice.capturing)
+            OfferCloseUps(vm,book.id,voice.mode)
         if(voice.mode.isNotEmpty() || voice.status.isNotBlank()) VoiceBanner(vm,voice)
         if(!pending && !waiting && attached==null && !vm.sending && !vm.app.switches.plain){
             val intent=remember(vm.draft){requestedWeb(vm.draft)}
-            if(intent!=null){
+            if(personal){
+                Row(Modifier.fillMaxWidth().clickable(enabled=free){vm.openRecords()}.padding(horizontal=edge,vertical=9.dp),
+                    verticalAlignment=Alignment.CenterVertically){
+                    Icon(Icons.Outlined.FolderOpen,null,Modifier.size(17.dp),tint=Leaf)
+                    Text("Search my records · Review before sharing",Modifier.padding(start=7.dp),fontSize=13.sp,color=Leaf)
+                }
+            }else if(intent!=null){
                 val reason=intent.blocked(web,webKey)
                 val label=reason ?:("DeepSeek · "+intent.verb+" · "+intent.term)
                 Text(label,Modifier.fillMaxWidth().clickable(enabled=free){

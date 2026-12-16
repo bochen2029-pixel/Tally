@@ -2,9 +2,9 @@
 
 **Write to an AI today, pick up the conversation tomorrow, and see which earlier letters came back.** Tally keeps each correspondence in SQLite on your Android phone. You choose the voice, decide what stays in context and can look at the exact text before you send it.
 
-**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.8.1/Tally-0.8.1.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.8.1/Tally-0.8.1.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.8.1)
+**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.9.0/Tally-0.9.0.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.9.0/Tally-0.9.0.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.9.0)
 
-Android 8 or newer · Version 0.8.1 · MIT-licensed source
+Android 8 or newer · Version 0.9.0 · MIT-licensed source
 
 | A voice of your own | A remembered detail | Room for quiet |
 | :---: | :---: | :---: |
@@ -21,7 +21,18 @@ Android 8 or newer · Version 0.8.1 · MIT-licensed source
 
 *Screenshots from the Android emulator use fictional conversations and simulated provider replies.*
 
-## New in 0.8.1
+## New in 0.9.0
+
+Ask one question across Gmail, Calendar, Google Tasks and Tally’s Agenda. Review the matching records on your phone, choose what to share, then get one reply with numbered sources. Google access through Composio is optional and read-only.
+
+| Search on the phone | Review the excerpts | Check the answer |
+| :---: | :---: | :---: |
+| ![Local results from multiple sources](docs/screenshots/records.png) | ![Two selected records ready for review](docs/screenshots/records-review.png) | ![Tally distinguishes a proposal from an invitation](docs/screenshots/records-answer.png) |
+
+**Hands-free close-ups** can now be enabled directly in chat or from a saved named shot. Tally displays emphasis as italics or bold and keeps formatting asterisks out of both live speech and replay.
+
+## Web lookup
+
 
 Ask Tally to search in your own words, or let her decide when a question deserves a lookup. Try the globe beside the message field. Results arrive as one answer with sources. With Deepgram on, Tally can speak the first phrase while the rest is still coming in.
 
@@ -45,11 +56,11 @@ Give Tally a meeting brief in your own words, decide whether she listens, writes
 
 </details>
 
-The [illustrated phone guide](docs/Tally-Phone-Guide.pdf) covers providers and web tools on pages 7–10, photos on pages 28–30, meeting invitations on pages 32–38, recording search on pages 40–41, automatic search on page 44 and live replies on page 45.
+The [illustrated phone guide](docs/Tally-Phone-Guide.pdf) covers providers and web tools on pages 7–10, photos on pages 28–30, meeting invitations on pages 32–38, recording search on pages 40–41, automatic search on page 44, live replies on page 45 and connected records on pages 46–49.
 
 ## Start on your phone
 
-1. Download **Tally-0.8.1.apk** or extract it from **Tally-0.8.1.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
+1. Download **Tally-0.9.0.apk** or extract it from **Tally-0.9.0.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
 2. Open the APK in Downloads. If Android asks, allow installation from that source and turn the permission off again afterward.
 3. Bring your own AI provider key. [Refuseless](https://docs.refuseless.com/quickstart) is the default. Tally connects directly from the phone using your account and credit. No personal VM, VPN or relay is required.
 
@@ -79,6 +90,23 @@ Tally keeps its original Refuseless default, `deepseek-v4.1-flash-abliterated-fa
 
 One encrypted connection per provider is kept on this phone, shared by profiles. **Other** holds one custom connection. A saved key stays tied to its destination and format. To remove a single connection, tap the provider row and choose its removal action. **Remove all provider keys** clears chat and DeepSeek web credentials, preserving letters and separate voice and JEV keys.
 
+## Connected records
+
+“What did my email and calendar say about the bookshop delivery?” Tally can put a proposal next to an invitation and a task. Each record keeps its own source, date and status. Check the originals before acting on a summary.
+
+1. Open **Settings → Connected records**. Use a personal [Composio project](https://platform.composio.dev/) and your own project API key. If you have existing Google connections, enter their Composio user ID. Otherwise keep the generated ID. Tap **Save connection**.
+2. Tap **Check accounts**. To sign in to a missing service, tap **Connect**, review the Google permissions in your browser and return to **Check accounts**. Composio may request wider permissions than Tally uses. This release only reads Google data.
+3. Choose **Use** beside an account and confirm **Save a copy**. Choose one account per source for each Tally profile. Repeat for Gmail, Calendar and Google Tasks as needed.
+4. Open **Library → My records** or tap the magnifying glass in Agenda. Type a subject or person. Try “bookshop”, “What is on my calendar tomorrow?” or “Check my inbox for delivery dates.” Asking from chat or via the ear can open the same review. If the question misses the shortcut, use My records directly.
+5. Choose up to five results. Tap **Review with Tally**, check the excerpts, destination and question, and tap **Ask with … records** to send. Only the selected excerpts accompany the usual chat context. Tap **My sources** under the answer to see them again. If a saved item has since changed or disappeared, its old reference is marked unavailable.
+6. To keep a local action, open a Google record’s **Details → Make to-do**, edit the title and choose **Add to Agenda**. Nothing is sent to Google. The local task stays until you manage it in Agenda.
+
+**What is saved.** A refresh reads recent Gmail inbox headers and short previews, the primary calendar from 30 days ago through the next 60 days, and the default Google Tasks list, including completed tasks. Tally reads one page at first. Use **Load more** under Connected records for up to eight pages per source. Refresh checks the loaded page range again and can remove items outside the new range. A failed refresh keeps the last successful copy. Records can be partial, stale or missing.
+
+**Privacy.** The Composio key is encrypted separately per profile. Use separate user IDs for separate sets of Google connections. Tally keeps imported records in ordinary app-private SQLite storage. Searching those copies is local. Speaking a question uses Deepgram. After you confirm sharing, your AI provider sees the selected excerpts. Answers remain in the correspondence and can appear in later context or voice playback. Composio and AI services may charge for use. This flow does not send record excerpts to web search.
+
+**Disconnect.** Use **Remove** for one source or **Forget connection** for this profile’s Composio key and all its saved Google copies. Letters and local to-dos remain. Revoke the upstream connection separately in Composio or Google. In **Circuit breakers**, switch off **Composio** for offline access only, or **My records** to hide the feature.
+
 ## Web access
 
 Open **Settings → Web access** in the profile you’re using. Turn on **Search the web**, add a **direct DeepSeek key** if you don’t have one saved, then tap **Save web access**. You can keep Refuseless as the chat provider. Saving a key alone leaves the tools off.
@@ -95,6 +123,8 @@ Open **Settings → Web access** in the profile you’re using. Turn on **Search
 The search service gets the query, which can be the whole current question, or the public URL. JEV gets the current question if used. The chat provider receives selected conversation context and retrieved excerpts, then writes one reply. The phone keeps the letter and the source details. Each provider may charge you. A retry can repeat a lookup. **Edit message** lets you change a failed request. Circuit breakers can disable each tool across all profiles.
 
 ## Hear replies sooner
+
+A reply like `*done*.` now appears as *done*. Deepgram speaks the word without reading formatting stars aloud. The original text remains on the tape.
 
 In **Settings → Voice & JEV**, add your Deepgram key and choose **Speak replies to typed messages**, **Read replies aloud** for hands-free, or both. Save. In **Reply style**, keep review **Off** or choose **Observe**. **Review first** waits for a complete draft on eligible turns. Replies using retrieved excerpts skip draft review.
 
@@ -132,6 +162,8 @@ Join is experimental. The group request uses recent room speech and focus topics
 3. Switch on **Listen when chat opens**. Switch on **Find the subject automatically** if you want to send named shots to TypeSafe. Tap **Save photo settings**. Both choices start off and belong to the current profile.
 4. With the conversation visible and the listener ready, point the back camera and say “Hey Tally, take a picture of the lamp.” Hold still for the short preview. The original is saved privately. A smaller JPEG and your description go to TypeSafe if allowed. A match opens in close-up. Small targets keep more of the scene. **Full photo** shows the box. The percentage is an estimate of presence. Tap the image to hide or restore the controls.
 
+When the chat offers **Enable close-ups**, tap it once to let Tally finish named requests automatically. On a named photo waiting at Find, tap **Find & remember** to handle this picture and future ones. **Find once** leaves automatic lookup off. Nearby voices may trigger shots. Named lookups send the image and subject to TypeSafe and may incur charges.
+
 Use “Hey Tally, take a photo” to keep the photo local. A failed or uncertain lookup still leaves the original. Open the image menu for **Take a photo**, **Saved photos** or **Choose from phone**. Reopening a saved result uses local framing. You can search again with **Find with JEV**. **Attach full photo** adds a reduced, uncropped copy to the draft. Sending the letter shares it with your AI provider. Deleting a camera original does not remove copies in letters.
 
 The open-chat listener uses local wake detection. A match sends a short lead-in and your words to Deepgram. Nearby voices can trigger it. Get permission from anyone you photograph. Stop pauses the listener. Save the photo settings again to resume. The ear starts a separate general voice session. No background camera or automatic chat attachment is involved. Camera and JEV · photo have individual circuit breakers.
@@ -151,7 +183,7 @@ Search is local to the open profile. It ranks matching caption words using SQLit
 1. Launch Tally, paste your key and keep the [default personality](app/src/main/assets/tally.txt) or edit it. Tap **Begin**.
 2. Try “I'm opening a bookshop that only opens after dark. Nothing too cute.” Then change one detail. “Put it inside a railway station. What changes?”
 3. Open **Settings → View context** to see which words will go with a draft. Tap the mark above a reply to see the illustrated lake in the light of the hour it was written.
-4. Choose **Library → New correspondence** for a fresh identity. Each profile has its own history, prompt revisions, drafts, meetings and agenda. The provider keys are shared by all profiles in that installation.
+4. Choose **Library → New correspondence** for a fresh identity. Each profile has its own history, prompt revisions, drafts, meetings and agenda. Chat and voice keys are shared. Composio is separate per profile.
 
 ### Reply style
 
@@ -187,12 +219,13 @@ To see recall at work, select **Last 4**, mention a lantern garden, exchange fou
 | Feature | What it uses |
 | --- | --- |
 | Text and photos | The selected model provider receives the prompt, chosen messages, temporary guidance and the current photo. |
-| Web access | For explicit requests only, DeepSeek receives search terms or a URL. Retrieved excerpts go to the selected chat provider. |
+| Web access | DeepSeek receives search terms, a supplied link or an eligible question when automatic search is enabled. Retrieved excerpts go to the selected chat provider. |
 | Dictation and audio replies | [Deepgram](https://developers.deepgram.com/) receives audio for Nova-3 transcription and text for Aura-2 Thalia speech. |
 | Optional checks | [TypeSafe JEV](https://docs.typesafe.ai/) receives inputs for the checks you enable. These can include transcripts, draft replies and relevant excerpts. Image lookup sends a JPEG and description when requested or for named shots with automatic lookup enabled. |
 | Local recording | **Meetings → MP3** saves a private recording on the device. Captions send room audio to Deepgram. Prompter adds a brief and selected transcript passages for your AI provider, with optional text checks by JEV. |
 | Agenda | Ordinary to-dos and dated reminders are local. **Write first** permits additional paid planning and check-in requests. Android may delay scheduled work. |
 | Meeting invitations and Join | Your AI provider interprets a spoken or typed brief. For an authorized room, JEV checks a proposed sentence against recent lines and Deepgram synthesizes speech. |
+| Connected records | Composio handles account links and manual Google reads. Only the records you choose go to the chat provider with the normal chat context. |
 | Recording recall | Optional excerpts from this profile go to your AI provider with relevant questions. Local keyword searches and MP3 replay stay on the phone. |
 | Turn taking | Opt-in paid timing calls send the message, prompt excerpt and up to two recent exchanges to your AI provider. An optional JEV check on a proposed pause sends the current and recent text to TypeSafe. A delayed reply can use a paid call in the background. |
 
@@ -260,6 +293,9 @@ The [app sources](app/src/main/java/org/wholemachine/tally) are Kotlin and Jetpa
 - `Invitation`, `InvitationReader`, `MeetingOptions` and `ChangeBrief` interpret owner requests. `Listener` and `RoomFloor` check current speech, time and authorization.
 
 - `Providers`, `ModelDirectory` and `ProviderWire` bind the chosen key, destination, model and protocol. `WebLookup` and `WebPanel` work with `WebRequests` and `WebDecision` to manage explicit and optional automatic lookups through [DeepSeek Search and Fetch](https://api-docs.deepseek.com/guides/search/).
+
+- `ConnectedReader` checks [active Composio accounts](https://docs.composio.dev/reference/api-reference/connected-accounts/getConnectedAccounts) for this user and pins the account on each [tool execution](https://docs.composio.dev/reference/api-reference/tools/postToolsExecuteByToolSlug). Three allowed actions read [Gmail](https://docs.composio.dev/toolkits/gmail), [Calendar](https://docs.composio.dev/toolkits/googlecalendar) and [Tasks](https://docs.composio.dev/toolkits/googletasks). Each refresh uses a fixed tool and argument set. The model cannot provide a tool name or an endpoint.
+- `RecordCache` adds three tables in schema 3 without rewriting the tape. `RecordSearch` combines this bounded snapshot with Agenda. `RecordsDialog` shows what will accompany a question, then checks the content against the local snapshot again before sending. The source receipt uses fingerprints so clearing a source does not leave duplicate excerpts on the tape.
 
 ## License and dependencies
 

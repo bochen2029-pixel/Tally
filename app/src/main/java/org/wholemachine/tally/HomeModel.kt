@@ -118,6 +118,24 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     var meetingSeed by mutableStateOf("")
     var meetingInvite by mutableStateOf<Invitation?>(null)
     var archiveRefs by mutableStateOf<String?>(null)
+    var recordsWindow by mutableStateOf<RecordWindow?>(null)
+    fun openRecords(setup:Boolean=false,refs:String=""){
+        val b=book ?:return
+        if(!app.allows(Module.RECORDS) || sending || busy)return
+        pauseDispatch()
+        stopPhotoListening()
+        recordsWindow=RecordWindow(b.id,setup,refs)
+    }
+    fun askRecords(question:String,selection:RecordSelection){
+        if(page !in listOf(Page.CHAT,Page.AGENDA,Page.LIBRARY,Page.SETTINGS))return
+        if(book?.id!=selection.book || latest?.routes?.active!=selection.provider || !app.allows(Module.RECORDS) ||
+            busy || sending || playing!=null || app.meeting.value.active || app.voice.value.mode.isNotEmpty() ||
+            app.delayedTurn.value!=null || book?.pending!=null || book?.queued?.isNotEmpty()==true || photo!=null || question.isBlank() || question.length>MAX_LETTER)return
+        recordsWindow=null
+        page=Page.CHAT
+        changeDraft(question)
+        send(selection=selection)
+    }
     var webSettings by mutableStateOf(false)
     fun saveWeb(access:WebAccess,value:String)=runLocal{
         val id=book?.id ?:return@runLocal
@@ -195,7 +213,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
             pauseDispatch()
             draft=next.book.draft
             app.writingIn=next.book.id.takeIf{draft.isNotBlank()}
-            photoMenu=false;camera=null;snapshot=null;roll=false;findOnOpen=false;archiveRefs=null
+            photoMenu=false;camera=null;snapshot=null;roll=false;findOnOpen=false;archiveRefs=null;recordsWindow=null
             meetingInvite=null;meetingSeed="";quietCamera=false
             photo=null
             prompt=next.book.prompt
@@ -338,6 +356,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     }
     fun closePage() {
         problem=null
+        if(recordsWindow!=null){recordsWindow=null;return}
         if(webSettings){webSettings=false;return}
         when(page) {
             Page.REPLIES -> page=Page.SETTINGS
@@ -420,6 +439,9 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     fun submitText(){
         if(!canDispatch())return
         val b=book ?:return
+        if(photo==null && b.queued.isEmpty() && app.allows(Module.RECORDS) && recordQuestion(draft)){
+            openRecords();return
+        }
         val mode=timing
         if(photo!=null || mode==MessageTiming.INSTANT || (b.queued.isEmpty() && requestedWeb(draft)!=null)){
             send()
@@ -490,7 +512,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         if(!canDispatch() || book?.resting?.id!=turn || book?.queued?.isNotEmpty()==true)return
         send(resumeTurn=turn)
     }
-    fun send(retry:Boolean=false,resumeTurn:String?=null) {
+    fun send(retry:Boolean=false,resumeTurn:String?=null,selection:RecordSelection?=null) {
         if (busy || sending || app.delayedTurn.value!=null) return
         pauseDispatch()
         val b=book ?: return
@@ -504,8 +526,13 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         val text=prev?.user ?: if(waiting.isEmpty())extra else waiting.withDraft(extra).asLetter()
         if(text.length>MAX_LETTER){info="A complete letter can be up to 100,000 characters.";return}
         val attachment=if(retry || resume) prev?.photo else photo
+        if(retry && !prev?.recordRefs.isNullOrEmpty()){
+            problem="Edit this question and review the selected records again before sharing."
+            return
+        }
+        if(selection!=null && (retry || resume || attachment!=null || waiting.isNotEmpty()))return
         val access=app.webAccess(b.id)
-        val explicit=if(attachment==null && !resume && !app.switches.plain)requestedWeb(text) else null
+        val explicit=if(selection==null && attachment==null && !resume && !app.switches.plain)requestedWeb(text) else null
         explicit?.blocked(access,latest?.routes?.saved?.any{it.host==ModelHost.DEEPSEEK}==true)?.let{
             problem=it
             return
@@ -531,7 +558,13 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                             throw RequestIssue("This turn has already moved on.")
                         Delayed.cancel(app,id)
                     }else{
-                        db.begin(b.id,id,text,retry,saved,attachment,waiting,extra)
+                        if(selection!=null){
+                            if(!app.allows(Module.RECORDS) || b.id!=db.currentId() || b.id!=selection.book ||
+                                secret.route!=selection.provider)
+                                throw RequestIssue("The connection changed. Review the records again.")
+                            selection.verify(app.records.shelf(b.id,app.allows(Module.SCHEDULE)))
+                        }
+                        db.begin(b.id,id,text,retry,saved,attachment,waiting,extra,selection?.refs.orEmpty())
                         b.resting?.let{Delayed.cancel(app,it.id)}
                     }
                     secret
@@ -541,12 +574,12 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                 refresh()
                 jump++
                 val record=requireNotNull(book)
-                val web=if(explicit==null && attachment==null && !resume && canCheckSearch(text,access)){
+                val web=if(selection==null && explicit==null && attachment==null && !resume && canCheckSearch(text,access)){
                     reviewStage="Checking whether to search…"
                     withContext(Dispatchers.IO){api.judgeSearch(app,record.id,text,prepared)}.also{reviewStage=""}
                 }else explicit
                 if(api.stopped)throw RequestIssue("Reply stopped.")
-                if(!retry && !resume && attachment==null && web==null && app.allows(Module.TURNS) && record.replies.chooseTurn){
+                if(!retry && !resume && attachment==null && selection==null && web==null && app.allows(Module.TURNS) && record.replies.chooseTurn){
                     val pause=when(turnPath(record,text)) {
                         TurnPath.NORMAL ->null
                         TurnPath.REQUESTED_QUIET -> Pause(Move.QUIET,Basis.REQUEST,System.currentTimeMillis())
@@ -573,15 +606,16 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                 if(api.stopped)throw RequestIssue("Reply stopped.")
                 val speaker=if(latest?.typed==true && app.allows(Module.OUTPUT)) runCatching {
                     withContext(io){db.serviceKey("deepgram")}?.let{
-                        LiveSpeaker(app,it,record.replies,web!=null).also{ s->live=s;playing=id }
+                        LiveSpeaker(app,it,record.replies,web!=null || selection!=null).also{ s->live=s;playing=id }
                     }
                 }.getOrNull() else null
                 if(web!=null)reviewStage=if(web.fetch)"Reading the page…" else "Searching the web…"
                 val request=withContext(Dispatchers.IO) {
                     val f=conversation(record,text,app.allows(Module.MEMORY),jpeg=attachment?.let(pictures::encoded),lane=app.historyLane)
-                    app.webTurn(record.id,f,text,web,explicit==null,api)
+                    if(selection!=null)f.withRecords(selection.items)
+                    else app.webTurn(record.id,f,text,web,explicit==null,api)
                 }
-                if(web!=null)reviewStage="Writing from sources…"
+                if(web!=null || selection!=null)reviewStage="Writing from sources…"
                 api.progress={label->
                     viewModelScope.launch(Dispatchers.Main.immediate){
                         if(transport===api && reply.isEmpty() &&
@@ -606,7 +640,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                     db.finish(b.id,id,true,result.text,result.frame.recalled,result.note,result.frame.recordingRefs,result.frame.webRefs)
                     finished=true
                     result.observe?.invoke()
-                    if(app.allows(Module.FIRST) && db.awake(b.id)) runCatching { Wakes.consider(app,b.id,db.latest(b.id),System.currentTimeMillis()) }
+                    if(selection==null && app.allows(Module.FIRST) && db.awake(b.id)) runCatching { Wakes.consider(app,b.id,db.latest(b.id),System.currentTimeMillis()) }
                 }
                 if(speaker!=null)viewModelScope.launch {
                     val heard=withContext(Dispatchers.IO){speaker.waitForAudio()}

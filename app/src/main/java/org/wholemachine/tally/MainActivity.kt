@@ -130,6 +130,9 @@ private val nightColors = darkColorScheme(
                     else -> Setup(vm)
                 }
                 vm.archiveRefs?.let { links -> if(vm.book!=null && vm.app.allows(Module.MEETING))ArchivePage(vm,links){vm.archiveRefs=null} }
+                vm.recordsWindow?.takeIf{it.book==vm.book?.id && vm.app.allows(Module.RECORDS)}?.let{window->
+                    key(window){RecordsDialog(vm,window){vm.recordsWindow=null}}
+                }
                 if(vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp).align(Alignment.TopCenter))
                 vm.problem?.let { issue ->
                     AlertDialog(onDismissRequest={ vm.problem=null },title={Text("Tally",fontFamily=Serif)},

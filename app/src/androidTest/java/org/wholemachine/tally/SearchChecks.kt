@@ -17,11 +17,11 @@ import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
 
-class HeldStream(val mislabeled:Boolean=false,holdAnswer:Boolean=false):ResponseBody(){
+class HeldStream(val mislabeled:Boolean=false,holdAnswer:Boolean=false,emphasis:Boolean=false):ResponseBody(){
     val allowAnswer=CountDownLatch(if(holdAnswer)1 else 0)
     val release=CountDownLatch(1)
-    val first="The first thing I’d check is the date."
-    val rest=" A release date and a headline date can differ. [1]"
+    val first=if(emphasis)"*done*." else "The first thing I’d check is the date."
+    val rest=if(emphasis)" **That’s it.**" else " A release date and a headline date can differ. [1]"
     @Volatile var sentLast=false
     private val stream=object:Source {
         var stage=0
@@ -32,15 +32,16 @@ class HeldStream(val mislabeled:Boolean=false,holdAnswer:Boolean=false):Response
                 0->"""{"choices":[{"delta":{"reasoning_content":"PRIVATE"}}]}"""
                 1->{
                     check(allowAnswer.await(22,TimeUnit.SECONDS))
-                    """{"choices":[{"delta":{"content":"The "}}]}"""
+                    """{"choices":[{"delta":{"content":"${first.take(1)}"}}]}"""
                 }
-                2->"""{"choices":[{"delta":{"content":"${first.drop(4)}"}}]}"""
-                3->{
+                2->"""{"choices":[{"delta":{"content":"${first.drop(1).dropLast(2)}"}}]}"""
+                3->"""{"choices":[{"delta":{"content":"${first.takeLast(2)}"}}]}"""
+                4->{
                     check(release.await(22,TimeUnit.SECONDS))
                     sentLast=true
                     """{"choices":[{"delta":{"content":"$rest"},"finish_reason":"stop"}]}"""
                 }
-                4->"[DONE]"
+                5->"[DONE]"
                 else->return -1
             }
             val packet="data: $msg\n\n"
@@ -103,6 +104,27 @@ class SearchChecks{
     fun send(words:String){
         ui.onNodeWithTag("letter").performTextReplacement(words)
         tap(hasContentDescription("Send"))
+    }
+    @Test fun starsNeverReachSpeech(){
+        val model=vm
+        val id=prepare(model,enabled=false,typed=true)
+        val held=HeldStream(emphasis=true)
+        app.split=held
+        send("Finished?")
+        try{
+            await{model.liveAudioStarted}
+            await{ui.onAllNodesWithText("done.").fetchSemanticsNodes().isNotEmpty()}
+            assertEquals(listOf("done."),app.phrases.toList())
+            assertFalse(held.sentLast)
+        }finally{held.release.countDown()}
+        await{!model.sending && model.playing==null}
+        await{ui.onAllNodesWithText("done. That’s it.").fetchSemanticsNodes().isNotEmpty()}
+        assertEquals(held.first+held.rest,db.load(id).letters.single().answer)
+        assertEquals(listOf("done.","That’s it."),app.phrases.toList())
+        app.spokenAgain=""
+        tap(hasContentDescription("Read with Deepgram"))
+        await{app.spokenAgain.isNotBlank() && model.playing==null}
+        assertEquals("done. That’s it.",app.spokenAgain)
     }
     @Test fun ordinaryChatStreamsOnlyTheAnswer(){
         val model=vm

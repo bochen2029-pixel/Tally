@@ -17,7 +17,7 @@ data class Exchange(val id: String, val user: String, val answer: String? = null
                     val failure: String? = null, val abandoned: Boolean = false,
                     val photo: String? = null, val outgoing: Boolean = false,
                     val posted:Long=0, val offset:String?=null, val generation:Int=1,
-                    val parts:List<String> = emptyList(),val pause:Pause?=null,val recordingRefs:String="",val webRefs:String="") {
+                    val parts:List<String> = emptyList(),val pause:Pause?=null,val recordingRefs:String="",val webRefs:String="",val recordRefs:String="") {
     val unanswered get()=answer==null && !abandoned && pause!=null && !pause.claimed
     val canResume get() = answer == null && !abandoned && !unanswered
 }

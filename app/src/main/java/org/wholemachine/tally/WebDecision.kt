@@ -9,7 +9,7 @@ private val startsQuestion=Regex("""(?i)^(?:what|when|who|how|why|which|is|are|d
 // No prior letter, URL, attachment or remembered passage participates in a
 // speculative decision. A vote can only authorize a search of this text.
 fun canCheckSearch(text:String,access:WebAccess):Boolean {
-    if(!access.search || !access.auto || text.length !in 10..400)return false
+    if(!access.search || !access.auto || text.length !in 10..400 || recordQuestion(text))return false
     return requestedWeb(text)==null && publicSearchSubject(text)
 }
 

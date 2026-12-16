@@ -33,6 +33,46 @@ class PhotoChecks {
         app.voiceWords=null;app.fixture=null;app.photoPrefs().edit().clear().commit()
         app.stopService(android.content.Intent(app,VoiceService::class.java))
     }
+    @Test fun namedVoiceShotCompletesWithoutFind(){
+        val vm=ui.runOnIdle{ViewModelProvider(ui.activity)[HomeModel::class.java]}
+        app.switches.save(emptySet())
+        db.setServiceKey("deepgram","test-voice")
+        db.setServiceKey("jev","test-evaluator")
+        val id=db.settings(null,vm.seed,"test-chat","Tally")
+        app.photoPrefs().edit().putBoolean("find/"+id,false).commit()
+        app.changed()
+        waitFor{vm.book?.id==id && app.visibleChat==id}
+        val n=app.imageRequests
+        val roll=CameraRoll(app,id)
+        val bytes=ins.context.assets.open("Z-Hey_Tallynow.wav").use{it.readBytes()}
+        fun request(){
+            val buf=java.nio.ByteBuffer.wrap(bytes,44,bytes.size-44).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            app.fixture=ShortArray(buf.remaining()+8000).also{buf.get(it,8000,buf.remaining())}
+            app.voiceWords="Hey Tally, take a picture of the steering wheel."
+            ui.runOnIdle{VoiceService.start(ui.activity,VoiceService.HOT)}
+            waitFor{vm.snapshot!=null}
+        }
+        waitFor{ui.onAllNodesWithText("Enable close-ups").fetchSemanticsNodes().isNotEmpty()}
+        shot("137-quick")
+        tap(hasText("Keep local"))
+        request()
+        waitFor{ui.onAllNodesWithText("Find & remember").fetchSemanticsNodes().isNotEmpty()}
+        shot("138-remember")
+        assertEquals(n,app.imageRequests)
+        tap(hasText("Find & remember"))
+        waitFor{ui.onAllNodesWithContentDescription("Subject close-up").fetchSemanticsNodes().isNotEmpty()}
+        assertTrue(app.findAllowed(id))
+        assertEquals(n+1,app.imageRequests)
+        tap(hasContentDescription("Close"))
+        waitFor{app.visibleChat==id && vm.snapshot==null && app.voice.value.mode.isBlank()}
+        request()
+        waitFor{ui.onAllNodesWithContentDescription("Subject close-up").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithText("Close-up").assertIsSelected()
+        assertEquals(n+2,app.imageRequests)
+        assertEquals(2,roll.photos().size)
+        assertTrue(roll.photos().all{it.subject=="steering wheel" && it.match!=null})
+        assertTrue(db.load(id).letters.isEmpty())
+    }
     @Test fun handsFreeCamera(){
         val vm=ui.runOnIdle{ViewModelProvider(ui.activity)[HomeModel::class.java]}
         app.switches.save(emptySet())

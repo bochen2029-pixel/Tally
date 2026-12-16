@@ -20,6 +20,7 @@ open class TallyApp : Application(), androidx.work.Configuration.Provider {
     @Volatile var visibleMeeting:String?=null
     @Synchronized fun changed() { revision.value += 1 }
     val tape by lazy { Tape(this) }
+    val records by lazy { RecordCache(tape) }
     val historyLane=HistoryLane()
     val reviewer by lazy { ReplyReviewer(this) }
     val meetings by lazy { MeetingVault(this) }
