@@ -1,0 +1,146 @@
+package org.wholemachine.tally
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.text.*
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.Dialog
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.*
+
+import android.content.Context
+
+enum class Module(val title:String,val detail:String) {
+    PHOTO("Photo input","Attach a picture to a letter."),
+    SKY("Lake light","See the lake now or in the light of an earlier letter."),
+    MOTION("Moving mark","A small ripple in the newest tally mark. It quickens while Tally writes."),
+    MEMORY("Long memory","Allow each profile to recall earlier exchanges. Turn it on for a profile in Memory."),
+    STYLE("Reply length","Let each profile choose a short cue for a particular turn."),
+    SCHEDULE("Agenda","Local timers, to-dos and dated reminders."),
+    CLOCK("Clock shortcut","Send a clear hands-free timer request to Android Clock."),
+    FIRST("Initiative","Allow the agenda to plan and send letters when Write first is on."),
+    INPUT("Deepgram input","Stream dictation to Nova-3."),
+    HOT("Wake words","Listen locally for Hey Tally and Hi Tally."),
+    OUTPUT("Spoken replies","Let Deepgram read replies in Thalia’s voice."),
+    OVERLAP("Interruptions","Two-way audio for conversation mode."),
+    MEETING("Meetings","Local recording, playback and private history."),
+    PROMPTER("Silent suggestions","Let DeepSeek read the meeting brief and selected transcript excerpts."),
+    WATCH("JEV · meetings","Check finalized speech against the meeting brief."),
+    SPOKEN_CHECK("JEV · speech","Check completeness and intent before auto-send."),
+    REVIEW("JEV · replies","Allow optional observation and one pre-delivery retry. Configure in Reply style."),
+    NOTE_CHECK("JEV · initiative","Review unsolicited letters before delivery."),
+    LOCATE("JEV · photo","Allow Find with JEV on a selected image.")
+}
+
+// Private preferences are available before loading a database, native engine or
+// worker. An all-off snapshot persists across process death and device reboots.
+class Switches(ctx:Context) {
+    private val pref=ctx.getSharedPreferences("switches",Context.MODE_PRIVATE)
+    var off by mutableStateOf(if (pref.getBoolean("plain",false)) Module.entries.map { it.name }.toSet()
+        else pref.getStringSet("off",emptySet()).orEmpty().toSet())
+        private set
+    fun requires(m:Module):List<Module> = when(m) {
+        Module.OVERLAP -> listOf(Module.OUTPUT,Module.HOT)
+        Module.CLOCK,Module.SPOKEN_CHECK -> listOf(Module.HOT)
+        Module.HOT -> listOf(Module.INPUT)
+        Module.FIRST -> listOf(Module.SCHEDULE)
+        Module.NOTE_CHECK -> listOf(Module.FIRST)
+        Module.LOCATE -> listOf(Module.PHOTO)
+        Module.PROMPTER -> listOf(Module.MEETING,Module.INPUT)
+        Module.WATCH -> listOf(Module.PROMPTER)
+        else -> emptyList()
+    }
+    fun allows(m:Module):Boolean = m.name !in off && requires(m).all(::allows)
+    fun blockedBy(m:Module,s:Snapshot):String? {
+        val waiting=requires(m).filterNot(::allows)
+        if(waiting.isNotEmpty())return "Turn on "+waiting.joinToString(" and "){it.title}
+        return when {
+            m in setOf(Module.WATCH,Module.SPOKEN_CHECK,Module.NOTE_CHECK,Module.LOCATE,Module.REVIEW) && !s.jev ->
+                "Add a TypeSafe key in Voice & JEV"
+            m in setOf(Module.INPUT,Module.HOT,Module.OUTPUT,Module.OVERLAP,Module.PROMPTER,Module.CLOCK) && !s.deepgram ->
+                "Add a Deepgram key in Voice & JEV"
+            (m==Module.PROMPTER || m==Module.FIRST) && !s.keySet -> "Add a Refuseless key in Settings"
+            m==Module.FIRST && !s.initiative -> "Write first is off in Agenda"
+            m==Module.REVIEW && s.book?.replies?.review==ReviewMode.OFF -> "Review is off for this profile"
+            m==Module.MEMORY && s.book?.memory?.enabled!=true -> "Recall is off for this profile"
+            m==Module.OVERLAP && !(s.speak && s.interrupt) -> "Turn on Conversation mode in Voice & JEV"
+            else -> null
+        }
+    }
+    val plain get()=off.size==Module.entries.size
+    fun save(values:Set<String>) {
+        val snapshot=values.toSet()
+        check(pref.edit().putStringSet("off",snapshot).putBoolean("plain",snapshot.size==Module.entries.size).commit())
+        off=snapshot
+    }
+    fun plain()=save(Module.entries.map { it.name }.toSet())
+}
+
+@Composable fun Controls(vm:HomeModel) {
+    val board=vm.app.switches
+    val meeting by vm.app.meeting.collectAsState()
+    Column(Modifier.fillMaxSize()){
+        Header("Circuit breakers",vm::closePage)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(edge)) {
+            Column(Modifier.fillMaxWidth().clip(fieldShape).background(Tint).padding(17.dp)){
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Mark(Modifier.size(24.dp),gap=Tint)
+                    Text(if(board.plain)"Text only" else "Keep the conversation",Modifier.padding(start=10.dp),fontSize=20.sp,fontFamily=Serif,color=Ink)
+                }
+                Spacer(Modifier.height(10.dp))
+                Minor("Turn off all extras in one tap. Your key, prompt and history stay intact. Switch features back on one at a time.")
+                Spacer(Modifier.height(14.dp))
+                MainButton("Text only",!board.plain,false){vm.setSwitches(Module.entries.map{it.name}.toSet())}
+            }
+            Spacer(Modifier.height(16.dp))
+            if(meeting.active)Minor("Recording now. Text only or switching off Meetings saves and stops it. Other switches leave the MP3 running. Disabled services stay off for this recording.",color=Clay)
+            else Minor("A switch allows a feature. You still decide when to use the microphone or enable automatic letters. Timers may be late if you pause the agenda.")
+            Spacer(Modifier.height(8.dp))
+            for(m in Module.entries) {
+                when(m) {
+                    Module.PHOTO -> {Spacer(Modifier.height(19.dp));Label("Conversation")}
+                    Module.INPUT -> {Spacer(Modifier.height(19.dp));Label("Voice")}
+                    Module.MEETING -> {Spacer(Modifier.height(19.dp));Label("Meeting mode")}
+                    Module.SPOKEN_CHECK -> {Spacer(Modifier.height(19.dp));Label("Judgment")}
+                    else -> {}
+                }
+                val enabled=m.name !in board.off
+                Row(Modifier.fillMaxWidth().padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically){
+                    Column(Modifier.weight(1f).padding(end=13.dp)){
+                        Text(m.title,color=Ink,fontSize=16.sp,fontWeight=FontWeight.Medium)
+                        Minor(m.detail)
+                        if(enabled) {
+                            val status=if(m in meeting.disabled)"Off until the next recording" else vm.latest?.let { board.blockedBy(m,it) }
+                            if(status!=null)Minor(status,color=Clay)
+                        }
+                    }
+                    Switch(checked=enabled,onCheckedChange={checked ->
+                        vm.setSwitches(if(checked) board.off-m.name else board.off+m.name)
+                    },modifier=Modifier.semantics {contentDescription=m.title})
+                }
+                HorizontalDivider(color=Rule)
+            }
+            Spacer(Modifier.height(16.dp))
+            Minor("With JEV off, hands-free turns and automatic letters skip those checks. Disable wake words or initiative to stop those actions entirely.")
+            TextButton(onClick={vm.setSwitches(emptySet())}){Text("Allow all modules")}
+            Minor("You can also long-press Tally’s launcher icon and select Text only.")
+        }
+    }
+}

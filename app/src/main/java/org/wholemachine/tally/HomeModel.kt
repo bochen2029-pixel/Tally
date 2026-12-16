@@ -1,0 +1,472 @@
+package org.wholemachine.tally
+
+import android.app.Application
+import android.net.Uri
+import android.os.SystemClock
+import androidx.compose.runtime.*
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.work.WorkManager
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.update
+import java.net.SocketTimeoutException
+import java.io.IOException
+import java.util.UUID
+
+enum class Page { START, CHAT, SETTINGS, PROMPT, LIBRARY, AGENDA, ADD, INSPECT, NEW, VOICE, CONTROLS, MEET, MEMORY, REPLIES }
+data class Snapshot(val book: LetterBook?,val editions:List<Edition>,val plans:List<Plan>,
+                    val initiative:Boolean,val status:String?,val keySet:Boolean,
+                    val deepgram:Boolean,val jev:Boolean,val speak:Boolean,val pause:String,val typed:Boolean,val interrupt:Boolean)
+
+class HomeModel(application:Application):AndroidViewModel(application) {
+    val app = application as TallyApp
+    val pictures=Pictures(app)
+    val seed=app.assets.open("tally.txt").bufferedReader().use { it.readText().trimEnd() }
+    private val db=app.tape
+    private val io=Dispatchers.IO.limitedParallelism(1)
+    var page by mutableStateOf(Page.START)
+    var returnTo by mutableStateOf(Page.START)
+    var latest by mutableStateOf<Snapshot?>(null)
+    val book get()=latest?.book
+    var draft by mutableStateOf("")
+    var photo by mutableStateOf<String?>(null)
+    var prompt by mutableStateOf(seed)
+    var key by mutableStateOf("")
+    var info by mutableStateOf<String?>(null)
+    var problem by mutableStateOf<String?>(null)
+    var fatal by mutableStateOf(false)
+    var busy by mutableStateOf(false)
+    var sending by mutableStateOf(false)
+    var reply by mutableStateOf("")
+    var reviewStage by mutableStateOf("")
+    var inspect by mutableStateOf("")
+    var profileName by mutableStateOf("")
+    var memoryFrom=Page.CHAT
+    var inspectFrom=Page.SETTINGS
+    var memoryTarget by mutableStateOf<String?>(null)
+    var invitation by mutableStateOf<MemoryItem?>(null)
+    var previewReasons by mutableStateOf(emptyList<Recall>())
+    var openAgenda by mutableStateOf(false)
+    var openMeeting by mutableStateOf(false)
+    var meetingSeed by mutableStateOf("")
+    var clockEnd by mutableLongStateOf(0)
+    var checking by mutableStateOf(false)
+    var jump by mutableIntStateOf(0)
+    private var saveDraft:Job? = null
+    private var transport:Transport?=null
+    private var output:Aura?=null
+    private var live:LiveSpeaker?=null
+    var playing by mutableStateOf<String?>(null)
+        private set
+    fun read(id:String,text:String) {
+        if(!app.allows(Module.OUTPUT))return
+        if(playing!=null){stopReading();return}
+        val speaker=Aura(app)
+        output=speaker
+        playing=id
+        viewModelScope.launch {
+            try {withContext(Dispatchers.IO){speaker.play(text)}}
+            catch(e:Exception){ if(!speaker.cancelled)info=if(e is RequestIssue)e.human else "Couldn’t play this reply." }
+            finally { if(output===speaker) {output=null;playing=null} }
+        }
+    }
+    fun stopReading() { live?.cancel();live=null;output?.cancel();playing=null;output=null }
+
+    init {
+        viewModelScope.launch {
+            app.revision.collect {
+                if (!busy && !sending) runCatching { refresh() }.onFailure { fatal=true }
+            }
+        }
+    }
+    fun resume(agenda:Boolean) {
+        openAgenda=agenda && app.allows(Module.SCHEDULE)
+        if (openAgenda && book!=null && !busy) page=Page.AGENDA
+        if (latest!=null && !busy && !sending) viewModelScope.launch {
+            runCatching { refresh() }.onFailure { problem="Couldn’t read the tape. Reopen Tally to try again." }
+        }
+    }
+    private suspend fun refresh() {
+        val next=withContext(io) {
+            val id=db.currentId()
+            if(app.switches.plain) return@withContext Snapshot(id?.let(db::load),db.library(),emptyList(),false,null,
+                db.secret()!=null,false,false,false,"1.5",false,false)
+            Snapshot(id?.let(db::load), db.library(),id?.let { db.agenda(it) }.orEmpty(),
+                id!=null && db.awake(id),id?.let(db::planningStatus),db.secret()!=null,
+                db.serviceKey("deepgram")!=null,db.serviceKey("jev")!=null,db.setting("speak")=="1",db.setting("pause") ?: "1.5",db.setting("typed")=="1",db.setting("interrupt")=="1")
+        }
+        if(next.book!=null && next.book.id != book?.id) {
+            draft=next.book.draft
+            photo=null
+            prompt=next.book.prompt
+            page=when {
+                app.allows(Module.MEETING) && (app.meeting.value.active || openMeeting) -> Page.MEET
+                openAgenda -> Page.AGENDA
+                else -> Page.CHAT
+            }
+            openMeeting=false
+            openAgenda=false
+            jump++
+        }
+        app.historyLane.prepare(next.book?.takeIf{app.allows(Module.MEMORY)})
+        latest=next
+    }
+
+    private fun runLocal(action:suspend ()->Unit) {
+        if(busy) return
+        busy=true
+        problem=null
+        viewModelScope.launch {
+            try { action() }
+            catch (e: CancellationException) { throw e }
+            catch (e:Exception) { problem="Couldn’t save the change. Check storage and try again." }
+            finally { busy=false }
+        }
+    }
+    fun changeDraft(s:String) {
+        if(s.length>MAX_LETTER) { info="Letters can be up to 100,000 characters."; return }
+        val id=book?.id ?: return
+        draft=s
+        saveDraft?.cancel()
+        saveDraft=viewModelScope.launch(io) { delay(320); db.putDraft(id,s) }
+    }
+    fun flush() {
+        val id=book?.id ?: return
+        if (sending || busy) return
+        val txt=draft
+        saveDraft?.cancel()
+        saveDraft=viewModelScope.launch(io) { db.putDraft(id,txt) }
+    }
+    fun toSettings() {
+        if(app.voice.value.mode.isNotEmpty())app.stopService(android.content.Intent(app,VoiceService::class.java))
+        stopReading()
+        prompt=book?.prompt ?: seed
+        profileName=book?.name.orEmpty()
+        key=""
+        page=Page.SETTINGS
+    }
+    fun setSwitches(disabled:Set<String>) {
+        val previous=app.switches.off
+        app.switches.save(disabled)
+        if(!app.allows(Module.REVIEW) || !app.allows(Module.STYLE) || !app.allows(Module.MEMORY))app.reviewer.interrupt()
+        if(app.meeting.value.active) {
+            if(!app.allows(Module.MEETING))MeetingService.send(app,MeetingService.END)
+            else {
+                val blocked=setOf(Module.INPUT,Module.PROMPTER,Module.WATCH).filterNot{app.allows(it)}.toSet()
+                if(!app.meeting.value.disabled.containsAll(blocked)) {
+                    app.meeting.update{it.limit(blocked)}
+                    MeetingService.send(app,MeetingService.LIMIT)
+                }
+            }
+        }
+        if(!app.allows(Module.OUTPUT))stopReading()
+        if(!app.allows(Module.PHOTO))photo=null
+        if(app.voice.value.mode.isNotEmpty())app.stopService(android.content.Intent(app,VoiceService::class.java))
+        if(app.switches.plain) info="Text only. Your history and settings are preserved."
+        if(Module.SCHEDULE.name in previous && app.allows(Module.SCHEDULE)) {
+            viewModelScope.launch(io) {
+                runCatching {
+                    Wakes.install(app)
+                    db.agenda().filter{it.state=="open" && it.due!=null}.forEach{Wakes.schedule(app,it)}
+                }
+            }
+        }
+        app.changed()
+    }
+    fun saveVoice(dg:String,jev:String,spoken:Boolean,removeD:Boolean,removeJ:Boolean,pause:String,typed:Boolean,interrupt:Boolean) {
+        if (listOf(dg,jev).any { it.isNotBlank() && !validKey(it.trim()) }) {
+            problem="Use a key without spaces."; return
+        }
+        runLocal {
+            if(removeJ || jev.isNotBlank())app.reviewer.reset()
+            withContext(io) {
+                if(removeD || dg.isNotBlank())db.setServiceKey("deepgram",if(removeD)"" else dg.trim())
+                if(removeJ || jev.isNotBlank())db.setServiceKey("jev",if(removeJ)"" else jev.trim())
+                db.configure("speak",if(spoken)"1" else "0")
+                db.configure("pause",pause)
+                db.configure("typed",if(typed && !removeD)"1" else "0")
+                db.configure("interrupt",if(interrupt && spoken && !removeD)"1" else "0")
+            }
+            refresh()
+            info="Voice settings saved."
+            page=Page.CHAT
+        }
+    }
+    fun saveReplySettings(value:ReplySettings)=runLocal {
+        val id=book?.id ?:return@runLocal
+        app.reviewer.interrupt()
+        withContext(io){db.replySettings(id,value)}
+        refresh()
+        info="Reply style saved for this profile."
+        page=Page.CHAT
+    }
+    fun editPrompt() { returnTo=page;page=Page.PROMPT }
+    fun newBook() { prompt=seed; profileName=""; key=""; page=Page.NEW }
+    fun openMemory(target:String?=null) {
+        if(busy || sending || !app.allows(Module.MEMORY) || app.voice.value.mode.isNotBlank())return
+        memoryFrom=page
+        memoryTarget=target
+        page=Page.MEMORY
+    }
+    fun memoryOptions(enabled:Boolean,recent:Int)=runLocal {
+        val id=book?.id ?:return@runLocal
+        withContext(io){db.memoryOptions(id,enabled,recent)}
+        refresh()
+    }
+    fun mark(id:String,choice:Marking)=runLocal {
+        val profile=book?.id ?:return@runLocal
+        withContext(io){db.mark(profile,id,choice)}
+        refresh()
+    }
+    fun returnToLetter(item:MemoryItem) {
+        if(!item.canRecall || item.pending!=null || busy)return
+        invitation=item
+        page=Page.ADD
+    }
+    fun closePage() {
+        problem=null
+        when(page) {
+            Page.REPLIES -> page=Page.SETTINGS
+            Page.CONTROLS -> page=if(app.meeting.value.active && app.allows(Module.MEETING)) Page.MEET else Page.CHAT
+            Page.PROMPT -> page=returnTo
+            Page.ADD -> {page=if(invitation==null)Page.AGENDA else Page.MEMORY;invitation=null}
+            Page.MEMORY -> {memoryTarget=null;page=memoryFrom}
+            Page.NEW -> { page=Page.LIBRARY; key="";prompt=book?.prompt ?: seed }
+            Page.INSPECT -> { inspect="";previewReasons=emptyList();page=inspectFrom }
+            else -> { page=Page.CHAT; key="";prompt=book?.prompt ?: seed }
+        }
+    }
+
+    fun saveSettings() {
+        if (sending) return
+        val given=key.trim().takeIf { it.isNotEmpty() }
+        if (given==null && latest?.keySet!=true) { problem="Enter your Refuseless API key.";return }
+        if (given!=null && !validKey(given)) { problem="Paste the key only, without spaces.";return }
+        val text=prompt
+        if(text.isBlank() || text.length>MAX_PROMPT) { problem="Enter a system prompt of up to 100,000 characters.";return }
+        val current=if (page==Page.NEW || page==Page.START) null else book?.id
+        runLocal {
+            val original=book
+            saveDraft?.cancel()
+            withContext(io) {
+                if(original!=null) db.putDraft(original.id,draft)
+                app.reviewer.interrupt()
+                db.settings(current,text,given,profileName,
+                    if(current==null && text==seed)ReplySettings(LengthMode.AUTO) else null)
+            }
+            key=""
+            openAgenda=false
+            refresh()
+            page=Page.CHAT
+            if (original!=null && current!=null) info="Changes saved on this phone."
+        }
+    }
+    fun clearKey()=runLocal {
+        withContext(io) {
+            db.clearKey()
+            db.library().forEach { db.setAwake(it.id,false) }
+        }
+        key=""
+        refresh()
+        info="Key removed. Automatic letters paused."
+    }
+    fun switch(id:String) {
+        if (sending) return
+        app.reviewer.interrupt()
+        runLocal {
+            saveDraft?.cancel()
+            val prior=book
+            withContext(io) {
+                if(prior!=null) db.putDraft(prior.id,draft)
+                db.switch(id)
+            }
+            openAgenda=false
+            refresh()
+            page=Page.CHAT
+        }
+    }
+    fun photo(uri:Uri)=runLocal {
+        try {photo=withContext(io){pictures.add(uri)}}
+        catch (_:Exception){problem="Couldn’t read that image. Try another photo."}
+    }
+    fun send(retry:Boolean=false) {
+        if (busy || sending) return
+        val b=book ?: return
+        if(latest?.keySet!=true) { toSettings();problem="Enter a key to send a letter.";return }
+        val prev=b.pending
+        if(retry!=(prev!=null))return
+        val text=prev?.user ?: draft
+        val attachment=if(retry) prev?.photo else photo
+        if (text.isBlank() && attachment==null) return
+        if (attachment!=null && !app.allows(Module.PHOTO)) {problem="Photo input is off. Edit the message to send just its text.";return}
+        val api=Transport(app.client)
+        transport=api
+        val id=prev?.id ?: UUID.randomUUID().toString()
+        val saved=if(retry) draft else ""
+        sending=true
+        reply=""
+        problem=null
+        saveDraft?.cancel()
+        viewModelScope.launch {
+            var started=false
+            var finished=false
+            try {
+                val prepared=withContext(io) {
+                    val secret=db.secret() ?: throw RequestIssue("Replace the API key in settings.")
+                    db.begin(b.id,id,text,retry,saved,attachment)
+                    secret
+                }
+                started=true
+                if(!retry) { draft=""; photo=null }
+                refresh()
+                jump++
+                val record=requireNotNull(book)
+                val speaker=if(latest?.typed==true && app.allows(Module.OUTPUT)) runCatching {
+                    withContext(io){db.serviceKey("deepgram")}?.let{
+                        LiveSpeaker(app,it).also{ s->live=s;playing=id }
+                    }
+                }.getOrNull() else null
+                val request=withContext(io) {
+                    conversation(record,text,app.allows(Module.MEMORY),jpeg=attachment?.let(pictures::encoded),lane=app.historyLane)
+                }
+                val result=withContext(Dispatchers.IO) {
+                    val outgoing=StringBuilder()
+                    var last=0L
+                    app.reviewer.deliver(record,id,request,api,prepared,false,{stage->
+                        viewModelScope.launch(Dispatchers.Main.immediate){if(transport===api)reviewStage=stage}
+                    }) { part ->
+                        speaker?.write(part)
+                        outgoing.append(part)
+                        val t=SystemClock.elapsedRealtime()
+                        if(t-last>=45) {
+                            last=t
+                            val update=outgoing.toString()
+                            viewModelScope.launch(Dispatchers.Main.immediate) { if(transport===api) reply=update }
+                        }
+                    }
+                }
+                speaker?.end()
+                if(api.stopped) throw RequestIssue("Reply stopped.")
+                withContext(io) {
+                    db.finish(b.id,id,true,result.text,result.frame.recalled,result.note)
+                    finished=true
+                    result.observe?.invoke()
+                    if(app.allows(Module.FIRST) && db.awake(b.id)) runCatching { Wakes.consider(app,b.id,db.latest(b.id),System.currentTimeMillis()) }
+                }
+                if(speaker!=null)viewModelScope.launch {
+                    val heard=withContext(Dispatchers.IO){speaker.waitForAudio()}
+                    if (live===speaker) {
+                        if(!heard)info="Audio was interrupted. The full written reply is on your tape."
+                        playing=null; live=null
+                    }
+                }
+            } catch(e:CancellationException) { throw e }
+            catch(e:Exception) {
+                val reason=if(api.stopped) "Reply stopped." else when(e) {
+                    is RequestIssue -> e.human
+                    is SocketTimeoutException -> "The connection timed out. Your letter is saved."
+                    is IOException -> "No connection to Refuseless. Your letter is saved."
+                    else -> "Couldn’t finish the exchange. Please try again."
+                }
+                if(started && !finished) {
+                    runCatching { withContext(io) { db.finish(b.id,id,false,reason) } }
+                } else problem=reason
+            } finally {
+                if(!finished)stopReading()
+                runCatching { refresh() }.onFailure { problem="Unable to refresh this thread. Reopen Tally." }
+                reply=""
+                reviewStage=""
+                transport=null
+                sending=false
+            }
+        }
+    }
+    fun stop() {
+        if(sending)app.reviewer.interrupt()
+        stopReading()
+        transport?.stop()
+    }
+
+    fun editFailed() {
+        if(sending) return
+        val b=book ?: return
+        val pending=b.pending ?:return
+        runLocal {
+            withContext(io) { db.aside(b.id,pending.id,pending.user) }
+            draft=pending.user
+            photo=pending.photo.takeIf {app.allows(Module.PHOTO)}
+            refresh()
+        }
+    }
+    fun enable(on:Boolean) {
+        val id=book?.id ?: return
+        runLocal {
+            withContext(io) {
+                db.setAwake(id,on)
+                if(on) Wakes.install(app)
+                else {
+                    WorkManager.getInstance(app).cancelUniqueWork("plan-$id")
+                    db.agenda(id).filter{it.state=="paused"}.forEach { Wakes.cancel(app,it.id) }
+                }
+            }
+            refresh()
+        }
+    }
+    fun addPlan(topic:String,mode:String,time:Long?) {
+        val id=book?.id ?:return
+        runLocal {
+            val target=invitation?.source?.id.orEmpty()
+            val p=Plan.manual(id,topic,time,mode).copy(source=target)
+            val added=withContext(io) {
+                val ok=db.add(p)
+                if(ok && time!=null) { Wakes.install(app); Wakes.schedule(app,p) }
+                ok
+            }
+            if(!added){ problem="Check Write first and make sure this letter is still available and unscheduled.";return@runLocal }
+            invitation=null
+            memoryTarget=null
+            refresh()
+            page=Page.AGENDA
+        }
+    }
+    fun closeItem(p:Plan) = runLocal {
+        withContext(io) {
+            db.closePlan(p,if(p.mode=="todo") "done" else "cancelled")
+            Wakes.cancel(app,p.id)
+        }
+        refresh()
+    }
+    fun verify()=runLocal {
+        val count=withContext(io) {db.checkChain()}
+        info="Verified $count linked entries."
+    }
+    fun preview()=runLocal {
+        val b=book ?: return@runLocal
+        inspectFrom=page
+        val next=b.pending?.user ?: draft
+        val f=withContext(io){
+            conversation(b,next.ifBlank{"…"},app.allows(Module.MEMORY),jpeg=if((b.pending?.photo ?:photo)!=null)"preview" else null,lane=app.historyLane)
+        }
+        previewReasons=f.recalled
+        inspect=withContext(io) {
+            val decision=chooseStyle(b,f,if(app.allows(Module.STYLE))b.replies.length else LengthMode.ORIGINAL,
+                longMemory=app.allows(Module.MEMORY))
+            buildString {
+                append("System prompt\n\n").append(f.prompt)
+                f.pairs.forEach {
+                    if(!it.outgoing) append("\n\nYou\n\n").append(it.user)
+                    append("\n\nReply\n\n").append(it.answer)
+                }
+                if(next.isNotBlank() && f.withCue(decision.pace.cue)!=f)append("\n\nOne-turn cue\n\n").append(decision.pace.cue)
+                if(next.isNotBlank())append("\n\nYour draft\n\n").append(next)
+                if(f.jpeg!=null)append("\n\nOne selected photo")
+            }
+        }
+        page=Page.INSPECT
+    }
+    override fun onCleared() {
+        stopReading()
+        stop()
+        super.onCleared()
+    }
+}

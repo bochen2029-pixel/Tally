@@ -1,0 +1,8 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="text_only" android:enabled="true"
+        android:icon="@drawable/strikes" android:shortcutShortLabel="@string/shortcut_label">
+        <intent android:action="org.wholemachine.tally.TEXT_ONLY"
+            android:targetPackage="org.wholemachine.tally"
+            android:targetClass="org.wholemachine.tally.MainActivity"/>
+    </shortcut>
+</shortcuts>

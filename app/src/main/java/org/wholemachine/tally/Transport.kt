@@ -1,0 +1,76 @@
+package org.wholemachine.tally
+
+import android.app.Application
+import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+
+open class TallyApp : Application(), androidx.work.Configuration.Provider {
+    override val workManagerConfiguration get()=androidx.work.Configuration.Builder().build()
+    val switches by lazy { Switches(this) }
+    fun allows(m:Module)=switches.allows(m)
+    open fun microphone(overlap:Boolean=false): Mic = DeviceMic(overlap)
+    val revision = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val voice = kotlinx.coroutines.flow.MutableStateFlow(VoiceState())
+    val command = kotlinx.coroutines.flow.MutableStateFlow<Shortcut?>(null)
+    @Synchronized fun changed() { revision.value += 1 }
+    val tape by lazy { Tape(this) }
+    val historyLane=HistoryLane()
+    val reviewer by lazy { ReplyReviewer(this) }
+    val meetings by lazy { MeetingVault(this) }
+    val meeting = kotlinx.coroutines.flow.MutableStateFlow(MeetingState())
+    val meetingChange = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    @Synchronized fun meetingChanged() { meetingChange.value += 1 }
+    val client by lazy { network() }
+    open fun socket(request:Request,listener:WebSocketListener)=client.newWebSocket(request,listener)
+
+    open fun network() = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .callTimeout(5, TimeUnit.MINUTES)
+        .retryOnConnectionFailure(false)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+}
+
+class Transport(private val client: OkHttpClient) {
+    @Volatile private var active: Call? = null
+    @Volatile var stopped = false
+        private set
+    fun stop() {
+        stopped = true
+        active?.cancel()
+    }
+    fun receive(frame: Frame, secret: String, emit: (String) -> Unit): String {
+        require(validKey(secret))
+        val body = frame.body().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val req = Request.Builder().url("$PROVIDER/chat/completions")
+            .header("Authorization", "Bearer $secret")
+            .header("Accept", "text/event-stream")
+            .post(body).build()
+        val call = client.newCall(req)
+        active = call
+        try {
+            if (stopped) throw RequestIssue("Reply stopped.")
+            return call.execute().use { response ->
+                if (!response.isSuccessful) throw rejection(response.code)
+                val stream = AnswerStream()
+                val data = response.body
+                if (data.contentType()?.subtype?.endsWith("json") == true) {
+                    stream.consume(data.string())?.let(emit)
+                } else {
+                    val source = data.source()
+                    while (!stream.done && !stopped) {
+                        val s = source.readUtf8Line() ?: break
+                        stream.line(s)?.let(emit)
+                    }
+                }
+                if (stopped) throw RequestIssue("Reply stopped.")
+                stream.finish()
+            }
+        } finally { active = null }
+    }
+}

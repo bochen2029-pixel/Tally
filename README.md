@@ -1,0 +1,104 @@
+# Tally for Android
+
+Tally is an Android app for ongoing correspondence with an AI. Give each conversation a name and a voice, write a few letters, then come back tomorrow. The phone keeps the history and chooses what to send with each message. Replies stream directly from the model provider.
+
+The project is an Android Studio preview for Android 8 or later. You can build and run the tests without provider credentials. To start a real conversation, bring a [Refuseless API key](https://docs.refuseless.com/quickstart). No personal server is required.
+
+## Try a conversation
+
+1. Launch Tally, paste your key and keep the [default personality](app/src/main/assets/tally.txt) or edit it. Tap **Begin**.
+2. Try “I'm opening a bookshop that only opens after dark. Nothing too cute.” Then change one detail. “Put it inside a railway station. What changes?”
+3. Open **Settings → View context** to see which words will go with a draft. Tap the mark above a reply to see the illustrated lake in the light of the hour it was written.
+4. Choose **Library → New correspondence** for a fresh identity. Each profile has its own history, prompt revisions, drafts, meetings and agenda. The provider keys are shared by all profiles in that installation.
+
+### Reply style
+
+Under **Settings → Reply style**, choose **Auto**, **Brief**, **Detailed** or **Original**. Auto uses local text cues to decide when a reply should be brief, explore a question or leave space for the writer. For example, “just listen” can invite a quiet acknowledgment. Original leaves length up to the saved prompt and the conversation.
+
+The optional TypeSafe JEV reply review starts off. **Observe** checks a finished answer without holding up delivery. **Review first** waits for a draft and may make one additional paid model call when a specific recommendation meets your threshold. Delays, a missing key and unavailable review service have fallbacks. For ordinary streaming with no reply review, keep review off. Style cues leave the system prompt and saved user letters unchanged.
+
+### Memory
+
+Open **Library → Memory** to inspect complete exchanges. Long memory is optional. With it enabled, Tally can retrieve up to two matching older exchanges in their original speaking roles. It picks the words locally and sends them as part of the conversation. Tap **Recalled** above a reply to inspect the source.
+
+To see recall at work, select **Last 4**, mention a lantern garden, exchange four short replies about other topics, and ask about the lantern garden again. A match depends on the words used. Switch back to **Full** for the usual recent history budget of 256,000 bytes.
+
+- **Keep** gives a relevant exchange more weight.
+- **Unfinished** flags a topic for later. With **Write first** enabled, you can schedule a return to an eligible letter.
+- **Close** takes the pair out of long recall. Recent conversation can still contain it.
+- **Exclude from context** leaves the original on the phone and omits that pair from future model context. Earlier requests and quotations in other letters remain.
+
+## What leaves the phone
+
+| Feature | What it uses |
+| --- | --- |
+| Text and photos | [Refuseless](https://refuseless.com/pricing) receives the prompt, selected messages, any temporary guidance and the current photo. The model ID is `deepseek-v4.1-flash-abliterated-fast`. |
+| Dictation and audio replies | [Deepgram](https://developers.deepgram.com/) receives audio for Nova-3 transcription and text for Aura-2 Thalia speech. |
+| Optional checks | [TypeSafe JEV](https://docs.typesafe.ai/) receives inputs for the checks you enable. These can include transcripts, draft replies and relevant excerpts. Image lookup requires selecting a photo and requesting a search. |
+| Local recording | **Meetings → MP3** saves a private recording on the device. Captions send room audio to Deepgram. Prompter adds a brief and selected transcript passages for Refuseless, with optional text checks by JEV. |
+| Agenda | Ordinary to-dos and dated reminders are local. **Write first** permits additional paid planning and check-in requests. Android may delay scheduled work. |
+
+Hands-free listening starts when you enable it. “Hey Tally” and “Hi Tally” are detected locally. After a match, a short audio lead-in and your next utterance go to Deepgram. **Conversation mode** also streams during spoken replies and briefly afterward to let you interrupt. False wakes, echo and nearby voices can all affect the result. Get permission before recording people or sharing room audio.
+
+The app encrypts provider keys with Android Keystore. Other history, recording and photo files use app-private storage. There is no cloud backup of that local record. Uninstalling the app or clearing storage removes it. Export recordings you want to keep.
+
+Go to **Settings → Circuit breakers** to turn individual features off. Long-press the app icon and choose **Text only** for a fallback that keeps your saved prompt, key and letters.
+
+## Build from source
+
+Use JDK 21, Android SDK Platform 37, Python 3.10 or later and the supplied Gradle 9.4.1 wrapper. Configure `ANDROID_HOME` or have Android Studio create `local.properties`. Set `JAVA_HOME` to your JDK if needed.
+
+From the repository root, run the following in PowerShell.
+
+```powershell
+python -I tools/bootstrap.py
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
+```
+
+On macOS or Linux, use these commands.
+
+```sh
+python3 -I tools/bootstrap.py
+sh gradlew :app:testDebugUnitTest :app:assembleDebug
+```
+
+The [bootstrap script](tools/bootstrap.py) downloads two libraries and the English keyword model directly from GitHub releases and Maven Central. It verifies SHA-256 hashes before writing each file and never overwrites a different file. Run `python -I tools/bootstrap.py --check` to verify a prepared checkout offline. Gradle needs its own dependency downloads on a fresh machine.
+
+The debug APK is `app/build/outputs/apk/debug/app-debug.apk`. The package is `org.wholemachine.tally.dev`. For release builds use Android Studio’s signing wizard or `:app:assembleRelease` and your own signing setup. The release package is `org.wholemachine.tally`. Retain your signing key to install future updates over an existing installation.
+
+### Optional emulator tests
+
+The Android instrumentation runner supplies synthetic microphone audio and simulated network responses. The fixture tests exercise the UI, session isolation, persistence, microphone control, streaming, interruptions, scheduled items and recording recovery. They do not establish live model quality or performance on a real speakerphone.
+
+Audio samples are generated locally. Run the [audio fixture generator](tools/audio-fixtures.ps1) in Windows PowerShell with an installed US English desktop voice. The script prefers Microsoft Zira and can also use Microsoft David. The wake detection tests are sensitive to voice differences. Neither the app build nor the JVM tests need these files.
+
+Use a clean disposable emulator. Replace `emulator-5586` with its serial from `adb devices`.
+
+```powershell
+powershell.exe -NoProfile -File tools/audio-fixtures.ps1
+.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest
+adb -s emulator-5586 install -t -r app/build/outputs/apk/debug/app-debug.apk
+adb -s emulator-5586 install -t -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s emulator-5586 shell pm grant org.wholemachine.tally.dev android.permission.POST_NOTIFICATIONS
+adb -s emulator-5586 shell pm grant org.wholemachine.tally.dev android.permission.RECORD_AUDIO
+adb -s emulator-5586 shell am instrument -w org.wholemachine.tally.dev.test/org.wholemachine.tally.TallyRunner
+```
+
+Check the final instrumentation summary for failures. A test device can contain generated transcripts and screenshots even after tests finish.
+
+## Source map
+
+The [app sources](app/src/main/java/org/wholemachine/tally) are Kotlin and Jetpack Compose with a Java MP3 encoder wrapper.
+
+- `Tape`, `Exchange`, `Memory` and `HistoryLane` keep the append-only conversation, hash chain, per-profile settings and recall index. A background worker prepares the index while new turns accumulate. The next request can use the prepared prefix and newer exchanges together.
+- `ReplyStyle`, `ReviewPlan` and `ReplyReviewer` handle length cues, typed decisions and review deadlines. `Transport` and `SseLineParser` handle streamed responses.
+- `VoiceService`, `LiveSpeech` and `Overlap` orchestrate speech. `MeetingService`, `MeetingVault` and `Listener` handle the separate recording and transcript journal.
+- [JVM tests](app/src/test/java/org/wholemachine/tally) and [instrumentation tests](app/src/androidTest/java/org/wholemachine/tally) cover logic and application behavior.
+
+## License and dependencies
+
+Tally’s original source is [MIT-licensed](LICENSE). Third-party software and models retain their own terms. See the [license notices](NOTICE) and [app notices](app/src/main/assets/licenses).
+
+- [Gradle wrapper](https://gradle.org/release-checksums/), [sherpa-onnx v1.12.36](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.12.36), and [ONNX Runtime](https://github.com/microsoft/onnxruntime).
+- [sherpa-onnx keyword models](https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models), English GigaSpeech Zipformer 3.3M, 2024-01-01. The bootstrap script extracts the three int8 ONNX files and token vocabulary. The Tally phrase list is part of this repository.
+- [Jump3r 1.0.5](https://repo.maven.apache.org/maven2/de/sciss/jump3r/1.0.5/), a Java MP3 encoder distributed under LGPL 2.1 or later. Its JAR is a separate build dependency. The [source archive](https://repo.maven.apache.org/maven2/de/sciss/jump3r/1.0.5/jump3r-1.0.5-sources.jar) and [license](NOTICE/LGPL-2.1.txt) are available separately.

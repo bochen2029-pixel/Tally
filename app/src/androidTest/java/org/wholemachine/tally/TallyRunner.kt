@@ -1,0 +1,250 @@
+package org.wholemachine.tally
+
+import android.app.Application
+import android.content.Context
+import androidx.test.runner.AndroidJUnitRunner
+import androidx.test.platform.app.InstrumentationRegistry
+import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
+import kotlinx.serialization.json.*
+import org.junit.*
+import org.junit.Assert.*
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.runner.RunWith
+
+class TallyRunner : AndroidJUnitRunner() {
+    override fun newApplication(cl: ClassLoader, className: String, context: Context): Application =
+        super.newApplication(cl,Fixtures::class.java.name,context)
+}
+class Fixtures:TallyApp() {
+    @Volatile var fixture:ShortArray?=null
+    @Volatile var recording=false
+    @Volatile var speechCount=0
+    @Volatile var listens=0
+    @Volatile var overlapped=false
+    @Volatile var jevCount=0
+    @Volatile var partialDelivered=false
+    @Volatile var interruption=false
+    @Volatile var shortPhrase=false
+    @Volatile var meetingTest=false
+    @Volatile var meetingDrop=false
+    @Volatile var proposalDelay=0L
+    @Volatile var adviceAttempts=0
+    val room=java.util.concurrent.ConcurrentLinkedQueue<String>()
+    @Volatile var spokenSockets=0
+    val phrases=java.util.concurrent.CopyOnWriteArrayList<String>()
+    override fun socket(request:Request,listener:WebSocketListener):WebSocket {
+        require(request.url.host=="api.deepgram.com" && request.header("Authorization")=="Token test-voice")
+        val listen=request.url.encodedPath=="/v1/listen"
+        if(listen)listens++ else spokenSockets++
+        return object:WebSocket {
+            var previewed=false
+            override fun request()=request
+            override fun queueSize()=0L
+            override fun close(code:Int,reason:String?)=true
+            override fun cancel(){}
+            override fun send(bytes:ByteString):Boolean {
+                check(listen)
+                if(meetingTest) {
+                    if(meetingDrop)return false
+                    room.poll()?.let{ line->
+                        val quoted=JsonPrimitive(line).toString()
+                        listener.onMessage(this,"""{"type":"Results","channel":{"alternatives":[{"transcript":$quoted}]},"is_final":true,"speech_final":true}""")
+                    }
+                    return true
+                }
+                if(!previewed) {
+                    previewed=true
+                    if(shortPhrase) listener.onMessage(this,"""{"type":"Results","channel":{"alternatives":[{"transcript":"But why"}]},"is_final":false}""")
+                    else if(interruption) listener.onMessage(this,"""{"type":"Results","channel":{"alternatives":[{"transcript":"Oh wait hold on"}]},"is_final":false}""")
+                    else listener.onMessage(this,"""{"type":"Results","channel":{"alternatives":[{"transcript":"Hey Tally, how"}]},"is_final":false}""")
+                    if(voice.value.hearing=="Hey Tally, how")partialDelivered=true
+                }
+                return true
+            }
+            override fun send(text:String):Boolean {
+                val obj=Json.parseToJsonElement(text).jsonObject
+                when(obj.getValue("type").jsonPrimitive.content){
+                    "CloseStream" -> {
+                        require(listen)
+                        if(meetingTest) {
+                            listener.onMessage(this,"""{"type":"Metadata"}""")
+                            return true
+                        }
+                        if(interruption) listener.onMessage(this,"""{"type":"Results","channel":{"alternatives":[{"transcript":"Wait, I meant the other one."}]},"is_final":true,"speech_final":true}""")
+                        else listener.onMessage(this,"""{"type":"Results","channel":{"alternatives":[{"transcript":"Hey Tally, how is your day?"}]},"is_final":true,"speech_final":true}""")
+                        listener.onMessage(this,"""{"type":"Metadata"}""")
+                    }
+                    "Speak" -> {
+                        require(!listen)
+                        if(recording)overlapped=true
+                        phrases.add(obj.getValue("text").jsonPrimitive.content)
+                        speechCount++
+                    }
+                    "Flush" -> {
+                        listener.onMessage(this,ByteArray(12000).toByteString())
+                        listener.onMessage(this,"""{"type":"Flushed"}""")
+                    }
+                }
+                return true
+            }
+        }
+    }
+    override fun microphone(overlap:Boolean):Mic = object:Mic {
+        val pcm=fixture ?:ShortArray(0)
+        var index=0
+        override fun start(){fixture=null;recording=true}
+        override fun read(into:ShortArray):Int {
+            if(meetingTest) {
+                Thread.sleep(40)
+                for(i in into.indices)into[i]=(kotlin.math.sin(2.0*Math.PI*440.0*(index++)/16000.0)*5200).toInt().toShort()
+                return into.size
+            }
+            into.fill(0)
+            if(index<pcm.size) {
+                pcm.copyInto(into,0,index,minOf(index+into.size,pcm.size))
+                index+=into.size
+            }else Thread.sleep(12)
+            return into.size
+        }
+        override fun stop(){recording=false}
+        override fun release(){recording=false}
+    }
+    @Volatile var failed=false
+    @Volatile var approved=true
+    @Volatile var lastBody=""
+    @Volatile var styleCase=false
+    @Volatile var reviewChoice="quiet"
+    @Volatile var reviewStatus=200
+    @Volatile var reviewWait=0L
+    @Volatile var reviewJson=""
+    @Volatile var reviewCount=0
+    @Volatile var draftCount=0
+    @Volatile var failSecond=false
+    @Volatile var slowSecond=false
+    override fun network()=super.network().newBuilder().addInterceptor { chain ->
+        val req=chain.request()
+        val buf=Buffer()
+        req.body!!.writeTo(buf)
+        val b=buf.readByteArray()
+        val host=req.url.host
+        var code=200
+        if(host=="api.deepgram.com" && req.url.encodedPath=="/v1/speak") {
+            require(req.header("Authorization")=="Token test-voice")
+            require(req.url.queryParameter("model")=="aura-2-thalia-en" && req.url.queryParameter("container")=="none")
+            require(Json.parseToJsonElement(String(b)).jsonObject["text"]!=null)
+            if(recording)overlapped=true
+            speechCount++
+            return@addInterceptor Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200)
+                .message("fixture").body(ByteArray(12000).toResponseBody("audio/l16".toMediaType())).build()
+        }
+        val output=when(host) {
+            "api.refuseless.com" -> {
+                val raw=String(b)
+                val root=Json.parseToJsonElement(raw).jsonObject
+                val last=root["messages"]!!.jsonArray.last().jsonObject.getValue("content")
+                require(root["model"]!!.jsonPrimitive.content==MODEL)
+                require(req.header("Authorization")=="Bearer test-chat")
+                if(failed) code=401
+                val answer=when {
+                    root["messages"]!!.jsonArray.first().jsonObject.getValue("content").jsonPrimitive.content.startsWith("You are Tally, a silent meeting") -> {
+                        adviceAttempts++
+                        if(proposalDelay>0L)Thread.sleep(proposalDelay)
+                        val source=Json.parseToJsonElement(last.jsonPrimitive.content).jsonObject["lines"]!!.jsonArray.last().jsonObject["id"]!!.jsonPrimitive.long
+                        """{"kind":"ask","text":"Does Susan approve the offer, or does she sign after Richard decides?","source":$source,"topic":3}"""
+                    }
+                    root["messages"]!!.jsonArray.first().jsonObject.getValue("content").jsonPrimitive.content.startsWith("You are Tally reviewing") -> {
+                        val seq=Json.parseToJsonElement(last.jsonPrimitive.content).jsonObject.getValue("lines").jsonArray.first().jsonArray.first().jsonPrimitive.long
+                        """{"items":[{"status":"open","text":"No firm figure appears in the saved lines.","source":0},{"status":"open","text":"Friday was withdrawn. Confirm the new deadline.","source":0},{"status":"partial","text":"Susan signs. Ask whether Richard can decide.","source":$seq}]}"""
+                    }
+                    root.containsKey("response_format")->"""{"action":"revisit","topic":"The clock","minutes":1440}"""
+                    last is JsonArray->"A photo made it through."
+                    last.jsonPrimitive.content.startsWith("This is a private scheduled check")->"Did he come back?"
+                    styleCase-> {
+                        lastBody=raw
+                        draftCount++
+                        if(draftCount==2 && slowSecond)Thread.sleep(530)
+                        if(draftCount==2 && failSecond)code=503
+                        if(draftCount==1)"First draft. Here is some advice." else "I’m here."
+                    }
+                    else -> {
+                        lastBody=raw
+                        if(last.jsonPrimitive.content=="How should the lantern garden handle winter?")
+                            "We said we’d wait for the first frost. I’d give it shorter days and leave the question of snow open."
+                        else "The Night Shelf. I’m picturing a nurse on the second shift finding a good novel at two in the morning."
+                    }
+                }
+                val delta=JsonPrimitive(answer).toString()
+                "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"PRIVATE\"}}]}\n\n"+
+                    "data: {\"choices\":[{\"delta\":{\"content\":"+delta+"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+            }
+            "api.deepgram.com" -> {
+                require(req.header("Authorization")=="Token test-voice" && String(b.copyOfRange(0,4))=="RIFF")
+                listens++
+                if(recording)overlapped=true
+                """{"results":{"channels":[{"alternatives":[{"transcript":"Hey Tally, how is your day?"}]}]}}"""
+            }
+            "api.typesafe.ai" -> {
+                jevCount++
+                require(req.header("Authorization")=="Bearer test-evaluator")
+                val v=if(approved) "0.95" else "0.05"
+                if(String(b).contains("\"repair\"")) {
+                    reviewCount++
+                    reviewJson=String(b)
+                    if(reviewWait>0)Thread.sleep(reviewWait)
+                    code=reviewStatus
+                    val probs=Repair.entries.associate{it.name.lowercase() to if(it.name.lowercase()==reviewChoice)0.98 else 0.004}
+                    buildJsonObject { putJsonObject("answers"){putJsonObject("repair"){
+                        put("choice",reviewChoice);put("confidence",0.976);putJsonObject("probabilities"){
+                            probs.forEach{(k,score)->put(k,score)}
+                        }
+                    }} }.toString()
+                } else
+                """{"answers":{"important":{"noul":$v},"watch3":{"noul":$v},"interrupt":{"noul":$v},"found":{"noul":$v},"location":{"box":{"left":0.1,"right":0.7,"top":0.2,"bottom":0.9},"confidence":0.9},"send":{"noul":$v},"direct":{"noul":$v},"complete":{"noul":$v}}}"""
+            }
+            else -> error("No test route")
+        }
+        Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(code).message("fixture")
+            .body(output.toResponseBody((if(host=="api.refuseless.com")"text/event-stream" else "application/json").toMediaType())).build()
+    }.build()
+}
+
+@RunWith(AndroidJUnit4::class)
+class WakeChecks {
+    val ins=InstrumentationRegistry.getInstrumentation()
+    val app=ins.targetContext.applicationContext as Fixtures
+    @Test fun keywordAudio() {
+        val clips=ins.context.assets.list("")!!.filter {it.endsWith(".wav")}
+        assertTrue(clips.size>=8)
+        val tune=InstrumentationRegistry.getArguments().getString("tune")=="true"
+        val sweep=if(tune) listOf(2.4f to .13f,2.8f to .12f,3.1f to .10f) else listOf(2.1f to .16f)
+        for ((score,threshold) in sweep) KeywordEngine(app.assets,score,threshold).use { engine ->
+            val heard=mutableListOf<String>()
+            for(name in clips) {
+                engine.reset()
+                val wav=ins.context.assets.open(name).use { it.readBytes() }
+                val buffer=ByteBuffer.wrap(wav,44,wav.size-44).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                val samples=ShortArray(buffer.remaining()+32000)
+                buffer.get(samples,8000,buffer.remaining())
+                val hits=mutableListOf<String>()
+                for(i in 0 until samples.size-320 step 320) {
+                    val phrase=engine.push(samples.copyOfRange(i,i+320),320)
+                    if (phrase!=null) hits.add(phrase)
+                }
+                android.util.Log.i("TallyTest","$name -> $hits")
+                if(hits.isNotEmpty()) heard.add(name)
+            }
+            android.util.Log.i("TallyScore","$score $threshold $heard")
+            if(tune)return@use
+            assertTrue(heard.toString(),heard.all { it.contains("Tally") })
+            assertTrue(heard.toString(),heard.any { it.contains("Hey_Tally") })
+            assertTrue(heard.toString(),heard.any { it.contains("Hi_Tally") })
+        }
+    }
+}

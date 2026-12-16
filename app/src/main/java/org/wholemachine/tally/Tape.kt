@@ -1,0 +1,332 @@
+package org.wholemachine.tally
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import java.util.UUID
+
+/**
+ * All enduring conversation state is projected from immutable events. Mutable
+ * preferences and unsent drafts live in a separate table in the same transaction.
+ * Unlike a desktop Tape file this layout works with API 26's built-in SQLite.
+ */
+class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(context, name, null, 2) {
+    init { setWriteAheadLoggingEnabled(true) }
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE tape (
+             seq INTEGER PRIMARY KEY,
+             stamped_ms INTEGER NOT NULL,
+             book TEXT NOT NULL,
+             turn_id TEXT NOT NULL,
+             voice TEXT NOT NULL CHECK(voice IN ('me','agent','system')),
+             kind TEXT NOT NULL CHECK(kind IN ('prompt','ask','retry','reply','failed','aside','outreach','plan','closed')),
+             body TEXT NOT NULL,
+             photo TEXT NOT NULL,
+             hash BLOB NOT NULL CHECK(length(hash)=32))""")
+        db.execSQL("""CREATE TABLE agenda(
+             id TEXT PRIMARY KEY, book TEXT NOT NULL, topic TEXT NOT NULL, due INTEGER,
+             mode TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'open', origin TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0)""")
+        db.execSQL("CREATE INDEX by_due ON agenda(state,due)")
+        db.execSQL("CREATE INDEX book_line ON tape(book,seq)")
+        db.execSQL("CREATE INDEX kind_line ON tape(kind,book,seq)")
+        db.execSQL("CREATE UNIQUE INDEX single_reply ON tape(turn_id) WHERE kind='reply'")
+        db.execSQL("CREATE UNIQUE INDEX single_ask ON tape(turn_id) WHERE kind='ask'")
+        db.execSQL("""CREATE TRIGGER next_line BEFORE INSERT ON tape
+            WHEN NEW.seq <> coalesce((SELECT max(seq) FROM tape),0)+1
+            OR (NEW.kind='ask' AND EXISTS(SELECT 1 FROM tape WHERE kind='ask' AND turn_id=NEW.turn_id))
+            OR (NEW.kind='reply' AND EXISTS(SELECT 1 FROM tape WHERE kind='reply' AND turn_id=NEW.turn_id))
+            BEGIN SELECT RAISE(ABORT,'Not a new entry'); END""")
+        for (op in listOf("UPDATE","DELETE")) {
+            db.execSQL("CREATE TRIGGER no_$op BEFORE $op ON tape BEGIN SELECT RAISE(ABORT,'Append only'); END")
+        }
+        db.execSQL("CREATE TABLE local (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
+        addMemory(db)
+    }
+
+    // v2 is additive. Never rebuild the immutable tape or its hash chain.
+    private fun addMemory(db:SQLiteDatabase) {
+        db.execSQL("ALTER TABLE agenda ADD COLUMN source TEXT NOT NULL DEFAULT ''")
+        db.execSQL("""CREATE TABLE memory_marks(
+            book TEXT NOT NULL, source TEXT NOT NULL, mark TEXT NOT NULL, PRIMARY KEY(book,source))""")
+        db.execSQL("""CREATE TABLE recall_log(
+            book TEXT NOT NULL, reply TEXT NOT NULL, source TEXT NOT NULL, why TEXT NOT NULL,
+            PRIMARY KEY(book,reply,source))""")
+    }
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
+        check(old==1 && new==2)
+        addMemory(db)
+    }
+    private fun <T> edit(block: SQLiteDatabase.() -> T): T {
+        val db = writableDatabase
+        db.beginTransaction()
+        return try { db.block().also { db.setTransactionSuccessful() } } finally { db.endTransaction() }
+    }
+    private fun SQLiteDatabase.getValue(k: String): String? =
+        rawQuery("SELECT v FROM local WHERE k=?",arrayOf(k)).use { if (it.moveToFirst()) it.getString(0) else null }
+    private fun SQLiteDatabase.put(k: String, v: String) {
+        execSQL("INSERT OR REPLACE INTO local(k,v) VALUES(?,?)",arrayOf(k,v))
+    }
+    private fun SQLiteDatabase.record(book: String, turn: String, kind: String, voice: String, text: String, image: String="") {
+        val (seq, previous) = rawQuery("SELECT seq,hash FROM tape ORDER BY seq DESC LIMIT 1",null).use {
+            if (it.moveToFirst()) it.getLong(0)+1 to it.getBlob(1) else 1L to ByteArray(32)
+        }
+        val row = Entry(seq,System.currentTimeMillis(),book,turn,voice,kind,text,image)
+        execSQL("INSERT INTO tape VALUES(?,?,?,?,?,?,?,?,?)",arrayOf(seq,row.stamp,book,turn,voice,kind,text,image,row.hash(previous)))
+        if (kind=="reply" || kind=="outreach") put("offset/$seq",localDate(row.stamp).offset.id)
+    }
+    fun checkChain(): Int {
+        var last = ByteArray(32)
+        var n = 0
+        readableDatabase.rawQuery("SELECT * FROM tape ORDER BY seq",null).use {
+            while (it.moveToNext()) {
+                val row = Entry(it.getLong(0),it.getLong(1),it.getString(2),it.getString(3),it.getString(4),it.getString(5),it.getString(6),it.getString(7))
+                n++
+                val h = row.hash(last)
+                check(row.seq == n.toLong() && h.contentEquals(it.getBlob(8))) { "Tape verification failed on line $n." }
+                last = h
+            }
+        }
+        return n
+    }
+
+    fun secret(): String? = readableDatabase.getValue("secret")?.let(KeyVault::open)
+    fun clearKey() = edit { execSQL("DELETE FROM local WHERE k='secret'") }
+    fun setting(k:String) = readableDatabase.getValue("option/$k")
+    fun configure(k:String,v:String)=edit { put("option/$k",v) }
+    fun serviceKey(k:String) = setting(k)?.takeIf { it.isNotBlank() }?.let(KeyVault::open)
+    fun setServiceKey(k:String,v:String) {
+        require(k=="deepgram" || k=="jev")
+        require(v.isBlank() || validKey(v))
+        configure(k, if(v.isBlank()) "" else KeyVault.seal(v))
+    }
+    fun putDraft(id: String, draft: String) = edit { put("draft/$id",draft) }
+    fun currentId() = readableDatabase.getValue("active")
+
+    fun settings(book: String?, input: String, newKey: String?, display:String?=null, initialReplies:ReplySettings?=null): String {
+        require(input.isNotBlank() && input.length<=MAX_PROMPT)
+        val sealed = newKey?.let { require(validKey(it)); KeyVault.seal(it) }
+        val id = book ?: UUID.randomUUID().toString()
+        edit {
+            if (sealed != null) put("secret",sealed)
+            if(book==null && initialReplies!=null)put("replies/$id",initialReplies.packed)
+            val old = rawQuery("SELECT body FROM tape WHERE book=? AND kind='prompt' ORDER BY seq DESC LIMIT 1",arrayOf(id)).use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+            if(display!=null) {
+                require(display.length<=36 && !display.any { it.isISOControl() })
+                put("name/$id",display.trim())
+            }
+            if (input != old) {
+                if(old!=null) cancelLinked(id)
+                record(id,"","prompt","me",input)
+            }
+            put("active",id)
+        }
+        return id
+    }
+
+    fun switch(id: String) = edit {
+        check(rawQuery("SELECT seq FROM tape WHERE book=? AND kind='prompt' LIMIT 1",arrayOf(id)).use { it.moveToFirst() })
+        put("active",id)
+    }
+
+    fun library(): List<Edition> = readableDatabase.rawQuery("""
+        SELECT a.book, min(a.stamped_ms),
+           coalesce((SELECT substr(b.body,1,96) FROM tape b WHERE b.book=a.book AND b.kind='ask' ORDER BY b.seq LIMIT 1),
+                    (SELECT substr(b.body,1,96) FROM tape b WHERE b.book=a.book AND b.kind='prompt' ORDER BY b.seq DESC LIMIT 1)),
+           sum(CASE WHEN a.kind='reply' THEN 1 ELSE 0 END),
+           coalesce((SELECT v FROM local WHERE k=('name/'||a.book)),'')
+        FROM tape a GROUP BY a.book ORDER BY max(a.seq) DESC
+        """,null).use { cur -> buildList {
+            while (cur.moveToNext()) add(Edition(cur.getString(0),cur.getLong(1),cur.getString(2),cur.getInt(3),cur.getString(4)))
+        } }
+
+    fun load(id: String): LetterBook {
+        val history = mutableListOf<Exchange>()
+        val versions = mutableListOf<String>()
+        var started = 0L
+        readableDatabase.rawQuery(
+            "SELECT kind,turn_id,body,stamped_ms,photo,v FROM tape LEFT JOIN local ON local.k=('offset/'||seq) WHERE book=? AND kind NOT IN ('plan','closed') ORDER BY seq", arrayOf(id)
+        ).use { rows ->
+            while (rows.moveToNext()) {
+                val kind = rows.getString(0)
+                val turn = rows.getString(1)
+                val body = rows.getString(2)
+                when (kind) {
+                    "prompt" -> {
+                        if (versions.isEmpty()) started = rows.getLong(3)
+                        versions.add(body)
+                    }
+                    "ask" -> history.add(Exchange(turn, body, photo=rows.getString(4).ifEmpty { null },generation=versions.size))
+                    "outreach" -> history.add(Exchange(turn,"",answer=body,outgoing=true,posted=rows.getLong(3),offset=rows.getString(5),generation=versions.size))
+                    else -> {
+                        val at = history.lastIndex
+                        val prior = history[at]
+                        check(prior.id==turn && prior.canResume)
+                        history[at] = when (kind) {
+                            "reply" -> prior.copy(answer=body, failure=null,posted=rows.getLong(3),offset=rows.getString(5))
+                            "failed" -> prior.copy(failure=body)
+                            "retry" -> prior.copy(failure=null)
+                            "aside" -> prior.copy(abandoned=true)
+                            else -> error("Unknown tape record")
+                        }
+                    }
+                }
+            }
+        }
+        val db=readableDatabase
+        val marks=mutableMapOf<String,Marking>()
+        db.rawQuery("SELECT source,mark FROM memory_marks WHERE book=?",arrayOf(id)).use { c ->
+            while(c.moveToNext()) Marking.entries.find { it.name==c.getString(1) }?.let{ marks[c.getString(0)]=it }
+        }
+        val receipts=mutableMapOf<String,MutableList<Recall>>()
+        db.rawQuery("SELECT reply,source,why FROM recall_log WHERE book=? ORDER BY rowid",arrayOf(id)).use { c ->
+            while(c.moveToNext()) RecallReason.entries.find{it.name==c.getString(2)}?.let {
+                receipts.getOrPut(c.getString(0)){mutableListOf()}.add(Recall(c.getString(1),it))
+            }
+        }
+        val memory=MemoryProfile(db.getValue("recall/$id")=="1",
+            db.getValue("recent/$id")?.toIntOrNull()?.takeIf{it in horizons} ?: 0,marks,receipts)
+        return LetterBook(id,versions.last(),history,started,versions,db.getValue("draft/$id").orEmpty(),
+            db.getValue("name/$id").orEmpty(),memory,ReplySettings.read(db.getValue("replies/$id")),
+            ReplyNote.read(db.getValue("lastReply/$id")))
+    }
+
+    fun replySettings(id:String,value:ReplySettings)=edit {
+        require(currentId()==id && ReplySettings.read(value.packed)==value)
+        put("replies/$id",value.packed)
+    }
+
+    fun observation(id:String,value:ReplyNote)=edit {
+        if(tail(id)==(value.turn to "reply") && currentId()==id &&
+            getValue("lastReply/$id")?.substringBefore('|')==value.turn)put("lastReply/$id",value.packed)
+    }
+    fun activeTurn(id:String,turn:String,completed:Boolean=false):Boolean {
+        val tail=readableDatabase.tail(id) ?:return false
+        return currentId()==id && tail.first==turn && (if(completed)tail.second=="reply" else tail.second in setOf("ask","retry"))
+    }
+
+    private fun SQLiteDatabase.cancelLinked(book:String,source:String?=null) {
+        val items=agenda(book).filter{it.mode=="wake" && it.state=="open" && it.source!="" && (source==null || it.source==source)}
+        for(p in items){
+            execSQL("UPDATE agenda SET state='cancelled' WHERE id=?",arrayOf(p.id))
+            record(book,p.id,"closed","system","cancelled")
+        }
+    }
+    fun memoryOptions(book:String,enabled:Boolean,recent:Int)=edit {
+        require(recent in horizons && currentId()==book)
+        put("recall/$book",if(enabled)"1" else "0")
+        put("recent/$book",recent.toString())
+        if(!enabled)cancelLinked(book)
+    }
+    private fun SQLiteDatabase.actualPair(book:String,source:String) = rawQuery(
+        "SELECT 1 FROM tape WHERE book=? AND turn_id=? AND kind='reply'",arrayOf(book,source)
+    ).use{it.moveToFirst()}
+    fun mark(book:String,source:String,mark:Marking)=edit {
+        require(currentId()==book && actualPair(book,source))
+        if(mark==Marking.AUTO)execSQL("DELETE FROM memory_marks WHERE book=? AND source=?",arrayOf(book,source))
+        else execSQL("INSERT OR REPLACE INTO memory_marks VALUES(?,?,?)",arrayOf(book,source,mark.name))
+        if(mark==Marking.CLOSED || mark==Marking.EXCLUDE)cancelLinked(book,source)
+    }
+    private fun SQLiteDatabase.receipt(book:String,turn:String,selected:List<Recall>) {
+        for(r in selected.take(2))if(r.source!=turn && actualPair(book,r.source)){
+            execSQL("INSERT OR IGNORE INTO recall_log VALUES(?,?,?,?)",arrayOf(book,turn,r.source,r.reason.name))
+        }
+    }
+
+    private fun SQLiteDatabase.tail(id: String): Pair<String,String>? =
+        rawQuery("SELECT turn_id,kind FROM tape WHERE book=? AND kind IN ('ask','retry','reply','failed','aside','outreach') ORDER BY seq DESC LIMIT 1", arrayOf(id)).use {
+            if (it.moveToFirst()) it.getString(0) to it.getString(1) else null
+        }
+
+    fun begin(id: String, turn: String, text: String, retry: Boolean, keepDraft: String = "", photo: String? = null) = edit {
+        val tail = tail(id)
+        if (retry) {
+            check(tail?.first == turn && tail.second in setOf("ask","failed","retry"))
+            record(id,turn,"retry","system","Retry requested")
+        } else {
+            check(tail == null || tail.second in setOf("aside","reply","outreach"))
+            require((text.isNotBlank() || photo!=null) && text.length <= MAX_LETTER)
+            record(id,turn,"ask","me",text,photo.orEmpty())
+        }
+        put("draft/$id",keepDraft)
+    }
+
+    fun finish(id: String, turn: String, success: Boolean, body: String, selected:List<Recall> = emptyList(), note:ReplyNote?=null) = edit {
+        val tail = tail(id)
+        check(tail?.first == turn && tail.second in setOf("ask","retry"))
+        require(body.isNotBlank())
+        record(id,turn,if (success) "reply" else "failed",if (success) "agent" else "system",body)
+        if(success)receipt(id,turn,selected)
+        if(success && note!=null && note.turn==turn)put("lastReply/$id",note.packed)
+    }
+
+    fun aside(id: String, turn: String, savedDraft: String) = edit {
+        val tail = tail(id)
+        check(tail?.first == turn && tail.second in setOf("ask","failed","retry"))
+        record(id,turn,"aside","system","Set aside")
+        put("draft/$id",savedDraft)
+    }
+
+    fun awake(id: String): Boolean = readableDatabase.getValue("awake/$id")=="1"
+    fun setAwake(id: String, on: Boolean) = edit {
+        put("awake/$id",if (on) "1" else "0")
+        if (!on) execSQL("UPDATE agenda SET state='paused' WHERE book=? AND mode='wake' AND state='open'",arrayOf(id))
+    }
+    fun agenda(id: String? = null, onlyDue: Long? = null): List<Plan> {
+        val clauses = mutableListOf<String>()
+        val args = mutableListOf<String>()
+        if (id!=null) { clauses+="book=?"; args+=id }
+        if (onlyDue!=null) { clauses+="due<=? AND state='open'"; args+=onlyDue.toString() }
+        val where = if(clauses.isEmpty()) "" else " WHERE "+clauses.joinToString(" AND ")
+        return readableDatabase.rawQuery(
+            "SELECT id,book,topic,due,mode,state,origin,attempt,source FROM agenda"+where+
+            " ORDER BY state='open' DESC, due IS NULL, due, rowid DESC",args.toTypedArray()).use { c ->
+            buildList { while(c.moveToNext()) add(Plan(c.getString(0),c.getString(1),c.getString(2),
+                if (c.isNull(3)) null else c.getLong(3),c.getString(4),c.getString(5),c.getString(6),c.getLong(7),c.getString(8))) }
+        }
+    }
+    fun latest(book: String): Long = readableDatabase.rawQuery(
+        "SELECT max(seq) FROM tape WHERE book=? AND kind NOT IN ('closed','plan')",arrayOf(book)
+    ).use { it.moveToFirst(); it.getLong(0) }
+
+    fun add(p: Plan, expected: Long? = null): Boolean = edit {
+        if (expected!=null && (latest(p.book)!=expected || !awake(p.book) || currentId()!=p.book)) return@edit false
+        if (p.origin=="model" && agenda(p.book).any { it.state=="open" && it.mode=="wake" }) return@edit false
+        if(p.source.isNotBlank()) {
+            if(p.mode!="wake" || !awake(p.book) || currentId()!=p.book || getValue("recall/"+p.book)!="1" ||
+                agenda(p.book).any{it.state=="open" && it.source==p.source} ||
+                load(p.book).memoryItems().none{it.source.id==p.source && it.canRecall})return@edit false
+        }
+        execSQL("INSERT INTO agenda(id,book,topic,due,mode,origin,source) VALUES(?,?,?,?,?,?,?)",
+            arrayOf<Any?>(p.id,p.book,p.topic,p.due,p.mode,p.origin,p.source))
+        record(p.book,p.id,"plan",if(p.origin=="model") "agent" else "me",p.topic)
+        true
+    }
+    fun claim(p: Plan, now: Long): Boolean = edit {
+        execSQL("UPDATE agenda SET attempt=? WHERE id=? AND state='open' AND attempt=0 AND due<=?",
+            arrayOf<Any>(now,p.id,now))
+        rawQuery("SELECT changes()",null).use { it.moveToFirst(); it.getInt(0)==1 }
+    }
+    fun closePlan(p: Plan, state: String, letter: String? = null, expected: Long? = null,selected:List<Recall> = emptyList()): Boolean = edit {
+        val live = agenda(p.book).firstOrNull { it.id==p.id } ?: return@edit false
+        if (live.state!="open") return@edit false
+        val usable = expected==null || (latest(p.book)==expected && currentId()==p.book && awake(p.book))
+        val outcome = if (usable) state else "superseded"
+        execSQL("UPDATE agenda SET state=? WHERE id=?",arrayOf(outcome,p.id))
+        record(p.book,p.id,"closed","system",outcome)
+        if (letter!=null && usable) {
+            record(p.book,p.id,"outreach","agent",letter)
+            receipt(p.book,p.id,selected)
+        }
+        usable
+    }
+    fun claimPlanner(id:String, seq:Long):Boolean = edit {
+        if (!awake(id) || currentId()!=id || latest(id)!=seq || getValue("plan/$id")==seq.toString()) return@edit false
+        put("plan/$id",seq.toString())
+        true
+    }
+    fun planningStatus(id:String) = readableDatabase.getValue("planning/$id")
+    fun setPlanningStatus(id:String,message:String) = edit { put("planning/$id",message) }
+}

@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Tally</string>
+    <string name="shortcut_label">Text only</string>
+    <color name="paper">#FAF7F0</color>
+    <color name="night">#122520</color>
+    <style name="Theme.Tally" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

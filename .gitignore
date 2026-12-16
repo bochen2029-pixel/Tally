@@ -1,0 +1,35 @@
+# Generated build products
+**/build/
+.gradle/
+.kotlin/
+.idea/
+*.iml
+*.apk
+*.aab
+*.idsig
+__pycache__/
+.DS_Store
+
+# Local settings and data
+local.properties
+*.log
+*.db*
+*.sqlite*
+*.mp3
+*.wav
+.env
+.env.*
+.local-signing/
+*.keystore
+*.p12
+*.jks
+*.pem
+*.dpapi
+*.key
+sign-local.ps1
+CONTINUE.md
+
+# Verified downloads from tools/bootstrap.py
+/app/libs/
+/app/src/main/assets/kws/*.onnx
+/app/src/main/assets/kws/tokens.txt

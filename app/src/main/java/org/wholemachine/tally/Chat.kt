@@ -1,0 +1,251 @@
+package org.wholemachine.tally
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.text.*
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.Dialog
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.*
+
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.graphics.asImageBitmap
+
+@Composable fun Chat(vm:HomeModel) {
+    val book=vm.book ?: return
+    val latest=vm.latest ?: return
+    var fullPhoto by remember {mutableStateOf<String?>(null)}
+    var sky by remember {mutableStateOf<Exchange?>(null)}
+    var now by remember {mutableLongStateOf(System.currentTimeMillis())}
+    val showLight=vm.app.allows(Module.SKY)
+    val motion=vm.app.allows(Module.MOTION)
+    LaunchedEffect(showLight) { while(showLight) {now=System.currentTimeMillis(); delay(60000L-now%60000L)} }
+    val list=rememberLazyListState()
+    val scope=rememberCoroutineScope()
+    val older by remember { derivedStateOf { list.firstVisibleItemIndex>0 || list.firstVisibleItemScrollOffset>220 } }
+    val voice by vm.app.voice.collectAsState()
+    val meeting by vm.app.meeting.collectAsState()
+    val free=!vm.sending && !vm.busy && voice.mode.isEmpty() && vm.playing==null && !meeting.active
+    val mic=rememberMicrophone(vm)
+    val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(vm::photo) }
+    LaunchedEffect(vm.jump,book.id) { if(book.letters.isNotEmpty()) list.scrollToItem(0) }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal=10.dp).heightIn(min=62.dp),verticalAlignment=Alignment.CenterVertically) {
+            Action(Icons.Outlined.AutoStories,"Library",free){vm.page=Page.LIBRARY}
+            Spacer(Modifier.width(10.dp))
+            Text(book.displayName,modifier=Modifier.widthIn(max=(LocalConfiguration.current.screenWidthDp-325).coerceIn(68,200).dp)
+                .clickable(enabled=free && vm.app.allows(Module.MEMORY)){vm.openMemory()},
+                maxLines=1,overflow=TextOverflow.Ellipsis,color=Ink,fontFamily=Serif,
+                fontSize=if(book.displayName.length>5)20.sp else 28.sp,letterSpacing=(-.8).sp)
+            if(showLight && LocalConfiguration.current.screenWidthDp>=374) {
+                val sun=localDate(now).hour in 6..17
+                IconButton(onClick={sky=Exchange("sky","")},modifier=Modifier.size(40.dp)) {
+                    Icon(if(sun)Icons.Outlined.WbSunny else Icons.Outlined.DarkMode,"Lake now",tint=Clay,modifier=Modifier.size(18.dp))
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            if(vm.app.allows(Module.MEETING))Action(Icons.Outlined.Groups,"Meetings",free||meeting.active){vm.page=Page.MEET}
+            Box {
+                if(vm.app.allows(Module.SCHEDULE)) {
+                    Action(Icons.Outlined.CalendarToday,"Agenda",free){vm.page=Page.AGENDA}
+                    if(latest.plans.any{it.state=="open"})Box(Modifier.align(Alignment.TopEnd).padding(top=7.dp,end=6.dp).size(7.dp).background(Clay,CircleShape))
+                }
+            }
+            if(vm.app.allows(Module.HOT))Action(Icons.Outlined.Hearing,"Hands-free",free && vm.book?.pending==null){
+                if(!latest.deepgram)vm.page=Page.VOICE else mic(VoiceService.HOT)
+            }
+            if(vm.app.switches.plain) TextButton(onClick={vm.page=Page.CONTROLS}){Text("Text only")}
+            Action(Icons.Outlined.Tune,"Settings",!vm.busy,vm::toSettings)
+        }
+        HorizontalDivider(color=Rule)
+        if(meeting.active) MeetingStrip(vm,meeting)
+        ClockStrip(vm)
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if(book.letters.isEmpty()) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=edge),
+                    horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+                    Spacer(Modifier.height(12.dp))
+                    if(showLight)Landscape(Modifier.widthIn(max=430.dp).fillMaxWidth().height(145.dp).clickable{sky=Exchange("sky","")},localDate(now).let{it.hour+it.minute/60f})
+                    Spacer(Modifier.height(24.dp))
+                    Text("The first letter",color=Ink,fontFamily=Serif,fontSize=27.sp,letterSpacing=(-.6).sp)
+                    Spacer(Modifier.height(7.dp))
+                    Text("Start wherever you like.",color=Muted,fontSize=15.sp)
+                    Spacer(Modifier.height(46.dp))
+                }
+            } else {
+                LazyColumn(Modifier.fillMaxSize().testTag("thread"),state=list,reverseLayout=true,
+                    contentPadding=PaddingValues(horizontal=21.dp,vertical=18.dp),verticalArrangement=Arrangement.spacedBy(24.dp,Alignment.Bottom)) {
+                    items(book.letters.asReversed(),key={it.id}) { e ->
+                        Column(Modifier.fillMaxWidth()) {
+                            if (!e.outgoing) {
+                                Box(Modifier.padding(start=30.dp).align(Alignment.End).clip(RoundedCornerShape(18.dp,18.dp,4.dp,18.dp))
+                                    .background(if(e.abandoned)Sheet else Tint).padding(horizontal=15.dp,vertical=12.dp)) {
+                                    Column {
+                                        if(e.photo!=null && vm.app.allows(Module.PHOTO)) {
+                                            Pic(vm,e.photo,Modifier.widthIn(max=230.dp).heightIn(max=210.dp)
+                                                .clip(RoundedCornerShape(10.dp)).clickable{fullPhoto=e.photo})
+                                            if(e.user.isNotBlank())Spacer(Modifier.height(9.dp))
+                                        }
+                                        if(e.photo!=null && !vm.app.allows(Module.PHOTO))Minor("Photo hidden")
+                                        if(e.user.isNotBlank())SelectionContainer { Text(e.user,color=if(e.abandoned) Muted else Ink,fontSize=16.sp,lineHeight=24.sp) }
+                                    }
+                                }
+                                Spacer(Modifier.height(16.dp))
+                            }
+                            if(e.abandoned) {
+                                Minor("Set aside · excluded from context",Modifier.align(Alignment.End))
+                            } else if (e.answer!=null || (e.canResume && (vm.sending || voice.mode.isNotEmpty()))) {
+                                Row(verticalAlignment=Alignment.CenterVertically) {
+                                    val gesture=when {
+                                        !motion -> Motion.STILL
+                                        e.answer==null || vm.playing==e.id -> Motion.WRITING
+                                        e.id==book.letters.lastOrNull()?.id -> Motion.REST
+                                        else -> Motion.STILL
+                                    }
+                                    if(showLight && e.answer!=null) Box(Modifier.clickable{sky=e}.semantics{contentDescription="Letter postmark"}.padding(end=16.dp,top=7.dp,bottom=7.dp)){
+                                        Mark(Modifier.size(21.dp),motion=gesture)
+                                    } else Mark(Modifier.size(21.dp),motion=gesture)
+                                    if(e.outgoing) Minor("Revisited",Modifier.padding(start=9.dp),Clay)
+                                    val recalled=book.memory.receipts[e.id].orEmpty()
+                                    if(recalled.isNotEmpty() && vm.app.allows(Module.MEMORY)){
+                                        TextButton(enabled=free,onClick={vm.openMemory(e.id)}){
+                                            Icon(Icons.Outlined.Bookmarks,null,Modifier.size(15.dp))
+                                            Text("Recalled "+recalled.size,modifier=Modifier.padding(start=5.dp),fontSize=13.sp)
+                                        }
+                                    }
+                                    if(vm.app.allows(Module.OUTPUT) && latest.deepgram && e.answer!=null) {
+                                        Spacer(Modifier.weight(1f))
+                                        val active=vm.playing==e.id
+                                        Action(if(active)Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp,
+                                            if(active)"Stop audio" else "Read with Deepgram",free||active){vm.read(e.id,e.answer)}
+                                    }
+                                }
+                                Spacer(Modifier.height(7.dp))
+                                val body=e.answer ?: if(vm.sending) vm.reply else voice.answer
+                                if(body.isEmpty()) {
+                                    LinearProgressIndicator(Modifier.width(42.dp).height(2.dp),color=Leaf,trackColor=Tint)
+                                    if(vm.sending && vm.reviewStage.isNotEmpty())Minor(vm.reviewStage,Modifier.padding(top=6.dp))
+                                }
+                                else SelectionContainer { Text(body,color=Ink,fontFamily=Serif,fontSize=18.sp,lineHeight=28.sp) }
+                            } else if(e.canResume) {
+                                Minor(e.failure ?: "This exchange was interrupted. It won’t resend automatically.",color=Clay)
+                                Row(verticalAlignment=Alignment.CenterVertically) {
+                                    TextButton(onClick={vm.send(true)},enabled=free) { Text("Retry") }
+                                    TextButton(onClick=vm::editFailed,enabled=free) { Text("Edit message") }
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center){
+                            Minor("Started "+day(book.created))
+                        }
+                    }
+                }
+                if(older) FilledTonalIconButton(onClick={scope.launch {list.animateScrollToItem(0)}}, modifier=Modifier.align(Alignment.BottomCenter).padding(9.dp)) {
+                    Icon(Icons.Outlined.ArrowDownward,"Latest")
+                }
+            }
+        }
+        if(vm.playing!=null) TextButton(onClick=vm::stopReading,modifier=Modifier.align(Alignment.CenterHorizontally)){
+            Icon(Icons.Outlined.Stop,null);Text("Stop playback")
+        }
+        if(!latest.keySet) {
+            TextButton(onClick=vm::toSettings,modifier=Modifier.align(Alignment.CenterHorizontally)) { Text("Enter a key to continue") }
+        }
+        val pending=book.pending!=null
+        val attached=vm.photo
+        if(voice.mode.isNotEmpty() || voice.status.isNotBlank()) VoiceBanner(vm,voice)
+        Column(Modifier.fillMaxWidth().padding(start=13.dp,end=13.dp,top=5.dp,bottom=12.dp)
+            .clip(RoundedCornerShape(25.dp)).background(Sheet).border(1.dp,Rule,RoundedCornerShape(25.dp)).padding(5.dp)) {
+            if(attached!=null) Row(Modifier.fillMaxWidth().padding(horizontal=9.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically) {
+                Pic(vm,attached,Modifier.size(60.dp).clip(RoundedCornerShape(9.dp)).clickable { fullPhoto=attached })
+                Minor("Sent with this message only",Modifier.weight(1f).padding(horizontal=12.dp))
+                Action(Icons.Outlined.Close,"Remove photo",free){vm.photo=null}
+            }
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                if(vm.app.allows(Module.PHOTO)) Action(Icons.Outlined.Image,"Attach photo",free && !pending){
+                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                } else Spacer(Modifier.width(12.dp))
+                BasicTextField(vm.draft,vm::changeDraft,Modifier.weight(1f).padding(horizontal=5.dp,vertical=11.dp)
+                    .testTag("letter").semantics{contentDescription="Message"},
+                    enabled=free && !pending,
+                    maxLines=6,cursorBrush=SolidColor(Leaf),
+                    keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Sentences),
+                    textStyle=TextStyle(fontSize=17.sp,lineHeight=23.sp,color=Ink),
+                    decorationBox={ input ->
+                        Box {
+                            if(vm.draft.isEmpty())Text(when {
+                                vm.sending -> "Receiving…"
+                                pending -> "Retry or edit above"
+                                attached!=null -> "Add a note…"
+                                else -> "Write a message…"
+                            },color=Muted,fontSize=16.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            input()
+                        }
+                    })
+                val ready=free && !pending && (vm.draft.isNotBlank() || attached!=null)
+                if(vm.app.allows(Module.INPUT) && !vm.sending && attached==null)Action(Icons.Outlined.MicNone,"Dictate",free && !pending){
+                    if(!latest.deepgram) vm.page=Page.VOICE else mic(VoiceService.ONCE)
+                }
+                IconButton(onClick={if(vm.sending)vm.stop() else vm.send()},enabled=ready||vm.sending) {
+                    Box(Modifier.size(41.dp).background(if(ready||vm.sending)Leaf else Tint,CircleShape),contentAlignment=Alignment.Center) {
+                        Icon(if(vm.sending) Icons.Outlined.Stop else Icons.Outlined.ArrowUpward,
+                            if(vm.sending)"Stop" else "Send",tint=if(ready||vm.sending)OnLeaf else Muted)
+                    }
+                }
+            }
+        }
+    }
+    fullPhoto?.let { ShowPhoto(vm,it){fullPhoto=null} }
+    sky?.let { post ->
+        val isNow=post.posted==0L
+        val local=if(isNow)localDate(now) else java.time.Instant.ofEpochMilli(post.posted)
+            .atZone(post.offset?.let(java.time.ZoneOffset::of) ?: java.time.ZoneId.systemDefault())
+        Dialog(onDismissRequest={sky=null}) {
+            Column(Modifier.clip(RoundedCornerShape(24.dp)).background(Paper).padding(17.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Label(if(isNow)"At the lake" else "Letter postmark")
+                    Spacer(Modifier.weight(1f))
+                    Action(Icons.Outlined.Close,"Close"){sky=null}
+                }
+                Landscape(Modifier.fillMaxWidth().aspectRatio(2.34f),local.hour+local.minute/60f)
+                Spacer(Modifier.height(19.dp))
+                Text(local.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a")),fontFamily=Serif,fontSize=30.sp,color=Ink)
+                Minor(local.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy")))
+                Spacer(Modifier.height(12.dp))
+                Minor(if(isNow)"The lake follows your phone’s clock. Tap the mark above an old reply to see the light it was written in." else "The light at the moment this reply was saved, in the local time of that letter.")
+                if(!isNow && !post.outgoing && vm.app.allows(Module.MEMORY)) {
+                    TextButton(enabled=free,onClick={sky=null;vm.openMemory(post.id)}){Text("View in Memory")}
+                }
+                Spacer(Modifier.height(7.dp))
+            }
+        }
+    }
+}
+
+@Composable private fun Pic(vm:HomeModel,id:String,modifier:Modifier,small:Boolean=true) {
+    val img by produceState<ImageBitmap?>(null,id,small) {
+        value=withContext(Dispatchers.IO){vm.pictures.display(id,small)?.asImageBitmap()}
+    }
+    img?.let{Image(it,"Photo",modifier,contentScale=ContentScale.Fit)}
+}

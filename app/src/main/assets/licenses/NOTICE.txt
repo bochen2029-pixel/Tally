@@ -1,0 +1,7 @@
+Tally • code adapted from Tape
+This application includes Jump3r 1.0.5, a Java port of the LAME MP3 encoder.
+Copyright the LAME project and contributors, Ken Handel, Vadym Vikulin and Hanns Holger Rutz.
+Distributed under the GNU Lesser General Public License version 2.1 or later.
+See LGPL-2.1.txt. The original unmodified source is available at
+https://repo.maven.apache.org/maven2/de/sciss/jump3r/1.0.5/jump3r-1.0.5-sources.jar
+The Tally sources can be rebuilt with a replacement jar in app/libs.

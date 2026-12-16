@@ -1,0 +1,144 @@
+package org.wholemachine.tally
+
+import android.app.*
+import android.content.*
+import android.os.Build
+import androidx.work.*
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+object Wakes {
+    private const val CHANNEL="letters"
+    private const val SWEEP="tally-sweep"
+    fun install(app:Context) {
+        val m=app.getSystemService(NotificationManager::class.java)
+        m.createNotificationChannel(NotificationChannel(CHANNEL,"Agenda and letters",NotificationManager.IMPORTANCE_DEFAULT))
+        val periodic=PeriodicWorkRequestBuilder<AgendaWorker>(15,TimeUnit.MINUTES)
+            .setInitialDelay(15,TimeUnit.MINUTES).build()
+        WorkManager.getInstance(app).enqueueUniquePeriodicWork(SWEEP,ExistingPeriodicWorkPolicy.KEEP,periodic)
+    }
+    fun schedule(app:Context,p:Plan, at:Long?=p.due) {
+        if (at==null) return
+        val w=OneTimeWorkRequestBuilder<AgendaWorker>()
+            .setInitialDelay((at-System.currentTimeMillis()).coerceAtLeast(0),TimeUnit.MILLISECONDS)
+            .setInputData(workDataOf("item" to p.id))
+        if (p.mode=="wake") w.setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+        WorkManager.getInstance(app).enqueueUniqueWork("tally-due-"+p.id,ExistingWorkPolicy.REPLACE,w.build())
+    }
+    fun cancel(app:Context,id:String) {
+        WorkManager.getInstance(app).cancelUniqueWork("tally-due-"+id)
+    }
+    fun consider(app:Context,book:String,seq:Long,at:Long) {
+        val req=OneTimeWorkRequestBuilder<ConsiderWorker>()
+            .setInputData(workDataOf("book" to book,"seq" to seq,"at" to at))
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(app).enqueueUniqueWork("plan-$book",ExistingWorkPolicy.REPLACE,req)
+    }
+    fun notify(app:Context,p:Plan,letter:Boolean) {
+        val m=app.getSystemService(NotificationManager::class.java)
+        if(!m.areNotificationsEnabled()) return
+        val id=p.id.hashCode()
+        val open=Intent(app,MainActivity::class.java).apply {
+            flags=Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("agenda",!letter)
+        }
+        val tap=PendingIntent.getActivity(app,id,open,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val message=Notification.Builder(app,CHANNEL).setSmallIcon(R.drawable.notification)
+            .setContentTitle(if(letter) "Tally" else "Tally · Reminder")
+            .setContentText(if(letter) "A new letter is waiting." else p.topic)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(tap).build()
+        runCatching { m.notify(id,message) }
+    }
+}
+
+// Separate post-turn planning. No timeline, tool descriptions or fabricated user
+// utterances are added to normal chat. A sequence can be billed for planning once.
+class ConsiderWorker(ctx:Context, params:WorkerParameters):Worker(ctx,params) {
+    private val app = ctx.applicationContext as TallyApp
+    private val api = Transport(app.client)
+    override fun onStopped() { api.stop(); super.onStopped() }
+    override fun doWork():Result = run {
+        val id=inputData.getString("book") ?: return@run Result.success()
+        val seq=inputData.getLong("seq",-1)
+        val at=inputData.getLong("at",0)
+        val db=app.tape
+        if (!app.allows(Module.FIRST) || System.currentTimeMillis()-at>3600000L || !db.claimPlanner(id,seq)) return@run Result.success()
+        try {
+            val secret=db.secret() ?: return@run Result.success()
+            val book=db.load(id)
+            val last=book.letters.lastOrNull() ?:return@run Result.success()
+            if (last.answer==null || last.outgoing || db.latest(id)!=seq || book.memory.marks[last.id]==Marking.EXCLUDE) return@run Result.success()
+            val plan=decision(api.receive(planFrame(book,at),secret){},id,at)
+            val idea=if(plan?.mode=="wake" && book.memory.enabled && app.allows(Module.MEMORY))
+                plan.takeIf { book.memoryItems().firstOrNull()?.canRecall==true }?.copy(source=last.id) else plan
+            if (app.allows(Module.FIRST) && idea!=null && db.add(idea,seq)) {
+                Wakes.schedule(app,idea)
+                db.setPlanningStatus(id,"One item added")
+            } else db.setPlanningStatus(id,"No new item")
+        } catch (e:Exception) {
+            if (!isStopped) db.setPlanningStatus(id,if (e is RequestIssue) e.human else "Couldn’t plan this time")
+        } finally { app.changed() }
+        Result.success()
+    }
+}
+
+// The worker reads real due items. The periodic sweep itself costs no inference.
+// Commit a claim before network I/O. An interrupted call is never rebilled by a restart.
+class AgendaWorker(ctx:Context, params:WorkerParameters):Worker(ctx,params) {
+    private val app=ctx.applicationContext as TallyApp
+    private val api=Transport(app.client)
+    override fun onStopped() { api.stop(); super.onStopped() }
+    override fun doWork():Result = run {
+        val db=app.tape
+        val now=System.currentTimeMillis()
+        val target=inputData.getString("item")
+        if(!app.allows(Module.SCHEDULE))return@run Result.success()
+        var retry=false
+        for(p in db.agenda(onlyDue=now).filter { target==null || target==it.id }.sortedBy { it.mode=="wake" }) {
+            if (isStopped || !app.allows(Module.SCHEDULE)) break
+            if (p.attempt>0) {
+                if (now-p.attempt>600000L) db.closePlan(p,"interrupted")
+                continue
+            }
+            if (p.mode=="alert") {
+                if (db.closePlan(p,"due")) Wakes.notify(app,p,false)
+                app.changed()
+                continue
+            }
+            if (p.mode!="wake" || app.meeting.value.active || !app.allows(Module.FIRST) || !db.awake(p.book) || db.currentId()!=p.book) continue
+            if (now-requireNotNull(p.due)>86400000L) { db.closePlan(p,"expired"); app.changed(); continue }
+            if (p.origin=="model" && nightEnd(now)>now) continue
+            val seq=db.latest(p.book)
+            val book=db.load(p.book)
+            if(p.source.isNotBlank()){
+                if(!app.allows(Module.MEMORY))continue
+                if(!book.memory.enabled || book.memoryItems().none{it.source.id==p.source && it.canRecall}){
+                    db.closePlan(p,"superseded");app.changed();continue
+                }
+            }
+            if(!app.allows(Module.FIRST))continue
+            val secret=db.secret()
+            if (secret==null || book.pending!=null) continue
+            val net=app.getSystemService(android.net.ConnectivityManager::class.java)
+            if (net.activeNetwork==null) { retry=true; continue }
+            if (!db.claim(p,now)) continue
+            try {
+                if (db.latest(p.book)!=seq || db.currentId()!=p.book || !db.awake(p.book) || isStopped ||
+                    (p.source.isNotBlank() && !app.allows(Module.MEMORY))) {
+                    db.closePlan(p,"superseded")
+                    continue
+                }
+                val request=followUp(book,p,now,app.allows(Module.MEMORY))
+                val msg=api.receive(request,secret){}.trim()
+                val last = book.visibleHistory().lastOrNull()
+                if (msg.startsWith("[PASS]") || !app.allows(Module.FIRST) || (p.source.isNotBlank() && !app.allows(Module.MEMORY))) db.closePlan(p,"quiet")
+                else if (app.allows(Module.NOTE_CHECK) && p.origin=="model" && !SpeechApi(app).worthSending(p.topic,last?.let { it.user+"\n"+it.answer }.orEmpty(),msg)) db.closePlan(p,"held")
+                else if (!isStopped && app.allows(Module.FIRST) && db.closePlan(p,"written",msg,seq,request.recalled)) Wakes.notify(app,p,true)
+            } catch (_:Exception) { db.closePlan(p,"failed") }
+            finally { app.changed() }
+        }
+        if(retry && target!=null && runAttemptCount<3) Result.retry() else Result.success()
+    }
+}
