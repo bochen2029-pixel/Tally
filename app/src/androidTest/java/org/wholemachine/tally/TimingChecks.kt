@@ -93,6 +93,7 @@ class TimingChecks {
         assertEquals(2,lines.size)
         assertEquals(seed,lines.first().jsonObject.getValue("content").jsonPrimitive.content)
         assertEquals(p.asLetter(),lines.last().jsonObject.getValue("content").jsonPrimitive.content)
+        ui.onNodeWithText("Read").assertIsDisplayed()
         shot("53-combined")
         ui.runOnIdle {
             vm.changeDraft("Another thought")

@@ -107,9 +107,16 @@ import androidx.compose.ui.graphics.asImageBitmap
                     contentPadding=PaddingValues(horizontal=21.dp,vertical=18.dp),verticalArrangement=Arrangement.spacedBy(24.dp,Alignment.Bottom)) {
                     if(waiting)item(key="waiting"){PartBubbles(book.queued)}
                     items(book.letters.asReversed(),key={it.id}) { e ->
+                        val body=e.answer ?: when {
+                            !e.canResume -> ""
+                            vm.sending -> vm.reply
+                            voice.mode.isNotEmpty() -> voice.answer
+                            else -> ""
+                        }
+                        val read=e.modelResponded(body.isNotBlank())
                         Column(Modifier.fillMaxWidth()) {
                             if(e.parts.isNotEmpty()){
-                                PartBubbles(e.parts,answered=e.answer!=null,abandoned=e.abandoned,considered=e.unanswered && e.pause?.basis!=Basis.REQUEST)
+                                PartBubbles(e.parts,read=read,abandoned=e.abandoned)
                                 Spacer(Modifier.height(12.dp))
                             }else if (!e.outgoing) {
                                 Box(Modifier.padding(start=30.dp).align(Alignment.End).clip(RoundedCornerShape(18.dp,18.dp,4.dp,18.dp))
@@ -124,13 +131,15 @@ import androidx.compose.ui.graphics.asImageBitmap
                                         if(e.user.isNotBlank())SelectionContainer { Text(e.user,color=if(e.abandoned) Muted else Ink,fontSize=16.sp,lineHeight=24.sp) }
                                     }
                                 }
-                                Spacer(Modifier.height(16.dp))
+                                MessageReceipt(read,Modifier.align(Alignment.End))
+                                Spacer(Modifier.height(8.dp))
                             }
                             if(e.unanswered) {
                                 PauseReceipt(vm,e,book.resting?.id==e.id,free,delayed==e.id)
                             } else if(e.abandoned) {
                                 Minor("Set aside · excluded from context",Modifier.align(Alignment.End))
                             } else if (e.answer!=null || (e.canResume && (vm.sending || voice.mode.isNotEmpty() || delayed==e.id))) {
+                                val words=remember(body,book.replies.removeEmDashes){book.replies.forReader(body)}
                                 Row(verticalAlignment=Alignment.CenterVertically) {
                                     val gesture=when {
                                         !motion -> Motion.STILL
@@ -155,11 +164,10 @@ import androidx.compose.ui.graphics.asImageBitmap
                                         Spacer(Modifier.weight(1f))
                                         val active=vm.playing==e.id
                                         Action(if(active)Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp,
-                                            if(active)"Stop audio" else "Read with Deepgram",free||active){vm.pauseDispatch();vm.read(e.id,e.answer)}
+                                            if(active)"Stop audio" else "Read with Deepgram",free||active){vm.pauseDispatch();vm.read(e.id,words)}
                                     }
                                 }
                                 Spacer(Modifier.height(7.dp))
-                                val body=e.answer ?: if(vm.sending) vm.reply else voice.answer
                                 if(body.isEmpty()) {
                                     LinearProgressIndicator(Modifier.width(42.dp).height(2.dp),color=Leaf,trackColor=Tint)
                                     if(vm.sending && vm.reviewStage.isNotEmpty())Minor(vm.reviewStage,Modifier.padding(top=6.dp))
@@ -169,7 +177,7 @@ import androidx.compose.ui.graphics.asImageBitmap
                                         TextButton(onClick={Delayed.cancel(vm.app,e.id)}){Text("Stop")}
                                     }
                                 }
-                                else SelectionContainer { Text(body,color=Ink,fontFamily=Serif,fontSize=18.sp,lineHeight=28.sp) }
+                                else SelectionContainer { Text(words,color=Ink,fontFamily=Serif,fontSize=18.sp,lineHeight=28.sp) }
                             } else if(e.canResume) {
                                 Minor(e.failure ?: "This exchange was interrupted. It won’t resend automatically.",color=Clay)
                                 Row(verticalAlignment=Alignment.CenterVertically) {

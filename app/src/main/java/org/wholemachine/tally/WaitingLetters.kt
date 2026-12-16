@@ -18,7 +18,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 
-@Composable fun PartBubbles(parts:List<String>,answered:Boolean=false,abandoned:Boolean=false,considered:Boolean=false) {
+@Composable fun MessageReceipt(read:Boolean,modifier:Modifier=Modifier) {
+    val color=if(read)Leaf else Muted
+    Row(modifier.padding(end=4.dp,top=4.dp),verticalAlignment=Alignment.CenterVertically){
+        Icon(if(read)Icons.Outlined.DoneAll else Icons.Outlined.Done,null,Modifier.size(18.dp),tint=color)
+        Text(if(read)"Read" else "Saved on phone",Modifier.padding(start=4.dp),fontSize=12.sp,
+            lineHeight=16.sp,color=color,fontWeight=if(read)FontWeight.Medium else FontWeight.Normal)
+    }
+}
+
+@Composable fun PartBubbles(parts:List<String>,read:Boolean=false,abandoned:Boolean=false) {
     Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(5.dp)) {
         parts.forEach { words ->
             Box(Modifier.padding(start=29.dp).clip(RoundedCornerShape(18.dp,18.dp,4.dp,18.dp))
@@ -26,16 +35,7 @@ import kotlinx.coroutines.delay
                 SelectionContainer{Text(words,color=if(abandoned)Muted else Ink,fontSize=16.sp,lineHeight=24.sp)}
             }
         }
-        Row(Modifier.padding(end=5.dp),verticalAlignment=Alignment.CenterVertically){
-            val label=when{
-                abandoned->"Saved on phone"
-                answered->"Reply received"
-                considered->"Timing decided"
-                else->"Saved on phone"
-            }
-            Icon(if(answered)Icons.Outlined.DoneAll else Icons.Outlined.Done,null,Modifier.size(16.dp),tint=if(answered)Leaf else Muted)
-            Text(label,Modifier.padding(start=5.dp),fontSize=12.sp,color=Muted)
-        }
+        MessageReceipt(read)
     }
 }
 

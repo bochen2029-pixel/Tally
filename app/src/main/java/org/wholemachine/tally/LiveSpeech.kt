@@ -138,7 +138,7 @@ class Phraser(private val publish:(String)->Unit) {
 
 // One bidirectional socket for a response. Model read, synthesis, and playback
 // each run independently, so a slow speaker cannot back-pressure the LLM reader.
-class LiveSpeaker(private val app:TallyApp,private val key:String) : WebSocketListener() {
+class LiveSpeaker(private val app:TallyApp,private val key:String,private val style:ReplySettings=ReplySettings()) : WebSocketListener() {
     private val pieces=LinkedBlockingQueue<String>()
     private val sounds=LinkedBlockingQueue<ByteString>(1024)
     private val ack=Semaphore(0)
@@ -181,7 +181,8 @@ class LiveSpeaker(private val app:TallyApp,private val key:String) : WebSocketLi
         var ws:WebSocket?=null
         val pending=ArrayDeque<Pair<Long,Int>>()
         try {
-            val phraser=Phraser { part ->
+            val phraser=Phraser { raw ->
+                val part=style.forReader(raw)
                 if(failed || stopped)throw InterruptedException()
                 if(ws==null) {
                     ws=app.socket(Request.Builder()

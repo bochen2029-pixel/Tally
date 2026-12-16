@@ -50,6 +50,56 @@ class ReplyChecks {
         db.configure("typed","0")
         app.changed()
     }
+    @Test fun singleMessageAndPunctuation(){
+        app.switches.save(emptySet())
+        app.styleCase=false
+        db.setServiceKey("deepgram","test-voice")
+        db.configure("typed","1")
+        app.phrases.clear()
+        val vm=ui.runOnIdle{ViewModelProvider(ui.activity)[HomeModel::class.java]}
+        val id=db.settings(null,vm.seed,"test-chat","Tally")
+        db.replySettings(id,ReplySettings(LengthMode.AUTO))
+        app.changed()
+        fun ready()=vm.book?.id==id && vm.page==Page.CHAT && !vm.busy && !vm.sending && vm.playing==null
+        waitFor{ready()}
+        fun selectDashSetting(){
+            icon("Settings")
+            tap("Reply style")
+            val toggle=ui.onNodeWithContentDescription("Remove em dashes")
+            toggle.performScrollTo()
+            icon("Remove em dashes")
+        }
+        selectDashSetting()
+        ui.onNodeWithContentDescription("Remove em dashes").assertIsOn()
+        shot("71-punctuation")
+        tap("Save reply style")
+        waitFor{ready() && vm.book!!.replies.removeEmDashes}
+        val calls=app.chatCalls
+        ui.onNodeWithTag("letter").performTextInput("hi")
+        icon("Send")
+        waitFor{ready() && vm.book!!.letters.singleOrNull()?.answer!=null}
+        val raw="Hi — what’s on your mind?"
+        val visible="Hi, what’s on your mind?"
+        assertEquals(calls+1,app.chatCalls)
+        assertEquals(raw,db.load(id).letters.single().answer)
+        assertEquals(listOf(visible),app.phrases.toList())
+        ui.onNodeWithText("Read").assertIsDisplayed()
+        ui.onNodeWithText(visible).assertIsDisplayed()
+        ui.onNodeWithText(raw).assertDoesNotExist()
+        ui.runOnIdle { androidx.core.view.WindowCompat.getInsetsController(ui.activity.window,ui.activity.window.decorView).hide(androidx.core.view.WindowInsetsCompat.Type.ime()) }
+        Thread.sleep(1900)
+        shot("72-read")
+        ui.activityRule.scenario.recreate()
+        text(visible)
+        ui.onNodeWithText("Read").assertIsDisplayed()
+        selectDashSetting()
+        tap("Save reply style")
+        waitFor{ready() && !vm.book!!.replies.removeEmDashes}
+        ui.onNodeWithText(raw).assertIsDisplayed()
+        assertEquals(calls+1,app.chatCalls)
+        assertEquals(vm.seed,db.load(id).prompt)
+        assertTrue(db.checkChain()>0)
+    }
     @Test fun reviewAndRecover(){
         app.switches.save(emptySet())
         db.setServiceKey("jev","test-evaluator")
@@ -69,6 +119,7 @@ class ReplyChecks {
         shot("41-length")
         tap("Next example")
         text("Walk me through")
+        ui.onNodeWithText("Observe").performScrollTo()
         tap("Observe")
         ui.onNodeWithText("Time for JEV").performScrollTo()
         shot("42-observe")

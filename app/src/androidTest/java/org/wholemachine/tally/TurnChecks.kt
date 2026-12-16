@@ -85,6 +85,8 @@ class TurnChecks {
         assertEquals(firstCalls,app.chatCalls)
         assertEquals(Basis.REQUEST,local.pause?.basis)
         assertTrue(local.unanswered)
+        ui.onNodeWithText("Saved on phone").assertIsDisplayed()
+        ui.onNodeWithText("Read").assertDoesNotExist()
         assertNull(vm.book!!.pending)
         assertNotNull(send("Which shop did we settle on?").answer)
         assertFalse(app.lastBody.contains("No reply needed."))
@@ -94,6 +96,7 @@ class TurnChecks {
         assertTrue(app.timingBody.contains(seed))
         assertFalse(app.timingJevBody.contains(seed))
         assertEquals(beforeJev+1,app.timingChecks)
+        ui.onAllNodesWithText("Read").onLast().assertIsDisplayed()
         shot("63-quiet")
         assertTrue(db.load(id).resting!=null)
         val check=app.timingCalls

@@ -183,7 +183,7 @@ class VoiceService: Service() {
                 app.changed()
                 val speakNow=app.allows(Module.OUTPUT) && db.setting("speak")=="1"
                 val speaker=if(speakNow)
-                    db.serviceKey("deepgram")?.let { LiveSpeaker(app,it) } else null
+                    db.serviceKey("deepgram")?.let { LiveSpeaker(app,it,b.replies) } else null
                 live=speaker
                 val monitor=if(speaker!=null && app.allows(Module.OVERLAP) && db.setting("interrupt")=="1") {
                     db.serviceKey("deepgram")?.let{ key ->
@@ -233,7 +233,7 @@ class VoiceService: Service() {
                         monitoring=false
                         val output=Aura(app)
                         aura=output
-                        try { output.play(result.text) }
+                        try { output.play(b.replies.forReader(result.text)) }
                         catch(_:Exception) {
                             if(!closing && !output.started) {
                                 status("Speech unavailable · reply saved as text")

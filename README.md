@@ -2,9 +2,9 @@
 
 **Write to an AI today, pick up the conversation tomorrow, and see which earlier letters came back.** Tally keeps each correspondence in SQLite on your Android phone. You choose the voice, decide what stays in context and can look at the exact text before you send it.
 
-**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.5.0/Tally-0.5.0.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.5.0/Tally-0.5.0.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.5.0)
+**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.5.1/Tally-0.5.1.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.5.1/Tally-0.5.1.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.5.1)
 
-Android 8 or newer · Version 0.5.0 · MIT-licensed source
+Android 8 or newer · Version 0.5.1 · MIT-licensed source
 
 | A voice of your own | A remembered detail | Room for quiet |
 | :---: | :---: | :---: |
@@ -23,13 +23,15 @@ Android 8 or newer · Version 0.5.0 · MIT-licensed source
 
 ## Start on your phone
 
-1. Download **Tally-0.5.0.apk** or extract it from **Tally-0.5.0.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
+1. Download **Tally-0.5.1.apk** or extract it from **Tally-0.5.1.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
 2. Open the APK in Downloads. If Android asks, allow installation from that source and turn the permission off again afterward.
 3. Bring your own [Refuseless API key](https://docs.refuseless.com/quickstart) for chat. Each person should use their own account. Your phone sends selected context directly to the provider and its [usage charges](https://refuseless.com/pricing) apply. You don’t need a VM, VPN or personal server.
 
 Deepgram adds dictation and spoken replies. TypeSafe JEV can check selected decisions. Both are optional and use separate credentials. You can build and test the app without any keys.
 
-**New in 0.5.0** · Tally can wait for the rest of a thought or leave a goodnight unanswered. Try **Settings → Reply style → Room for quiet**. The feature starts off and can make extra paid requests. The [illustrated guide](docs/Tally-Phone-Guide.pdf) covers it on pages 13–15.
+**New in 0.5.1** · Even a single “hi” has a receipt. One check means saved on your phone. Two green checks and **Read** mean a reply started or the model chose a pause or quiet ending. Auto passes simple greetings through unchanged.
+
+Prefer fewer dashes? Turn on **Settings → Reply style → Remove em dashes**, then tap **Save reply style**. This local setting changes how this profile’s replies appear in chat and sound in speech. It works on earlier replies too. Your own messages, original tape and prompt stay unchanged. See pages 2 and 8 of the [phone guide](docs/Tally-Phone-Guide.pdf).
 
 ## Try a conversation
 
@@ -48,7 +50,7 @@ The optional TypeSafe JEV reply review starts off. **Observe** checks a finished
 
 Choose a timing under **Settings → Reply style → Give me a moment**. Immediate sends as usual. Short pause gives you four seconds to add another part, or eight after a phrase like “one more thing…”. Manual waits for an explicit send. Tap **+** to add each part, the pencil to edit them together or **Send now** to finish. **Send all** includes your unfinished draft.
 
-Typing or leaving chat pauses the countdown. The phone holds parts locally for the current profile. One check means the text is saved on the phone. Two mean a reply arrived. The provider receives one message with blank lines between parts. Photos and hands-free turns keep their usual timing.
+Typing or leaving chat pauses the countdown. The phone holds parts locally for the current profile. The parts share one receipt. The provider receives one message with blank lines between parts. Photos and hands-free turns keep their usual timing.
 
 ### Room for quiet
 

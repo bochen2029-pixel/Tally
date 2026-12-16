@@ -8,21 +8,22 @@ enum class ReviewMode(val title:String) { OFF("Off"), OBSERVE("Observe"), FIRST(
 data class ReplySettings(val length:LengthMode=LengthMode.ORIGINAL,val review:ReviewMode=ReviewMode.OFF,
                          val threshold:Int=95,val deadline:Int=750,val speech:Boolean=false,val weak:Boolean=false,
                          val timing:MessageTiming=MessageTiming.INSTANT,
-                         val chooseTurn:Boolean=false,val checkTurn:Boolean=false) {
-    val packed get()=listOf(length.name,review.name,threshold,deadline,speech,weak,timing.name,chooseTurn,checkTurn).joinToString("|")
+                         val chooseTurn:Boolean=false,val checkTurn:Boolean=false,val removeEmDashes:Boolean=false) {
+    val packed get()=listOf(length.name,review.name,threshold,deadline,speech,weak,timing.name,chooseTurn,checkTurn,removeEmDashes).joinToString("|")
     companion object {
         fun read(raw:String?,standard:Boolean=false):ReplySettings {
             if(raw==null)return ReplySettings(if(standard)LengthMode.AUTO else LengthMode.ORIGINAL)
             return runCatching {
                 val p=raw.split('|')
-                require(p.size in listOf(6,7,9))
+                require(p.size in listOf(6,7,9,10))
                 val t=p[2].toInt()
                 val d=p[3].toInt()
                 require(t in 80..99 && d in listOf(250,750,1500))
                 ReplySettings(LengthMode.valueOf(p[0]),ReviewMode.valueOf(p[1]),t,d,
                     p[4].toBooleanStrict(),p[5].toBooleanStrict(),
                     p.getOrNull(6)?.let{MessageTiming.valueOf(it)} ?:MessageTiming.INSTANT,
-                    p.getOrNull(7)?.toBooleanStrict() ?:false,p.getOrNull(8)?.toBooleanStrict() ?:false)
+                    p.getOrNull(7)?.toBooleanStrict() ?:false,p.getOrNull(8)?.toBooleanStrict() ?:false,
+                    p.getOrNull(9)?.toBooleanStrict() ?:false)
             }.getOrDefault(ReplySettings())
         }
     }
@@ -38,7 +39,8 @@ enum class Pace(val title:String,val cue:String) {
 data class StyleDecision(val pace:Pace,val reason:String)
 private val specified=Regex("""(?i)\b(?:keep (?:it|this|that|your (?:reply|answer)s?) (?:short|brief|concise)|briefly|quick answer|in brief|(?:a|one|two|three|\d+) (?:short )?(?:sentence|paragraph|word|line|bullet)s?|short (?:answer|repl(?:y|ies)|version)|concise|yes or no|no explanation|no need to elaborate|only (?:say|reply|answer)|just (?:the |give me the )?(?:answer|number)|go deep(?:er)?|in (?:great |more |full )?detail|detailed|in depth|step by step|take your time|long (?:reply|answer|version)|expand on|don't (?:be brief|keep it short)|return only|exactly|verbatim|json|yaml|csv|haiku|sonnet|translate|code only)\b""")
 private val company=Regex("""(?i)\b(?:just (?:listen|sit with|hear me|be here|venting)|no advice|no solutions|don['’]t (?:want|need|give me) (?:any |your )?advice|don['’]t (?:try to )?fix (?:it|this)|only need you to listen|let me vent)\b""")
-private val greeting=Regex("""(?i)^(?:(?:hey|hi|hello)(?: tally)?|good (?:night|morning|evening)|thanks(?: a lot)?|thank you|okay|got it|fair enough|that's it|lol|haha|yeah|yep|nope|right|really|why|and then|how so|are you sure)[\p{P}\s]*$""")
+private val greeting=Regex("""(?i)^(?:hey|hi|hello|good (?:night|morning|afternoon|evening))(?:[,!\s]+tally)?[\p{P}\s]*$""")
+private val quick=Regex("""(?i)^(?:thanks(?: a lot)?|thank you|okay|got it|fair enough|that's it|lol|haha|yeah|yep|nope|right|really|why|and then|how so|are you sure)[\p{P}\s]*$""")
 private val explore=Regex("""(?i)\b(?:brainstorm|trade[ -]?offs|pros and cons|compare and contrast|walk me through|think (?:it|this|that) through|design a plan|unpack|help me weigh|what are the implications|explore (?:the|this)|hash (?:this|it) out|weigh the options|break (?:this|it) down)\b""")
 private val shortPreference=Regex("""(?i)\b(?:let's (?:talk in |keep (?:our )?)short replies|(?:from now on|going forward|generally|always)[, ]+(?:please )?(?:be (?:brief|concise)|keep (?:it|(?:your )?(?:answers|replies)) (?:short|brief))|i (?:usually |generally )?prefer (?:brief|short|concise) (?:answers|replies))\b""")
 private val longPreference=Regex("""(?i)\b(?:i (?:generally |usually )?prefer (?:long|detailed|in.depth) (?:replies|answers)|(?:from now on|going forward|always)[, ]+(?:please )?(?:go (?:into detail|deep)|give (?:me )?detailed (?:answers|replies)))\b""")
@@ -59,7 +61,8 @@ fun chooseStyle(book:LetterBook,base:Frame,mode:LengthMode,spoken:Boolean=false,
     if(company.containsMatchIn(text))return choose(Pace.LISTEN,"You asked for company or space.")
     if(mode==LengthMode.BRIEF)return choose(Pace.SHORT,"Your default for this profile.")
     if(mode==LengthMode.DETAILED)return choose(Pace.LONG,"Your default for this profile.")
-    if(greeting.matches(text))return choose(Pace.SHORT,"A quick exchange.")
+    if(greeting.matches(text))return choose(Pace.FREE,"A greeting needs no extra guidance.")
+    if(quick.matches(text))return choose(Pace.SHORT,"A quick exchange.")
     if(explore.containsMatchIn(text) || (text.count{it=='?'}>=2 && text.length>98))
         return choose(Pace.LONG,"The question invites exploration.")
     // Prefer explicit ongoing directions. Only a local enum can cross the window.

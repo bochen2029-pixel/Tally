@@ -463,7 +463,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                 if(api.stopped)throw RequestIssue("Reply stopped.")
                 val speaker=if(latest?.typed==true && app.allows(Module.OUTPUT)) runCatching {
                     withContext(io){db.serviceKey("deepgram")}?.let{
-                        LiveSpeaker(app,it).also{ s->live=s;playing=id }
+                        LiveSpeaker(app,it,record.replies).also{ s->live=s;playing=id }
                     }
                 }.getOrNull() else null
                 val request=withContext(io) {

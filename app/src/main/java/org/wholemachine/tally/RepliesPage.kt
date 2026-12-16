@@ -98,6 +98,9 @@ private val samples=listOf(
             }
             Spacer(Modifier.height(11.dp))
             Minor("Examples run on this phone. When needed, a short cue goes before your message for one request. The saved letter and the system prompt stay unchanged.")
+            Spacer(Modifier.height(12.dp))
+            Permission("Remove em dashes","Use commas or spaces in replies and speech. Applies to earlier chat too. The original stays on the tape.",
+                true,opts.removeEmDashes){update(opts.copy(removeEmDashes=it))}
             Spacer(Modifier.height(21.dp))
             HorizontalDivider(color=Rule)
             Spacer(Modifier.height(22.dp))
@@ -157,7 +160,7 @@ private val samples=listOf(
                     MessageTiming.PAUSE -> "Tap + to add each part. After 4 seconds Tally gets them together. An unfinished thought gets 8 seconds. Typing again or leaving chat pauses the countdown."
                     MessageTiming.MANUAL -> "Tap + to add each part. Tap Send now when you’re ready. Nothing goes to the model while the parts are waiting."
                 })
-            if(opts.timing!=MessageTiming.INSTANT && app.allows(Module.TIMING)) {
+            if(app.allows(Module.TIMING)) {
                 Spacer(Modifier.height(13.dp))
                 Column(Modifier.fillMaxWidth().clip(fieldShape).background(Tint).padding(15.dp)){
                     Row(verticalAlignment=Alignment.CenterVertically){
@@ -167,10 +170,10 @@ private val samples=listOf(
                     Spacer(Modifier.height(7.dp))
                     Row(verticalAlignment=Alignment.CenterVertically){
                         Icon(Icons.Outlined.DoneAll,null,Modifier.size(17.dp),tint=Leaf)
-                        Minor("Reply received",Modifier.padding(start=9.dp),Leaf)
+                        Minor("Read",Modifier.padding(start=9.dp),Leaf)
                     }
                     Spacer(Modifier.height(8.dp))
-                    Minor("The parts count as one exchange. Review and edit them together before sending.")
+                    Minor("Two green checks mean a reply started or the model chose to wait or stay quiet. A local request for silence keeps one check.")
                 }
             }
             TurnSettings(vm,opts,::update)

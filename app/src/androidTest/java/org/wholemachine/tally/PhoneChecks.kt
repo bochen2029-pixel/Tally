@@ -76,6 +76,7 @@ class PhoneChecks {
         ui.onNodeWithTag("letter").performTextInput("Are you sure?")
         ui.onNodeWithContentDescription("Send").assertIsEnabled().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         awaitText("rejected the key")
+        ui.onNodeWithText("Saved on phone").assertIsDisplayed()
         screen("10-retry")
         app.failed=false
         ui.onNodeWithText("Retry").assertIsEnabled().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)

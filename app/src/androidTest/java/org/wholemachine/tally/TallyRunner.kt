@@ -181,6 +181,7 @@ class Fixtures:TallyApp() {
                     }
                     root.containsKey("response_format")->"""{"action":"revisit","topic":"The clock","minutes":1440}"""
                     last is JsonArray->"A photo made it through."
+                    last.jsonPrimitive.content=="hi"->"Hi — what’s on your mind?"
                     last.jsonPrimitive.content.startsWith("This is a private scheduled check")->"Did he come back?"
                     last.jsonPrimitive.content=="Perfect. Good night, Tally."->"Good night. I’ll leave the light on over the shelves."
                     last.jsonPrimitive.content.endsWith("Which name would suit a bookshop in a railway station?")->"The Last Platform. You could leave the opening hours on a departures board."
