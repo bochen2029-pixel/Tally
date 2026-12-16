@@ -21,6 +21,8 @@ open class TallyApp : Application(), androidx.work.Configuration.Provider {
     @Synchronized fun changed() { revision.value += 1 }
     val tape by lazy { Tape(this) }
     val records by lazy { RecordCache(tape) }
+    val go by lazy { GoStore(this) }
+    val browsers by lazy { KernelSessions(this) }
     val historyLane=HistoryLane()
     val reviewer by lazy { ReplyReviewer(this) }
     val meetings by lazy { MeetingVault(this) }

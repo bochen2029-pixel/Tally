@@ -28,6 +28,8 @@ import kotlinx.coroutines.*
 import android.content.Context
 
 enum class Module(val title:String,val detail:String) {
+    BROWSER("Kernel browser","Open a temporary hosted browser after approval. Cleanup still runs with this switch off."),
+    GO("Correspondence Go","Open the board and allow moves for a game you start. Turning this off stops new calls. The clock keeps running."),
     PHOTO("Photo input","Attach a picture to a letter."),
     SEARCH("Web search","Allow explicit searches with a direct DeepSeek key. Enable per profile in Web access."),
     RECORDS("My records","Search this profile’s selected records on the phone and review excerpts before sharing."),

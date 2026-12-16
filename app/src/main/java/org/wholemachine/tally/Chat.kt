@@ -58,7 +58,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     PhotoListening(vm,book,clear && !meeting.active && !vm.busy && !vm.sending && vm.playing==null && delayed==null)
     val waiting=book.queued.isNotEmpty() && !vm.sending
     val personal=vm.app.allows(Module.RECORDS) && vm.photo==null && !waiting && recordQuestion(vm.draft)
-    val grouping=!personal && vm.timing!=MessageTiming.INSTANT && vm.photo==null && (waiting || requestedWeb(vm.draft)==null)
+    val playGo=!waiting && vm.photo==null && vm.app.allows(Module.GO) && wantsGo(vm.draft)
+    val useBrowser=!waiting && vm.photo==null && vm.app.allows(Module.BROWSER) && browserInvitation(vm.draft)!=null
+    val grouping=!useBrowser && !playGo && !personal && vm.timing!=MessageTiming.INSTANT && vm.photo==null && (waiting || requestedWeb(vm.draft)==null)
     LaunchedEffect(fullPhoto,sky) {if(fullPhoto!=null || sky!=null)vm.pauseDispatch()}
     val mic=rememberMicrophone(vm)
     val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(vm::photo) }
@@ -196,7 +198,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                                     }
                                 }
                                 else SelectionContainer { Text(formatted.subSequence(0,words.length),color=Ink,fontFamily=Serif,fontSize=18.sp,lineHeight=28.sp) }
-                                if(e.webRefs.isNotEmpty() && words==full)WebLinks(e.webRefs)
+                                if(e.webRefs.isNotEmpty() && words==full)WebLinks(e.webRefs,e.browserTurn)
                                 if(e.recordRefs.isNotBlank() && vm.app.allows(Module.RECORDS) && words==full){
                                     TextButton(enabled=free,onClick={vm.openRecords(refs=e.recordRefs)}){
                                         Icon(Icons.Outlined.FolderOpen,null,Modifier.size(17.dp))
@@ -212,7 +214,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                             } else if(e.canResume) {
                                 Minor(e.failure ?: "This exchange was interrupted. It won’t resend automatically.",color=Clay)
                                 Row(verticalAlignment=Alignment.CenterVertically) {
-                                    if(e.recordRefs.isBlank())TextButton(onClick={vm.send(true)},enabled=free) { Text("Retry") }
+                                    if(e.recordRefs.isBlank() && !e.browserTurn)TextButton(onClick={vm.send(true)},enabled=free) { Text("Retry") }
                                     TextButton(onClick=vm::editFailed,enabled=free) { Text("Edit message") }
                                 }
                             }
@@ -244,7 +246,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
         if(voice.mode.isNotEmpty() || voice.status.isNotBlank()) VoiceBanner(vm,voice)
         if(!pending && !waiting && attached==null && !vm.sending && !vm.app.switches.plain){
             val intent=remember(vm.draft){requestedWeb(vm.draft)}
-            if(personal){
+            if(useBrowser){
+                Minor("Open Kernel setup · Review before starting",Modifier.padding(horizontal=edge,vertical=7.dp),Leaf)
+            }else if(playGo){
+                Minor("Open the Go board · No chat request",Modifier.padding(horizontal=edge,vertical=7.dp),Leaf)
+            }else if(personal){
                 Row(Modifier.fillMaxWidth().clickable(enabled=free){vm.openRecords()}.padding(horizontal=edge,vertical=9.dp),
                     verticalAlignment=Alignment.CenterVertically){
                     Icon(Icons.Outlined.FolderOpen,null,Modifier.size(17.dp),tint=Leaf)

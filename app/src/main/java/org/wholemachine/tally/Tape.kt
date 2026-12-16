@@ -10,7 +10,7 @@ import java.util.UUID
  * preferences and unsent drafts live in a separate table in the same transaction.
  * Unlike a desktop Tape file this layout works with API 26's built-in SQLite.
  */
-class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(context, name, null, 3) {
+class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(context, name, null, 4) {
     init { setWriteAheadLoggingEnabled(true) }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -43,6 +43,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         db.execSQL("CREATE TABLE local (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
         addMemory(db)
         createRecordCache(db)
+        createGoGames(db)
     }
 
     // v2 is additive. Never rebuild the immutable tape or its hash chain.
@@ -55,9 +56,10 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
             PRIMARY KEY(book,reply,source))""")
     }
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
-        check(old in 1..2 && new==3)
+        check(old in 1..3 && new==4)
         if(old<2)addMemory(db)
         if(old<3)createRecordCache(db)
+        if(old<4)createGoGames(db)
     }
     private fun <T> edit(block: SQLiteDatabase.() -> T): T {
         val db = writableDatabase
@@ -123,7 +125,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
     fun configure(k:String,v:String)=edit { put("option/$k",v) }
     fun serviceKey(k:String) = setting(k)?.takeIf { it.isNotBlank() }?.let(KeyVault::open)
     fun setServiceKey(k:String,v:String) {
-        require(k=="deepgram" || k=="jev")
+        require(k=="deepgram" || k=="jev" || k.matches(Regex("kernel/[a-f0-9-]{36}")))
         require(v.isBlank() || validKey(v))
         configure(k, if(v.isBlank()) "" else KeyVault.seal(v))
     }
@@ -203,13 +205,14 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         val versions = mutableListOf<String>()
         var started = 0L
         readableDatabase.rawQuery(
-            """SELECT kind,turn_id,body,stamped_ms,photo,zone.v,parts.v,decision.v,recordings.v,web.v,docs.v FROM tape
+            """SELECT kind,turn_id,body,stamped_ms,photo,zone.v,parts.v,decision.v,recordings.v,web.v,docs.v,browser.v FROM tape
                 LEFT JOIN local zone ON zone.k=('offset/'||seq)
                 LEFT JOIN local parts ON parts.k=('parts/'||turn_id)
                 LEFT JOIN local decision ON decision.k=('turn/'||turn_id)
                 LEFT JOIN local recordings ON recordings.k=('recordings/'||turn_id)
                 LEFT JOIN local web ON web.k=('web/'||turn_id)
                 LEFT JOIN local docs ON docs.k=('docs/'||turn_id)
+                LEFT JOIN local browser ON browser.k=('browser/'||turn_id)
                 WHERE book=? AND kind NOT IN ('plan','closed') ORDER BY seq""", arrayOf(id)
         ).use { rows ->
             while (rows.moveToNext()) {
@@ -222,7 +225,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
                         versions.add(body)
                     }
                     "ask" -> history.add(Exchange(turn, body, photo=rows.getString(4).ifEmpty { null },
-                        generation=versions.size,parts=splitLetter(body,rows.getString(6)),pause=Pause.read(rows.getString(7)),recordRefs=rows.getString(10).orEmpty()))
+                        generation=versions.size,parts=splitLetter(body,rows.getString(6)),pause=Pause.read(rows.getString(7)),recordRefs=rows.getString(10).orEmpty(),browserTurn=rows.getString(11)!=null))
                     "outreach" -> history.add(Exchange(turn,"",answer=body,outgoing=true,posted=rows.getLong(3),offset=rows.getString(5),generation=versions.size))
                     else -> {
                         val at = history.lastIndex
@@ -341,7 +344,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
     }
 
     fun begin(id: String, turn: String, text: String, retry: Boolean, keepDraft: String = "", photo: String? = null,
-              waiting:List<String> = emptyList(), extra:String="",recordRefs:String="") = edit {
+              waiting:List<String> = emptyList(), extra:String="",recordRefs:String="",browserTurn:Boolean=false) = edit {
         val tail = tail(id)
         check(loadParts(getValue("hold/$id"))==waiting)
         if (retry) {
@@ -361,6 +364,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
             }
             record(id,turn,"ask","me",text,photo.orEmpty())
             if(recordRefs.isNotEmpty())put("docs/$turn",recordRefs)
+            if(browserTurn)put("browser/$turn","1")
         }
         put("draft/$id",keepDraft)
     }

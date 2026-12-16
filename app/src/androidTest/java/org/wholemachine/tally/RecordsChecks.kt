@@ -65,11 +65,11 @@ class RecordsChecks {
             val count=old.checkChain()
             val base=old.writableDatabase
             // Reproduce the previous release's layout inside this disposable test database.
-            for(table in listOf("record_item","record_owner","record_stream"))base.execSQL("DROP TABLE "+table)
+            for(table in listOf("record_item","record_owner","record_stream","go_games"))base.execSQL("DROP TABLE "+table)
             base.version=2
             old.close()
             val upgraded=Tape(app,name)
-            assertEquals(3,upgraded.readableDatabase.version)
+            assertEquals(4,upgraded.readableDatabase.version)
             assertEquals(count,upgraded.checkChain())
             assertEquals("A thought",upgraded.load(b).draft)
             assertEquals("Hi.",upgraded.load(b).letters.single().answer)

@@ -127,6 +127,7 @@ import kotlinx.coroutines.*
                 if(vm.app.allows(Module.MEMORY))Options("Memory",
                     if(vm.book?.memory?.enabled==true)"Long memory on · inspect earlier letters" else "Choose what this profile can recall",
                     Icons.Outlined.Bookmarks){vm.openMemory()}
+                if(vm.app.allows(Module.BROWSER))Options("Kernel browser","Temporary cloud browser · Your own key",Icons.Outlined.Public){vm.openBrowser()}
                 if(vm.app.allows(Module.RECORDS))Options("Connected records","Gmail, Calendar and Google Tasks · Composio",Icons.Outlined.FolderOpen){vm.openRecords(setup=true)}
                 Options("Circuit breakers","Text only and individual feature switches",Icons.Outlined.Tune){vm.page=Page.CONTROLS}
                 if(vm.app.allows(Module.MEETING))Options("Meeting preferences","Invitations, participation and initiative",Icons.Outlined.Forum){vm.page=Page.MEETING_OPTIONS}
@@ -215,6 +216,8 @@ import kotlinx.coroutines.*
                 Spacer(Modifier.height(19.dp)); Label("Profiles")
                 Spacer(Modifier.height(9.dp))
                 Minor("Each profile has its own prompt, letters, memory, meetings, Agenda and connected records. Chat and voice keys are shared.")
+                if(vm.app.allows(Module.BROWSER))Options("Kernel browser","Open a temporary browser",Icons.Outlined.Public){vm.openBrowser()}
+                if(vm.app.allows(Module.GO))Options("Correspondence Go","Play, review or open an SGF",Icons.Outlined.GridOn){vm.openGo()}
                 if(vm.app.allows(Module.RECORDS))Options("My records","Search saved sources and Agenda",Icons.Outlined.FolderOpen){vm.openRecords()}
                 if(vm.app.allows(Module.MEMORY))Options("Memory","Review the open profile",Icons.Outlined.Bookmarks){vm.openMemory()}
                 Spacer(Modifier.height(15.dp))

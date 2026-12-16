@@ -113,7 +113,7 @@ import androidx.compose.ui.window.*
     }
 }
 
-@Composable fun WebLinks(refs:String){
+@Composable fun WebLinks(refs:String,browser:Boolean=false){
     val items=remember(refs){references(refs)}
     if(items.isEmpty())return
     var open by remember {mutableStateOf(false)}
@@ -127,8 +127,8 @@ import androidx.compose.ui.window.*
         Column(Modifier.fillMaxSize().background(Paper).safeDrawingPadding()){
             Header("Web sources",{open=false})
             Column(Modifier.verticalScroll(rememberScrollState()).padding(edge)){
-                Label("Retrieved through DeepSeek")
-                Minor("Tap a link to open it in your browser. The list shows sources retrieved for this answer.",Modifier.padding(vertical=10.dp))
+                Label(if(browser)"Read in Kernel · site only" else "Retrieved through DeepSeek")
+                Minor(if(browser)"Only the site address was saved. The temporary browser was closed." else "Tap a link to open it in your browser. The list shows sources retrieved for this answer.",Modifier.padding(vertical=10.dp))
                 if(issue)Minor("No browser could open that link.",color=Clay)
                 items.forEachIndexed{i,item->
                     HorizontalDivider(color=Rule)

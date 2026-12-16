@@ -45,6 +45,7 @@ class MainActivity:ComponentActivity() {
             intent.action=Intent.ACTION_MAIN
         }
         enableEdgeToEdge()
+        if((application as TallyApp).allows(Module.GO))vm.openGoBook=intent.getStringExtra("go_book")
         if (intent.getBooleanExtra("agenda",false) && (application as TallyApp).allows(Module.SCHEDULE)) vm.openAgenda=true
         if (intent.getBooleanExtra("meeting",false) && (application as TallyApp).allows(Module.MEETING)) vm.openMeeting=true
         setContent { Home(vm) }
@@ -56,6 +57,7 @@ class MainActivity:ComponentActivity() {
             if(vm.book!=null)vm.page=Page.CHAT
         }
         vm.resume(intent.getBooleanExtra("agenda",false))
+        intent.getStringExtra("go_book")?.let{vm.openGo(it)}
         if(intent.getBooleanExtra("meeting",false) && vm.app.allows(Module.MEETING)) {
             if(vm.book!=null)vm.page=Page.MEET else vm.openMeeting=true
         }
@@ -68,7 +70,7 @@ class MainActivity:ComponentActivity() {
         vm.stopPhotoListening()
         vm.pauseDispatch()
         vm.app.visibleChat=null
-        vm.app.command.value?.takeIf{it.photo!=null || it.invite!=null || it.meetingFocus!=null}?.let{vm.app.command.compareAndSet(it,null)}
+        vm.app.command.value?.takeIf{it.browser!=null || it.go || it.photo!=null || it.invite!=null || it.meetingFocus!=null}?.let{vm.app.command.compareAndSet(it,null)}
         if(vm.app.meeting.value.session?.brief?.plan?.maySpeak==true)MeetingService.send(vm.app,MeetingService.MUTE)
         super.onPause()
     }
@@ -117,6 +119,8 @@ private val nightColors = darkColorScheme(
                     page==Page.CHAT && vm.book!=null -> Chat(vm)
                     page==Page.PROMPT -> EditPrompt(vm)
                     page==Page.AGENDA -> Agenda(vm)
+                    page==Page.GO && vm.book!=null ->GoPage(vm)
+                    page==Page.BROWSER && vm.book!=null ->BrowserPage(vm)
                     page==Page.ADD -> AddItem(vm)
                     page==Page.INSPECT -> Preview(vm)
                     page==Page.MEMORY && vm.book!=null -> MemoryPage(vm)

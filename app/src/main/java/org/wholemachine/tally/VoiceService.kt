@@ -149,6 +149,15 @@ class VoiceService: Service() {
                     outcome=VoiceState(status="Transcribed",draft=text,book=id)
                     break
                 }
+                val inviteBrowser=if(mode==HOT && app.visibleChat==id && app.allows(Module.BROWSER))browserInvitation(text) else null
+                if(inviteBrowser!=null){
+                    app.command.compareAndSet(null,Shortcut(profile=id,browser=inviteBrowser.url))
+                    break
+                }
+                if(mode==HOT && app.allows(Module.GO) && wantsGo(text) && app.visibleChat==id){
+                    app.command.compareAndSet(null,Shortcut(profile=id,go=true))
+                    break
+                }
                 val photo=photoOrder(text)
                 if(photo!=null){
                     if(mode==PHOTOS && !app.cameraArmed(id))continue

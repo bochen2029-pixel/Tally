@@ -49,6 +49,10 @@ class Fixtures:TallyApp() {
     @Volatile var webRequest=""
     @Volatile var denyWeb=false
     @Volatile var recordServer:RecordServer?=null
+    @Volatile var goAnswer="""{"move":"C7","minutes":0,"note":"You took the center. I’ll take a corner."}"""
+    @Volatile var goRequest=""
+    @Volatile var goCalls=0
+    @Volatile var kernelServer:KernelServer?=null
     @Volatile var split:HeldStream?=null
     @Volatile var webScore=0.95
     @Volatile var webDecision="search"
@@ -166,6 +170,7 @@ class Fixtures:TallyApp() {
         val req=chain.request()
         callsByDestination.add(req.url.host+req.url.encodedPath)
         if(req.url.host=="backend.composio.dev")return@addInterceptor requireNotNull(recordServer).answer(req)
+        if(req.url.host=="api.onkernel.com")return@addInterceptor requireNotNull(kernelServer).answer(req)
         if(req.method=="GET"){
             check(req.url.host=="api.openai.com" && req.url.encodedPath=="/v1/models")
             check(req.header("Authorization")=="Bearer "+"sk-proj-"+"fixture")
@@ -230,6 +235,12 @@ class Fixtures:TallyApp() {
                         .code(200).message("fixture").body(split!!).build()
                 }
                 val answer=when {
+                    system.contains("writer reviewed a passage from a temporary Kernel browser")->"The shop closes at midnight. [1]"
+                    system.contains("You are playing correspondence Go as a side game")->{
+                        goRequest=raw
+                        goCalls++
+                        goAnswer
+                    }
                     system.contains("writer selected saved records")->"Friday is a proposal [1]. The calendar still shows an invitation [2]. I’d confirm the date before booking the van."
                     system.startsWith("Decide whether a live web search")->{
                         webDecisions++

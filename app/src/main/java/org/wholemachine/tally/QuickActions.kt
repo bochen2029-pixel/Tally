@@ -32,7 +32,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 data class Shortcut(val seconds:Int=0,val meetingFocus:String?=null,val elapsed:Long=SystemClock.elapsedRealtime(),
-                    val photo:PhotoOrder?=null,val profile:String?=null,val invite:Invitation?=null)
+                    val photo:PhotoOrder?=null,val profile:String?=null,val invite:Invitation?=null,val go:Boolean=false,val browser:String?=null)
 
 // Only complete, unambiguous imperative phrases may start a clock. Discussing
 // a timer, quoting a command, and revising a phrase must not start two alarms.
@@ -84,6 +84,10 @@ fun timerIntent(seconds:Int):Intent = Intent(AlarmClock.ACTION_SET_TIMER).apply 
         if(!vm.app.command.compareAndSet(cmd,null))return@LaunchedEffect
         if(SystemClock.elapsedRealtime()-cmd.elapsed>12000){
             vm.info="Voice request expired. Please repeat it with Tally open."
+        } else if(cmd.browser!=null){
+            if(cmd.profile==vm.app.visibleChat && cmd.profile==vm.book?.id)vm.openBrowser(cmd.browser)
+        } else if(cmd.go){
+            if(cmd.profile==vm.app.visibleChat)vm.openGo(cmd.profile)
         } else if(cmd.photo!=null){
             if(cmd.profile==vm.book?.id && cmd.profile==vm.app.visibleChat &&
                 vm.app.allows(Module.CAMERA) && !vm.app.meeting.value.active && !vm.busy && !vm.sending) {

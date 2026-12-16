@@ -2,9 +2,9 @@
 
 **Write to an AI today, pick up the conversation tomorrow, and see which earlier letters came back.** Tally keeps each correspondence in SQLite on your Android phone. You choose the voice, decide what stays in context and can look at the exact text before you send it.
 
-**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.9.0/Tally-0.9.0.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.9.0/Tally-0.9.0.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.9.0)
+**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.10.0/Tally-0.10.0.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.10.0/Tally-0.10.0.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.10.0)
 
-Android 8 or newer · Version 0.9.0 · MIT-licensed source
+Android 8 or newer · Version 0.10.0 · MIT-licensed source
 
 | A voice of your own | A remembered detail | Room for quiet |
 | :---: | :---: | :---: |
@@ -21,7 +21,17 @@ Android 8 or newer · Version 0.9.0 · MIT-licensed source
 
 *Screenshots from the Android emulator use fictional conversations and simulated provider replies.*
 
-## New in 0.9.0
+## New in 0.10.0
+
+**Type “let’s play Go” in chat.** A separate board opens. Each move can carry a short note. Tally can answer now or choose a delay of up to three days. Come back to the same position tomorrow. You can also open a temporary cloud browser with your own Kernel key.
+
+| Your next stone | A numbered replay | A temporary browser |
+| :---: | :---: | :---: |
+| ![A nine by nine board with a reply from Tally](docs/screenshots/go-board.png) | ![Reviewing the first three plays](docs/screenshots/go-replay.png) | ![Review a host and time limit for Kernel](docs/screenshots/kernel.png) |
+
+See the [phone guide](docs/Tally-Phone-Guide.pdf) on pages 50–53 for Go and pages 54–56 for Kernel.
+
+## Connected records at a glance
 
 Ask one question across Gmail, Calendar, Google Tasks and Tally’s Agenda. Review the matching records on your phone, choose what to share, then get one reply with numbered sources. Google access through Composio is optional and read-only.
 
@@ -60,7 +70,7 @@ The [illustrated phone guide](docs/Tally-Phone-Guide.pdf) covers providers and w
 
 ## Start on your phone
 
-1. Download **Tally-0.9.0.apk** or extract it from **Tally-0.9.0.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
+1. Download **Tally-0.10.0.apk** or extract it from **Tally-0.10.0.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
 2. Open the APK in Downloads. If Android asks, allow installation from that source and turn the permission off again afterward.
 3. Bring your own AI provider key. [Refuseless](https://docs.refuseless.com/quickstart) is the default. Tally connects directly from the phone using your account and credit. No personal VM, VPN or relay is required.
 
@@ -89,6 +99,29 @@ Tally keeps its original Refuseless default, `deepseek-v4.1-flash-abliterated-fa
 | Other | A trusted HTTPS API base, model ID and the matching Chat Completions, Responses or Messages format |
 
 One encrypted connection per provider is kept on this phone, shared by profiles. **Other** holds one custom connection. A saved key stays tied to its destination and format. To remove a single connection, tap the provider row and choose its removal action. **Remove all provider keys** clears chat and DeepSeek web credentials, preserving letters and separate voice and JEV keys.
+
+## Correspondence Go
+
+Type **let’s play Go** in chat or say **Hey Tally, let’s play Go** in general hands-free mode. You can also open **Library → Correspondence Go**. Opening the board is local. One current game belongs to each profile. The conversation and board have separate histories.
+
+- Choose 9 × 9 for a short game, 13 × 13 or the full 19 × 19. Black plays first. Choose White to let Tally open.
+- Tap an empty intersection and confirm the coordinate. Tap the preview again to clear it. Zoom in and drag for a closer look. Coordinates skip I. Add a short note before you play or pass.
+- Tally gets the active profile prompt, board, move history and recent game notes through the selected chat provider. The phone supplies legal points and group liberties. The model chooses its own move, note and delay in one call. It can play immediately or choose any time up to **72 hours** from the start of its turn. Pending replies stay out of replay and SGF. The app can request a move in the background. Each request can cost credit.
+- Allow notifications for your turn. Android can delay work or alerts. Check the board for a retry if a request failed or the provider changed. A retry costs another call and keeps the original deadline. If no valid reply is ready by the deadline, Tally loses on time. Your turns are untimed. Turning off **Correspondence Go** in Circuit breakers stops new requests and leaves the clock running.
+- Surround opposing groups to capture them. No suicide or repeated board positions. After two passes, mark dead groups and choose **Accept count** or **Resume play**. Chinese area counts live stones and surrounded empty points. White adds 6.5. The app leaves disputed groups to you. The three dots let you take back a turn, including its reply, or resign.
+- Tap **#** for numbers or the curved arrow for replay. The history clock lists earlier games. Use **Save SGF** to export moves and public move notes, or **Open SGF for review** to replay locally. The reader accepts one UTF-8 line of play, up to 300 KB and 1,200 moves, on one of the three board sizes with 6.5 komi. It rejects handicaps, setup stones and branches. Imported games never initiate a model call. Export is a simplified game record, so keep your original file.
+
+## Kernel browser
+
+Type **Open example.org in Kernel**, or choose **Kernel browser** in Library or Settings. This optional service runs a separate browser on Kernel infrastructure. It uses its own key and your Kernel account’s credit. DeepSeek web search remains a separate tool.
+
+1. Save a personal Kernel key for this profile. Enter a public HTTPS address without private tokens. If the site needs redirects or other assets, add up to five exact hostnames.
+2. Choose 2, 5 or 10 minutes. Tap **Review destination**, inspect the URL and allowed hosts, and tap **Start browser**. Opening setup or canceling the review creates no browser.
+3. Choose **Live view** to watch or **Take control** to interact directly. Confirm the site before acting. This version leaves sign-in, forms, purchases and account changes to you. Never share passwords, one-time codes or private browser links in chat. Tally has no direct 1Password vault connection. A cloud browser’s site fields are separate from the phone’s autofill controls.
+4. **Read page text** collects a limited preview of the current page’s headings and paragraphs on an approved host. Review and trim the excerpt. Check your question, tap **Ask Tally about this** and confirm **Close and ask**. Tally waits for session closure before sharing the site name, edited text and question with the selected model in the usual chat context. The letter and answer remain. Web sources links to the site root. A separate voice service can receive the answer for playback.
+5. **End session** leaves without sending anything to chat. Leaving the screen or backgrounding the app requests closure. A two-minute inactivity timeout and scheduled Android cleanup provide fallback. Timing can vary with connectivity, OS restrictions and browser activity. The time limit does not guarantee a maximum bill. If closure is uncertain, tap **Confirm closure** and check the Kernel dashboard. Manage spending limits in Kernel. Remove the saved key only after closure.
+
+**What may leave the phone.** Kernel and the visited site can see your activity in the session. Tally keeps temporary viewer links in memory. Its separate encrypted Kernel credential is sent only to the Kernel API. No persistent browser profile or replay recording is requested. The passage preview can include sensitive text. Remove it before sharing. A missing host, site restrictions or unavailable Android WebView can prevent a page from working.
 
 ## Connected records
 
@@ -183,7 +216,7 @@ Search is local to the open profile. It ranks matching caption words using SQLit
 1. Launch Tally, paste your key and keep the [default personality](app/src/main/assets/tally.txt) or edit it. Tap **Begin**.
 2. Try “I'm opening a bookshop that only opens after dark. Nothing too cute.” Then change one detail. “Put it inside a railway station. What changes?”
 3. Open **Settings → View context** to see which words will go with a draft. Tap the mark above a reply to see the illustrated lake in the light of the hour it was written.
-4. Choose **Library → New correspondence** for a fresh identity. Each profile has its own history, prompt revisions, drafts, meetings and agenda. Chat and voice keys are shared. Composio is separate per profile.
+4. Choose **Library → New correspondence** for a fresh identity. Each profile has its own history, prompt revisions, drafts, meetings and agenda. Chat and voice keys are shared. Kernel, Go and Composio are separate per profile.
 
 ### Reply style
 
@@ -225,6 +258,8 @@ To see recall at work, select **Last 4**, mention a lantern garden, exchange fou
 | Local recording | **Meetings → MP3** saves a private recording on the device. Captions send room audio to Deepgram. Prompter adds a brief and selected transcript passages for your AI provider, with optional text checks by JEV. |
 | Agenda | Ordinary to-dos and dated reminders are local. **Write first** permits additional paid planning and check-in requests. Android may delay scheduled work. |
 | Meeting invitations and Join | Your AI provider interprets a spoken or typed brief. For an authorized room, JEV checks a proposed sentence against recent lines and Deepgram synthesizes speech. |
+| Correspondence Go | The active provider receives the profile prompt, board, moves and recent notes. Each turn can trigger a paid request. |
+| Kernel | Optional cloud browser sessions use your own API key. The site name and the passage you review can go to your chat provider after approval. |
 | Connected records | Composio handles account links and manual Google reads. Only the records you choose go to the chat provider with the normal chat context. |
 | Recording recall | Optional excerpts from this profile go to your AI provider with relevant questions. Local keyword searches and MP3 replay stay on the phone. |
 | Turn taking | Opt-in paid timing calls send the message, prompt excerpt and up to two recent exchanges to your AI provider. An optional JEV check on a proposed pause sends the current and recent text to TypeSafe. A delayed reply can use a paid call in the background. |
@@ -296,6 +331,9 @@ The [app sources](app/src/main/java/org/wholemachine/tally) are Kotlin and Jetpa
 
 - `ConnectedReader` checks [active Composio accounts](https://docs.composio.dev/reference/api-reference/connected-accounts/getConnectedAccounts) for this user and pins the account on each [tool execution](https://docs.composio.dev/reference/api-reference/tools/postToolsExecuteByToolSlug). Three allowed actions read [Gmail](https://docs.composio.dev/toolkits/gmail), [Calendar](https://docs.composio.dev/toolkits/googlecalendar) and [Tasks](https://docs.composio.dev/toolkits/googletasks). Each refresh uses a fixed tool and argument set. The model cannot provide a tool name or an endpoint.
 - `RecordCache` adds three tables in schema 3 without rewriting the tape. `RecordSearch` combines this bounded snapshot with Agenda. `RecordsDialog` shows what will accompany a question, then checks the content against the local snapshot again before sending. The source receipt uses fingerprints so clearing a source does not leave duplicate excerpts on the tape.
+
+- `GoRules`, `GoGame`, `Goban` and `GoSgf` implement the local referee, independent persona turn, native Compose board and [SGF game record](https://www.red-bean.com/sgf/go.html). The game table is additive in schema 4. `GoStore` checks the game revision before accepting a move and uses [WorkManager](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work) to deliver a pending reply. The player needs no separate Go engine or server.
+- `KernelBrowser` uses [Kernel’s API](https://api.onkernel.com/spec.json) for a named temporary session, fixed page reader, scoped [live view](https://www.kernel.sh/docs/browsers/live-view) and deletion. `KernelPage` holds only a temporary preview. [1Password’s Android autofill](https://support.1password.com/android-autofill/) is not integrated with the remote viewer.
 
 ## License and dependencies
 
