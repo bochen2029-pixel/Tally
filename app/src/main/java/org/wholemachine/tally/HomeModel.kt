@@ -13,7 +13,7 @@ import java.net.SocketTimeoutException
 import java.io.IOException
 import java.util.UUID
 
-enum class Page { START, CHAT, SETTINGS, PROMPT, LIBRARY, AGENDA, ADD, INSPECT, NEW, VOICE, CONTROLS, MEET, MEMORY, REPLIES }
+enum class Page { START, CHAT, SETTINGS, PROMPT, LIBRARY, AGENDA, ADD, INSPECT, NEW, VOICE, CONTROLS, MEET, MEMORY, REPLIES, PHOTO_SETUP }
 data class Snapshot(val book: LetterBook?,val editions:List<Edition>,val plans:List<Plan>,
                     val initiative:Boolean,val status:String?,val keySet:Boolean,
                     val deepgram:Boolean,val jev:Boolean,val speak:Boolean,val pause:String,val typed:Boolean,val interrupt:Boolean)
@@ -30,6 +30,32 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     val book get()=latest?.book
     var draft by mutableStateOf("")
     var photo by mutableStateOf<String?>(null)
+    var photoMenu by mutableStateOf(false)
+    var camera by mutableStateOf<Shutter?>(null)
+    var snapshot by mutableStateOf<Shot?>(null)
+    var findOnOpen by mutableStateOf(false)
+    var roll by mutableStateOf(false)
+    var quietCamera by mutableStateOf(false)
+    fun stopPhotoListening(){
+        if(app.voice.value.mode==VoiceService.PHOTOS)
+            app.stopService(android.content.Intent(app,VoiceService::class.java))
+    }
+    fun openCamera(order:PhotoOrder?=null){
+        val id=book?.id ?:return
+        if(page!=Page.CHAT || !app.allows(Module.CAMERA) || camera!=null || snapshot!=null)return
+        pauseDispatch()
+        stopWaiting()
+        photoMenu=false
+        camera=Shutter(id,order)
+    }
+    fun attachShot(shot:Shot)=runLocal {
+        if(!app.allows(Module.PHOTO) || book?.pending!=null || book?.queued?.isNotEmpty()==true || photo!=null)return@runLocal
+        stopWaiting()
+        photo=withContext(io){pictures.store(shot.forLookup())}
+        snapshot=null
+        roll=false
+        findOnOpen=false
+    }
     var prompt by mutableStateOf(seed)
     var key by mutableStateOf("")
     var info by mutableStateOf<String?>(null)
@@ -49,6 +75,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     var openAgenda by mutableStateOf(false)
     var openMeeting by mutableStateOf(false)
     var meetingSeed by mutableStateOf("")
+    var archiveRefs by mutableStateOf<String?>(null)
     var clockEnd by mutableLongStateOf(0)
     var checking by mutableStateOf(false)
     var jump by mutableIntStateOf(0)
@@ -110,6 +137,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
             pauseDispatch()
             draft=next.book.draft
             app.writingIn=next.book.id.takeIf{draft.isNotBlank()}
+            photoMenu=false;camera=null;snapshot=null;roll=false;findOnOpen=false;archiveRefs=null
             photo=null
             prompt=next.book.prompt
             page=when {
@@ -252,6 +280,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         problem=null
         when(page) {
             Page.REPLIES -> page=Page.SETTINGS
+            Page.PHOTO_SETUP -> page=Page.SETTINGS
             Page.CONTROLS -> page=if(app.meeting.value.active && app.allows(Module.MEETING)) Page.MEET else Page.CHAT
             Page.PROMPT -> page=returnTo
             Page.ADD -> {page=if(invitation==null)Page.AGENDA else Page.MEMORY;invitation=null}
@@ -467,7 +496,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                     }
                 }.getOrNull() else null
                 val request=withContext(io) {
-                    conversation(record,text,app.allows(Module.MEMORY),jpeg=attachment?.let(pictures::encoded),lane=app.historyLane)
+                    app.recordingContext(record.id,conversation(record,text,app.allows(Module.MEMORY),jpeg=attachment?.let(pictures::encoded),lane=app.historyLane))
                 }
                 val result=withContext(Dispatchers.IO) {
                     val outgoing=StringBuilder()
@@ -488,7 +517,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                 speaker?.end()
                 if(api.stopped) throw RequestIssue("Reply stopped.")
                 withContext(io) {
-                    db.finish(b.id,id,true,result.text,result.frame.recalled,result.note)
+                    db.finish(b.id,id,true,result.text,result.frame.recalled,result.note,result.frame.recordingRefs)
                     finished=true
                     result.observe?.invoke()
                     if(app.allows(Module.FIRST) && db.awake(b.id)) runCatching { Wakes.consider(app,b.id,db.latest(b.id),System.currentTimeMillis()) }
@@ -587,7 +616,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         inspectFrom=page
         val next=b.pending?.user ?: if(b.queued.isEmpty())draft else b.queued.withDraft(draft).asLetter()
         val f=withContext(io){
-            conversation(b,next.ifBlank{"…"},app.allows(Module.MEMORY),jpeg=if((b.pending?.photo ?:photo)!=null)"preview" else null,lane=app.historyLane)
+            app.recordingContext(b.id,conversation(b,next.ifBlank{"…"},app.allows(Module.MEMORY),jpeg=if((b.pending?.photo ?:photo)!=null)"preview" else null,lane=app.historyLane))
         }
         previewReasons=f.recalled
         inspect=withContext(io) {
@@ -600,6 +629,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                     append("\n\nReply\n\n").append(it.answer)
                 }
                 if(next.isNotBlank() && f.withCue(decision.pace.cue)!=f)append("\n\nOne-turn cue\n\n").append(decision.pace.cue)
+                if(f.archiveNote.isNotEmpty())append("\n\nFrom your recordings\n\n").append(f.archiveNote)
                 if(next.isNotBlank())append("\n\nYour next message\n\n").append(f.fresh)
                 else if(b.resting!=null && f.fresh.endsWith("\n\n…"))append("\n\nUnanswered text for your next message\n\n").append(f.fresh.removeSuffix("\n\n…"))
                 if(f.jpeg!=null)append("\n\nOne selected photo")

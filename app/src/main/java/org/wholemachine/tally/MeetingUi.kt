@@ -92,6 +92,9 @@ private val recordingRed=Color(0xffc44529)
         chosen!=null -> ReviewMeeting(vm,chosen,::back)
         past -> Column(Modifier.fillMaxSize()) {
             Header("Past meetings",::back)
+            Box(Modifier.padding(horizontal=edge)){
+                Options("Search recordings","Search captions or turn on recall in chat",Icons.Outlined.Search){vm.archiveRefs=""}
+            }
             LazyColumn(Modifier.padding(horizontal=edge),contentPadding=PaddingValues(vertical=18.dp)) {
                 if(rows.isEmpty())item{Minor("Finished recordings will appear here.")}
                 items(rows,key={it.id}){s->

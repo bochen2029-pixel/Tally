@@ -64,7 +64,13 @@ class MainActivity:ComponentActivity() {
         super.onResume()
         if(vm.latest!=null) vm.resume(false)
     }
-    override fun onPause(){ vm.pauseDispatch();super.onPause() }
+    override fun onPause(){
+        vm.stopPhotoListening()
+        vm.pauseDispatch()
+        vm.app.visibleChat=null
+        vm.app.command.value?.takeIf{it.photo!=null}?.let{vm.app.command.compareAndSet(it,null)}
+        super.onPause()
+    }
     override fun onStop() { vm.stopReading();vm.flush(); super.onStop() }
 }
 
@@ -114,12 +120,14 @@ private val nightColors = darkColorScheme(
                     page==Page.INSPECT -> Preview(vm)
                     page==Page.MEMORY && vm.book!=null -> MemoryPage(vm)
                     page==Page.REPLIES && vm.book!=null -> RepliesPage(vm)
+                    page==Page.PHOTO_SETUP && vm.book!=null -> PhotoSetup(vm)
                     page==Page.CONTROLS -> Controls(vm)
                     page==Page.MEET && vm.book!=null -> MeetingPage(vm)
                     page==Page.VOICE -> VoiceSettings(vm)
                     page==Page.LIBRARY -> Library(vm)
                     else -> Setup(vm)
                 }
+                vm.archiveRefs?.let { links -> if(vm.book!=null && vm.app.allows(Module.MEETING))ArchivePage(vm,links){vm.archiveRefs=null} }
                 if(vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp).align(Alignment.TopCenter))
                 vm.problem?.let { issue ->
                     AlertDialog(onDismissRequest={ vm.problem=null },title={Text("Tally",fontFamily=Serif)},

@@ -52,11 +52,13 @@ import android.os.Build
         text={Text("Wake detection runs on this phone for up to 8 hours, even with the screen off. After a match, the last 0.6 seconds and your next utterance go to Deepgram. False triggers are possible. "+
             (if(vm.latest?.jev==true && vm.app.allows(Module.SPOKEN_CHECK))"JEV checks chat transcripts. " else "")+
             (if(vm.app.allows(Module.CLOCK))"Clear timer commands can start Android Clock with Tally open. " else "")+
+            (if(vm.app.allows(Module.CAMERA))"A photo request can open the back camera and take one shot in chat. " else "")+
             (if(vm.latest?.interrupt==true && vm.app.allows(Module.OVERLAP))"Conversation mode streams mic audio to Deepgram during each voice reply and briefly afterwards. Anyone nearby can interrupt. " else "")+
             "Accepted text is sent to Refuseless automatically. Stop in Tally or in the microphone notification.")},
         confirmButton={TextButton(onClick={consent=false;permissions()}){Text("Start listening")}},
         dismissButton={TextButton(onClick={consent=false}){Text("Cancel")}})
     return { mode ->
+        vm.stopPhotoListening()
         if (vm.app.voice.value.draft!=null) vm.info="Review the held transcript first."
         else if(mode==VoiceService.HOT && (vm.draft.isNotBlank() || vm.photo!=null))vm.info="Finish your draft before starting hands-free."
         else { request=mode; if(mode==VoiceService.HOT)consent=true else permissions() }
@@ -72,7 +74,7 @@ import android.os.Build
             if(s.capturing)TextButton(onClick={VoiceService.start(ctx,VoiceService.FINISH)}){Text("Finish")}
             if(vm.latest?.interrupt==true && vm.app.allows(Module.OVERLAP) && (s.status.startsWith("Reading") || s.status.startsWith("Replying")))
                 TextButton(onClick={VoiceService.start(ctx,VoiceService.QUIET)}){Text("Cut in")}
-            if(s.mode.isNotEmpty())TextButton(onClick={VoiceService.start(ctx,VoiceService.STOP)}){Text("Stop")}
+            if(s.mode.isNotEmpty())TextButton(onClick={if(s.mode==VoiceService.PHOTOS)vm.quietCamera=true;VoiceService.start(ctx,VoiceService.STOP)}){Text("Stop")}
             else Action(Icons.Outlined.Close,"Dismiss"){vm.app.voice.value=VoiceState()}
         }
         if(s.hearing.isNotBlank()) {

@@ -40,6 +40,9 @@ class Pictures(private val context: Context) {
         try { check(image.compress(Bitmap.CompressFormat.JPEG,86,buffer)) }
         finally { image.recycle() }
         val bytes=buffer.toByteArray()
+        return store(bytes)
+    }
+    fun store(bytes:ByteArray):String {
         val id=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         val to = file(id)
         if (!to.exists()) {

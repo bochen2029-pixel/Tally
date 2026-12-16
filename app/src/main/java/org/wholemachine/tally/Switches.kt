@@ -29,6 +29,7 @@ import android.content.Context
 
 enum class Module(val title:String,val detail:String) {
     PHOTO("Photo input","Attach a picture to a letter."),
+    CAMERA("Camera","Take a photo in Tally, including explicit hands-free requests while chat is open."),
     SKY("Lake light","See the lake now or in the light of an earlier letter."),
     MOTION("Moving mark","A small ripple in the newest tally mark. It quickens while Tally writes."),
     MEMORY("Long memory","Allow each profile to recall earlier exchanges. Turn it on for a profile in Memory."),
@@ -43,6 +44,7 @@ enum class Module(val title:String,val detail:String) {
     OUTPUT("Spoken replies","Let Deepgram read replies in Thalia’s voice."),
     OVERLAP("Interruptions","Two-way audio for conversation mode."),
     MEETING("Meetings","Local recording, playback and private history."),
+    ARCHIVE("Recording recall","Allow this profile to use matching captions in chat when enabled in Search recordings."),
     PROMPTER("Silent suggestions","Let DeepSeek read the meeting brief and selected transcript excerpts."),
     WATCH("JEV · meetings","Check finalized speech against the meeting brief."),
     SPOKEN_CHECK("JEV · speech","Check completeness and intent before auto-send."),
@@ -65,9 +67,10 @@ class Switches(ctx:Context) {
         Module.HOT -> listOf(Module.INPUT)
         Module.FIRST -> listOf(Module.SCHEDULE)
         Module.NOTE_CHECK -> listOf(Module.FIRST)
-        Module.LOCATE -> listOf(Module.PHOTO)
+        Module.LOCATE,Module.CAMERA -> listOf(Module.PHOTO)
         Module.PROMPTER -> listOf(Module.MEETING,Module.INPUT)
         Module.WATCH -> listOf(Module.PROMPTER)
+        Module.ARCHIVE -> listOf(Module.MEETING)
         Module.TURN_CHECK -> listOf(Module.TURNS)
         else -> emptyList()
     }

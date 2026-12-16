@@ -34,6 +34,7 @@ class VoiceService: Service() {
     override fun onBind(intent:Intent?)=null
     companion object {
         const val HOT="listen"
+        const val PHOTOS="listenPhotos"
         const val ONCE="dictate"
         const val STOP="off"
         const val FINISH="finish"
@@ -89,7 +90,9 @@ class VoiceService: Service() {
             return START_NOT_STICKY
         }
         if(task!=null) return START_NOT_STICKY
-        if(app.meeting.value.active || app.delayedTurn.value!=null || !app.allows(Module.INPUT) || (action==HOT && !app.allows(Module.HOT))) {
+        if(app.meeting.value.active || app.delayedTurn.value!=null || !app.allows(Module.INPUT) ||
+            (action!=ONCE && !app.allows(Module.HOT)) ||
+            (action==PHOTOS && (app.visibleChat==null || !app.allows(Module.CAMERA)))) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -119,7 +122,7 @@ class VoiceService: Service() {
         super.onDestroy()
     }
     private fun runSession() {
-        val handsFree=mode==HOT
+        val handsFree=mode==HOT || mode==PHOTOS
         var engine:KeywordEngine?=null
         var outcome=VoiceState()
         val started=SystemClock.elapsedRealtime()
@@ -129,6 +132,7 @@ class VoiceService: Service() {
             var nextTurn:String?=null
             while(!closing && SystemClock.elapsedRealtime()-started<8L*60*60*1000) {
                 val id=db.currentId() ?: break
+                if(mode==PHOTOS && app.visibleChat!=id)break
                 val continuation=nextTurn!=null
                 val line=nextTurn ?: record(engine,started) ?: break
                 nextTurn=null
@@ -143,7 +147,20 @@ class VoiceService: Service() {
                     outcome=VoiceState(status="Transcribed",draft=text,book=id)
                     break
                 }
-                if(!continuation && app.command.value==null) {
+                val photo=photoOrder(text)
+                if(photo!=null){
+                    outcome=when {
+                        continuation -> VoiceState(status="Say Hey Tally again to take a photo.")
+                        !app.allows(Module.CAMERA) -> VoiceState(status="Camera is off in Circuit breakers.")
+                        app.visibleChat!=id || db.currentId()!=id -> VoiceState(status="Open chat and repeat the photo request.")
+                        !app.command.compareAndSet(null,Shortcut(photo=photo,profile=id)) -> VoiceState(status="Finish the previous request first.")
+                        else -> VoiceState()
+                    }
+                    break
+                }
+                if(mode==PHOTOS && (!app.listenForRecall(id) ||
+                    !runCatching{archiveQuery(text).explicit}.getOrDefault(false)))continue
+                if(mode!=PHOTOS && !continuation && app.command.value==null) {
                     val seconds=secondsFor(text)
                     val brief=briefFor(text)
                     if(seconds!=null && app.allows(Module.CLOCK)){
@@ -185,7 +202,7 @@ class VoiceService: Service() {
                 val speaker=if(speakNow)
                     db.serviceKey("deepgram")?.let { LiveSpeaker(app,it,b.replies) } else null
                 live=speaker
-                val monitor=if(speaker!=null && app.allows(Module.OVERLAP) && db.setting("interrupt")=="1") {
+                val monitor=if(speaker!=null && mode!=PHOTOS && app.allows(Module.OVERLAP) && db.setting("interrupt")=="1") {
                     db.serviceKey("deepgram")?.let{ key ->
                         Overlap(app,key,speaker,db.setting("pause")?.toDoubleOrNull() ?: 1.5,::restoreHearing)
                     }
@@ -193,7 +210,7 @@ class VoiceService: Service() {
                 overlap=monitor
                 var monitoring=false
                 app.historyLane.prepare(b.takeIf{app.allows(Module.MEMORY)})
-                val request=conversation(b,text,app.allows(Module.MEMORY),lane=app.historyLane)
+                val request=app.recordingContext(b.id,conversation(b,text,app.allows(Module.MEMORY),lane=app.historyLane))
                 val result=try {
                     val draft=StringBuilder()
                     var updated=0L
@@ -219,7 +236,7 @@ class VoiceService: Service() {
                     app.changed()
                     throw RequestIssue(reason)
                 }
-                db.finish(id,turn,true,result.text,result.frame.recalled,result.note)
+                db.finish(id,turn,true,result.text,result.frame.recalled,result.note,result.frame.recordingRefs)
                 result.observe?.invoke()
                 if(app.allows(Module.FIRST) && db.awake(id)) Wakes.consider(app,id,db.latest(id),System.currentTimeMillis())
                 app.changed()
@@ -287,7 +304,11 @@ class VoiceService: Service() {
             var noise=80.0
             engine?.reset()
             if(engine==null){status("Dictating · tap to finish",true); asr=listen()}
-            else status("Listening for Hey Tally or Hi Tally")
+            else status(when{
+                mode!=PHOTOS->"Listening for Hey Tally or Hi Tally"
+                app.visibleChat?.let{app.listenForRecall(it)}==true->"Hey Tally · photos and recall"
+                else->"Hey Tally · photos only"
+            })
             while(!closing && SystemClock.elapsedRealtime()-started<8L*60*60*1000) {
                 val n=rec.read(samples)
                 if(n<=0) error("Audio stream unavailable")

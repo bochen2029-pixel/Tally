@@ -100,10 +100,10 @@ class DelayedWorker(ctx:Context,params:WorkerParameters):Worker(ctx,params) {
             val live=db.load(id)
             if(isStopped || !app.allows(Module.TURNS) || db.currentId()!=id || live.pending?.id!=turn ||
                 app.meeting.value.active || app.writingIn==id)throw RequestIssue("Return stopped.")
-            val request=conversation(live,e.user,app.allows(Module.MEMORY),lane=app.historyLane)
+            val request=app.recordingContext(live.id,conversation(live,e.user,app.allows(Module.MEMORY),lane=app.historyLane))
             val result=app.reviewer.deliver(live,turn,request,api,key,false,{},{})
             if(isStopped || !app.allows(Module.TURNS))throw RequestIssue("Return stopped.")
-            db.finish(id,turn,true,result.text,result.frame.recalled,result.note)
+            db.finish(id,turn,true,result.text,result.frame.recalled,result.note,result.frame.recordingRefs)
             recorded=true
             result.observe?.invoke()
             if(db.currentId()==id && !app.meeting.value.active) {

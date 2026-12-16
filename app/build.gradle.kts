@@ -10,8 +10,8 @@ android {
         applicationId = "org.wholemachine.tally"
         minSdk = 26
         targetSdk = 37
-        versionCode = 11
-        versionName = "0.5.1"
+        versionCode = 12
+        versionName = "0.6.0"
         testInstrumentationRunner = "org.wholemachine.tally.TallyRunner"
     }
     buildTypes {
@@ -43,6 +43,9 @@ dependencies {
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.tracing:tracing-ktx:2.0.1")
     implementation("androidx.exifinterface:exifinterface:1.4.2")
+    implementation("androidx.camera:camera-camera2:1.6.2")
+    implementation("androidx.camera:camera-lifecycle:1.6.2")
+    implementation("androidx.camera:camera-view:1.6.2")
     implementation("androidx.savedstate:savedstate:1.5.0")
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("androidx.savedstate:savedstate-compose:1.5.0")

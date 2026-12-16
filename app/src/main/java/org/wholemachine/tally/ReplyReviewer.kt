@@ -80,6 +80,7 @@ class ReplyReviewer(private val app:TallyApp) {
         val pacing=style.pace
         fun note(outcome:Outcome,pick:Verdict?=null)=ReplyNote(turn,pacing,outcome,pick)
         fun streamed(outcome:Outcome)=Delivered(api.receive(first,secret,emit),first,note(outcome))
+        if(base.archiveNote.isNotEmpty())return streamed(Outcome.SKIP)
         if(opts.review==ReviewMode.OFF || !app.allows(Module.REVIEW) || (spoke && !opts.speech))
             return streamed(Outcome.STREAM)
         if(base.jpeg!=null || base.jsonOnly || base.fresh.length>4000 || privateText(base.fresh))

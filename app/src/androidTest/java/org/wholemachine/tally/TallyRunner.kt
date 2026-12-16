@@ -32,6 +32,8 @@ class Fixtures:TallyApp() {
     @Volatile var partialDelivered=false
     @Volatile var interruption=false
     @Volatile var shortPhrase=false
+    @Volatile var voiceWords:String?=null
+    @Volatile var imageRequests=0
     @Volatile var meetingTest=false
     @Volatile var meetingDrop=false
     @Volatile var proposalDelay=0L
@@ -78,7 +80,10 @@ class Fixtures:TallyApp() {
                             return true
                         }
                         if(interruption) listener.onMessage(this,"""{"type":"Results","channel":{"alternatives":[{"transcript":"Wait, I meant the other one."}]},"is_final":true,"speech_final":true}""")
-                        else listener.onMessage(this,"""{"type":"Results","channel":{"alternatives":[{"transcript":"Hey Tally, how is your day?"}]},"is_final":true,"speech_final":true}""")
+                        else {
+                            val words=JsonPrimitive(voiceWords ?: "Hey Tally, how is your day?")
+                            listener.onMessage(this,"""{"type":"Results","channel":{"alternatives":[{"transcript":$words}]},"is_final":true,"speech_final":true}""")
+                        }
                         listener.onMessage(this,"""{"type":"Metadata"}""")
                     }
                     "Speak" -> {
@@ -182,6 +187,8 @@ class Fixtures:TallyApp() {
                     root.containsKey("response_format")->"""{"action":"revisit","topic":"The clock","minutes":1440}"""
                     last is JsonArray->"A photo made it through."
                     last.jsonPrimitive.content=="hi"->"Hi — what’s on your mind?"
+                    last.jsonPrimitive.content.contains("Susan signs the offer. Richard approves the lease.") ->
+                        "Richard approves it. Susan signs. In the bookshop recording, the distinction comes up three seconds in."
                     last.jsonPrimitive.content.startsWith("This is a private scheduled check")->"Did he come back?"
                     last.jsonPrimitive.content=="Perfect. Good night, Tally."->"Good night. I’ll leave the light on over the shelves."
                     last.jsonPrimitive.content.endsWith("Which name would suit a bookshop in a railway station?")->"The Last Platform. You could leave the opening hours on a departures board."
@@ -211,6 +218,7 @@ class Fixtures:TallyApp() {
                 """{"results":{"channels":[{"alternatives":[{"transcript":"Hey Tally, how is your day?"}]}]}}"""
             }
             "api.typesafe.ai" -> {
+                if(req.body?.contentType()?.type=="multipart")imageRequests++
                 jevCount++
                 require(req.header("Authorization")=="Bearer test-evaluator")
                 val v=if(approved) "0.95" else "0.05"

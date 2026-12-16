@@ -29,12 +29,18 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.lifecycle.compose.LifecycleResumeEffect
 
 @Composable fun Chat(vm:HomeModel) {
     val book=vm.book ?: return
     val latest=vm.latest ?: return
     var fullPhoto by remember {mutableStateOf<String?>(null)}
     var sky by remember {mutableStateOf<Exchange?>(null)}
+    val clear=fullPhoto==null && sky==null && !vm.photoMenu && vm.camera==null && vm.snapshot==null && !vm.roll && vm.problem==null && vm.archiveRefs==null
+    LifecycleResumeEffect(book.id,clear) {
+        vm.app.visibleChat=book.id.takeIf{clear}
+        onPauseOrDispose{vm.app.visibleChat=null}
+    }
     var now by remember {mutableLongStateOf(System.currentTimeMillis())}
     val showLight=vm.app.allows(Module.SKY)
     val motion=vm.app.allows(Module.MOTION)
@@ -45,7 +51,8 @@ import androidx.compose.ui.graphics.asImageBitmap
     val voice by vm.app.voice.collectAsState()
     val meeting by vm.app.meeting.collectAsState()
     val delayed by vm.app.delayedTurn.collectAsState()
-    val free=!vm.sending && !vm.busy && voice.mode.isEmpty() && vm.playing==null && !meeting.active && delayed==null
+    val free=!vm.sending && !vm.busy && (voice.mode.isEmpty() || (voice.mode==VoiceService.PHOTOS && voice.status.startsWith("Hey Tally"))) && vm.playing==null && !meeting.active && delayed==null
+    PhotoListening(vm,book,clear && !meeting.active && !vm.busy && !vm.sending && vm.playing==null && delayed==null)
     val waiting=book.queued.isNotEmpty() && !vm.sending
     val grouping=vm.timing!=MessageTiming.INSTANT && vm.photo==null
     LaunchedEffect(fullPhoto,sky) {if(fullPhoto!=null || sky!=null)vm.pauseDispatch()}
@@ -178,6 +185,12 @@ import androidx.compose.ui.graphics.asImageBitmap
                                     }
                                 }
                                 else SelectionContainer { Text(words,color=Ink,fontFamily=Serif,fontSize=18.sp,lineHeight=28.sp) }
+                                if(e.recordingRefs.isNotEmpty() && vm.app.allows(Module.MEETING)){
+                                    TextButton(enabled=free,onClick={vm.archiveRefs=e.recordingRefs}){
+                                        Icon(Icons.Outlined.GraphicEq,null,Modifier.size(17.dp))
+                                        Text("Recording sources · "+e.recordingRefs.split('|').size,Modifier.padding(start=6.dp))
+                                    }
+                                }
                             } else if(e.canResume) {
                                 Minor(e.failure ?: "This exchange was interrupted. It won’t resend automatically.",color=Clay)
                                 Row(verticalAlignment=Alignment.CenterVertically) {
@@ -217,7 +230,7 @@ import androidx.compose.ui.graphics.asImageBitmap
             }
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 if(vm.app.allows(Module.PHOTO) && !waiting) Action(Icons.Outlined.Image,"Attach photo",free && !pending){
-                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    vm.photoMenu=true
                 } else Spacer(Modifier.width(12.dp))
                 BasicTextField(vm.draft,vm::changeDraft,Modifier.weight(1f).padding(horizontal=5.dp,vertical=11.dp)
                     .testTag("letter").semantics{contentDescription="Message"},
@@ -253,6 +266,9 @@ import androidx.compose.ui.graphics.asImageBitmap
         }
     }
     fullPhoto?.let { ShowPhoto(vm,it){fullPhoto=null} }
+    if(vm.app.allows(Module.PHOTO))PhotoTools(vm,book){
+        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
     sky?.let { post ->
         val isNow=post.posted==0L
         val local=if(isNow)localDate(now) else java.time.Instant.ofEpochMilli(post.posted)

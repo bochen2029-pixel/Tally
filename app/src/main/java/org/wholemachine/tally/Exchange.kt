@@ -17,7 +17,7 @@ data class Exchange(val id: String, val user: String, val answer: String? = null
                     val failure: String? = null, val abandoned: Boolean = false,
                     val photo: String? = null, val outgoing: Boolean = false,
                     val posted:Long=0, val offset:String?=null, val generation:Int=1,
-                    val parts:List<String> = emptyList(),val pause:Pause?=null) {
+                    val parts:List<String> = emptyList(),val pause:Pause?=null,val recordingRefs:String="") {
     val unanswered get()=answer==null && !abandoned && pause!=null && !pause.claimed
     val canResume get() = answer == null && !abandoned && !unanswered
 }
@@ -32,7 +32,7 @@ data class LetterBook(val id: String, val prompt: String, val letters: List<Exch
 }
 data class Frame(val prompt: String, val pairs: List<Exchange>, val fresh: String, val omitted: Int,
                  val jpeg: String? = null, val limit: Int = 8192, val jsonOnly: Boolean = false,
-                 val recalled:List<Recall> = emptyList()) {
+                 val recalled:List<Recall> = emptyList(),val archiveNote:String="",val recordingRefs:String="") {
     fun body(): String = buildJsonObject {
         put("model", MODEL)
         put("stream", true)
@@ -58,7 +58,7 @@ data class Frame(val prompt: String, val pairs: List<Exchange>, val fresh: Strin
                 }
             }
             if (last != null) line("assistant",last)
-            if (jpeg == null) line("user",fresh) else addJsonObject {
+            if (jpeg == null) line("user",if(archiveNote.isBlank())fresh else archiveNote+"\n\nCurrent question\n"+fresh) else addJsonObject {
                 put("role","user")
                 putJsonArray("content") {
                     if (fresh.isNotBlank()) addJsonObject { put("type","text"); put("text",fresh) }

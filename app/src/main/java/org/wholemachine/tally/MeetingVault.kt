@@ -147,13 +147,19 @@ class RecordingFile(file:File,kbps:Int):AutoCloseable {
     private var count=0L
     val ms:Long get()=count*1000/RATE
     fun write(pcm:ShortArray,n:Int) {
-        for(i in 0 until n) {
-            val v=pcm[i].toInt()
-            buffer[2*i]=v.toByte();buffer[2*i+1]=(v shr 8).toByte()
+        require(n in 0..pcm.size)
+        var offset=0
+        while(offset<n){
+            val size=minOf(n-offset,buffer.size/2)
+            for(i in 0 until size) {
+                val v=pcm[offset+i].toInt()
+                buffer[2*i]=v.toByte();buffer[2*i+1]=(v shr 8).toByte()
+            }
+            val bytes=codec.encode(buffer,0,size*2)
+            if(bytes>0)out.write(codec.output,0,bytes)
+            count+=size
+            offset+=size
         }
-        val bytes=codec.encode(buffer,0,n*2)
-        if(bytes>0)out.write(codec.output,0,bytes)
-        count+=n
     }
     fun force(){out.fd.sync()}
     override fun close() {

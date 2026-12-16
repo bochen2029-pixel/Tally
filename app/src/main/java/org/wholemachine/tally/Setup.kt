@@ -26,6 +26,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.*
 
 @Composable fun Setup(vm:HomeModel) {
+    val ctx=LocalContext.current
     val first=vm.page==Page.START
     val editing=vm.page==Page.SETTINGS
     val has=vm.latest?.keySet==true
@@ -106,17 +107,19 @@ import kotlinx.coroutines.*
                 if(vm.app.allows(Module.STYLE) || vm.app.allows(Module.REVIEW) || vm.app.allows(Module.TIMING) || vm.app.allows(Module.TURNS))Options("Reply style",
                     (if(vm.app.allows(Module.STYLE))vm.book?.replies?.length?.title else "Original").orEmpty()+" · Timing and optional JEV review",
                     Icons.Outlined.Forum){if(!vm.busy && !vm.sending)vm.page=Page.REPLIES}
+                if(vm.app.allows(Module.PHOTO))Options("Hands-free photos","Permissions, listening and automatic close-ups",Icons.Outlined.PhotoCamera){vm.page=Page.PHOTO_SETUP}
                 if(vm.app.allows(Module.MEMORY))Options("Memory",
                     if(vm.book?.memory?.enabled==true)"Long memory on · inspect earlier letters" else "Choose what this profile can recall",
                     Icons.Outlined.Bookmarks){vm.openMemory()}
                 Options("Circuit breakers","Text only and individual feature switches",Icons.Outlined.Tune){vm.page=Page.CONTROLS}
                 if(vm.app.allows(Module.MEETING)) Options("Meetings","Record, transcribe and get quiet suggestions",Icons.Outlined.Groups){vm.page=Page.MEET}
                 if(!vm.app.switches.plain)Options("Voice & JEV","Deepgram, Hey Tally and optional checks",Icons.Outlined.Mic){vm.page=Page.VOICE}
+                if(vm.app.allows(Module.MEETING))Options("Search recordings","Local transcript search and recall in chat",Icons.Outlined.ManageSearch){vm.archiveRefs=""}
                 Options("View context","See the words selected for the next reply",Icons.Outlined.Notes){vm.preview()}
                 Options("Check tape","Verify the local sequence and hashes",Icons.Outlined.FactCheck){vm.verify()}
                 if(has) Options("Remove key","Keep your writing and pause automatic letters",Icons.Outlined.KeyOff){forget=true}
                 Spacer(Modifier.height(12.dp))
-                SelectionContainer { Text("Tally 0.5.0\n$PROVIDER\n$MODEL",fontSize=12.sp,lineHeight=18.sp,fontFamily=FontFamily.Monospace,color=Muted) }
+                SelectionContainer { Text("Tally "+ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName+"\n$PROVIDER\n$MODEL",fontSize=12.sp,lineHeight=18.sp,fontFamily=FontFamily.Monospace,color=Muted) }
             }
             Spacer(Modifier.height(18.dp))
         }

@@ -2,9 +2,9 @@
 
 **Write to an AI today, pick up the conversation tomorrow, and see which earlier letters came back.** Tally keeps each correspondence in SQLite on your Android phone. You choose the voice, decide what stays in context and can look at the exact text before you send it.
 
-**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.5.1/Tally-0.5.1.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.5.1/Tally-0.5.1.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.5.1)
+**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.6.0/Tally-0.6.0.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.6.0/Tally-0.6.0.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.6.0)
 
-Android 8 or newer · Version 0.5.1 · MIT-licensed source
+Android 8 or newer · Version 0.6.0 · MIT-licensed source
 
 | A voice of your own | A remembered detail | Room for quiet |
 | :---: | :---: | :---: |
@@ -21,17 +21,46 @@ Android 8 or newer · Version 0.5.1 · MIT-licensed source
 
 *Screenshots from the Android emulator use fictional conversations and simulated provider replies.*
 
+## New in 0.6.0
+
+| Hands-free setup | Caption search | An answer with sources |
+| :---: | :---: | :---: |
+| ![Permission and photo automation controls](docs/screenshots/camera.png) | ![Caption search controls](docs/screenshots/archive.png) | ![An answer with recording sources](docs/screenshots/sources.png) |
+
+The [illustrated phone guide](docs/Tally-Phone-Guide.pdf) covers photos on pages 24–26 and recordings on pages 32–33.
+
 ## Start on your phone
 
-1. Download **Tally-0.5.1.apk** or extract it from **Tally-0.5.1.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
+1. Download **Tally-0.6.0.apk** or extract it from **Tally-0.6.0.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
 2. Open the APK in Downloads. If Android asks, allow installation from that source and turn the permission off again afterward.
 3. Bring your own [Refuseless API key](https://docs.refuseless.com/quickstart) for chat. Each person should use their own account. Your phone sends selected context directly to the provider and its [usage charges](https://refuseless.com/pricing) apply. You don’t need a VM, VPN or personal server.
 
 Deepgram adds dictation and spoken replies. TypeSafe JEV can check selected decisions. Both are optional and use separate credentials. You can build and test the app without any keys.
 
-**New in 0.5.1** · Even a single “hi” has a receipt. One check means saved on your phone. Two green checks and **Read** mean a reply started or the model chose a pause or quiet ending. Auto passes simple greetings through unchanged.
+Even a single “hi” has a receipt. One check means saved on your phone. Two green checks and **Read** mean a reply started or the model chose a pause or quiet ending. Auto passes simple greetings through unchanged.
 
 Prefer fewer dashes? Turn on **Settings → Reply style → Remove em dashes**, then tap **Save reply style**. This local setting changes how this profile’s replies appear in chat and sound in speech. It works on earlier replies too. Your own messages, original tape and prompt stay unchanged. See pages 2 and 8 of the [phone guide](docs/Tally-Phone-Guide.pdf).
+
+## Hands-free photos
+
+1. In **Settings → Voice & JEV**, save a Deepgram key for transcription and a TypeSafe key for finding named objects. No JEV key is needed just to take a photo.
+2. Open **Settings → Hands-free photos**. Tap **Allow camera and mic** if needed. Pick **While using the app** for both. Tally checks existing grants on return. Android can withdraw grants or require another prompt.
+3. Switch on **Listen when chat opens**. Switch on **Find the subject automatically** if you want to send named shots to TypeSafe. Tap **Save photo settings**. Both choices start off and belong to the current profile.
+4. With the conversation visible and the listener ready, point the back camera and say “Hey Tally, take a picture of the lamp.” Hold still for the short preview. The original is saved privately. A smaller JPEG and your description go to TypeSafe if allowed. A match opens in close-up. Small targets keep more of the scene. **Full photo** shows the box. The percentage is an estimate of presence. Tap the image to hide or restore the controls.
+
+Use “Hey Tally, take a photo” to keep the photo local. A failed or uncertain lookup still leaves the original. Open the image menu for **Take a photo**, **Saved photos** or **Choose from phone**. Reopening a saved result uses local framing. You can search again with **Find with JEV**. **Attach full photo** adds a reduced, uncropped copy to the draft. Sending the letter shares it with Refuseless. Deleting a camera original does not remove copies in letters.
+
+The open-chat listener uses local wake detection. A match sends a short lead-in and your words to Deepgram. Nearby voices can trigger it. Get permission from anyone you photograph. Stop pauses the listener. Save the photo settings again to resume. The ear starts a separate general voice session. No background camera or automatic chat attachment is involved. Camera and JEV · photo have individual circuit breakers.
+
+## Find a recording
+
+Open **Settings → Search recordings** or **Meetings → History → Search recordings**. Try “lease offer”, “lease yesterday”, “offer from Dec 1 to Dec 15” or “rent 2026-12-01 09:00 to 2026-12-01 12:30”. **Play at** replays about 15 seconds around a caption. Date filters use the phone’s local time and the recording start plus the audio offset. Pauses can shift the clock estimate.
+
+Search is local to the open profile. It ranks matching caption words using SQLite full-text search and BM25. It can miss paraphrases. Only saved speech from finished or interrupted recordings is indexed. An MP3 recorded without captions contains no searchable text. Suggestions, bookmarks and AI reviews are excluded.
+
+- **Recall recordings when I ask** permits up to three matches with nearby text, titles, dates and offsets to travel with an eligible question to Refuseless. Try “Do you remember who approved the lease offer?” in chat or with the ear button. The source MP3 stays local. A typed draft can be checked with **View context**.
+- **Related questions too** permits other questions with two or more matching terms. **Answer from open chat** accepts direct recall requests while the automatic photo listener is active. Use the ear for a general voice conversation.
+- **Recording sources** under the answer opens the matches for review and playback. Sources show what was sent. Check the words against the audio. Deleting a meeting removes its searchable captions. Earlier answers or excerpts copied into letters remain. The recording recall breaker stops automatic retrieval. Local search is separate.
 
 ## Try a conversation
 
@@ -75,9 +104,10 @@ To see recall at work, select **Last 4**, mention a lantern garden, exchange fou
 | --- | --- |
 | Text and photos | [Refuseless](https://refuseless.com/pricing) receives the prompt, selected messages, any temporary guidance and the current photo. The model ID is `deepseek-v4.1-flash-abliterated-fast`. |
 | Dictation and audio replies | [Deepgram](https://developers.deepgram.com/) receives audio for Nova-3 transcription and text for Aura-2 Thalia speech. |
-| Optional checks | [TypeSafe JEV](https://docs.typesafe.ai/) receives inputs for the checks you enable. These can include transcripts, draft replies and relevant excerpts. Image lookup requires selecting a photo and requesting a search. |
+| Optional checks | [TypeSafe JEV](https://docs.typesafe.ai/) receives inputs for the checks you enable. These can include transcripts, draft replies and relevant excerpts. Image lookup sends a JPEG and description when requested or for named shots with automatic lookup enabled. |
 | Local recording | **Meetings → MP3** saves a private recording on the device. Captions send room audio to Deepgram. Prompter adds a brief and selected transcript passages for Refuseless, with optional text checks by JEV. |
 | Agenda | Ordinary to-dos and dated reminders are local. **Write first** permits additional paid planning and check-in requests. Android may delay scheduled work. |
+| Recording recall | Optional excerpts from this profile go to Refuseless with relevant questions. Local keyword searches and MP3 replay stay on the phone. |
 | Turn taking | Opt-in paid timing calls send the message, prompt excerpt and up to two recent exchanges to Refuseless. An optional JEV check on a proposed pause sends the current and recent text to TypeSafe. A delayed reply can use a paid call in the background. |
 
 Hands-free listening starts when you enable it. “Hey Tally” and “Hi Tally” are detected locally. After a match, a short audio lead-in and your next utterance go to Deepgram. **Conversation mode** also streams during spoken replies and briefly afterward to let you interrupt. False wakes, echo and nearby voices can all affect the result. Get permission before recording people or sharing room audio.
@@ -114,7 +144,7 @@ The Android instrumentation runner supplies synthetic microphone audio and simul
 
 Audio samples are generated locally. Run the [audio fixture generator](tools/audio-fixtures.ps1) in Windows PowerShell with an installed US English desktop voice. The script prefers Microsoft Zira and can also use Microsoft David. The wake detection tests are sensitive to voice differences. Neither the app build nor the JVM tests need these files.
 
-Use a clean disposable emulator. Replace `emulator-5586` with its serial from `adb devices`.
+Use a clean disposable emulator with an emulated back camera. The camera test takes a frame from that synthetic device. Replace `emulator-5586` with its serial from `adb devices`.
 
 ```powershell
 powershell.exe -NoProfile -File tools/audio-fixtures.ps1
@@ -123,6 +153,7 @@ adb -s emulator-5586 install -t -r app/build/outputs/apk/debug/app-debug.apk
 adb -s emulator-5586 install -t -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb -s emulator-5586 shell pm grant org.wholemachine.tally.dev android.permission.POST_NOTIFICATIONS
 adb -s emulator-5586 shell pm grant org.wholemachine.tally.dev android.permission.RECORD_AUDIO
+adb -s emulator-5586 shell pm grant org.wholemachine.tally.dev android.permission.CAMERA
 adb -s emulator-5586 shell am instrument -w org.wholemachine.tally.dev.test/org.wholemachine.tally.TallyRunner
 ```
 
@@ -137,6 +168,8 @@ The [app sources](app/src/main/java/org/wholemachine/tally) are Kotlin and Jetpa
 - `Participation`, `TurnTaking` and `TurnUi` handle optional pauses, local overrides and written returns. `MessageTiming` groups several parts before a send.
 - `VoiceService`, `LiveSpeech` and `Overlap` orchestrate speech. `MeetingService`, `MeetingVault` and `Listener` handle the separate recording and transcript journal.
 - [JVM tests](app/src/test/java/org/wholemachine/tally) and [instrumentation tests](app/src/androidTest/java/org/wholemachine/tally) cover logic and application behavior.
+
+- `LensCamera`, `PhotoSetup` and `PhotoUi` use CameraX, per-profile storage and local framing. `RecordingIndex` and `ArchiveQuery` rank saved speech.
 
 ## License and dependencies
 

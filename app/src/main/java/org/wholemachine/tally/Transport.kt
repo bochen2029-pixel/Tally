@@ -16,11 +16,13 @@ open class TallyApp : Application(), androidx.work.Configuration.Provider {
     val delayedTurn=kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     @Volatile var writingIn:String?=null
     val command = kotlinx.coroutines.flow.MutableStateFlow<Shortcut?>(null)
+    @Volatile var visibleChat:String?=null
     @Synchronized fun changed() { revision.value += 1 }
     val tape by lazy { Tape(this) }
     val historyLane=HistoryLane()
     val reviewer by lazy { ReplyReviewer(this) }
     val meetings by lazy { MeetingVault(this) }
+    val recordings by lazy { RecordingIndex(meetings) }
     val meeting = kotlinx.coroutines.flow.MutableStateFlow(MeetingState())
     val meetingChange = kotlinx.coroutines.flow.MutableStateFlow(0L)
     @Synchronized fun meetingChanged() { meetingChange.value += 1 }

@@ -173,10 +173,11 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         val versions = mutableListOf<String>()
         var started = 0L
         readableDatabase.rawQuery(
-            """SELECT kind,turn_id,body,stamped_ms,photo,zone.v,parts.v,decision.v FROM tape
+            """SELECT kind,turn_id,body,stamped_ms,photo,zone.v,parts.v,decision.v,recordings.v FROM tape
                 LEFT JOIN local zone ON zone.k=('offset/'||seq)
                 LEFT JOIN local parts ON parts.k=('parts/'||turn_id)
                 LEFT JOIN local decision ON decision.k=('turn/'||turn_id)
+                LEFT JOIN local recordings ON recordings.k=('recordings/'||turn_id)
                 WHERE book=? AND kind NOT IN ('plan','closed') ORDER BY seq""", arrayOf(id)
         ).use { rows ->
             while (rows.moveToNext()) {
@@ -196,7 +197,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
                         val prior = history[at]
                         check(prior.id==turn && prior.canResume)
                         history[at] = when (kind) {
-                            "reply" -> prior.copy(answer=body, failure=null,posted=rows.getLong(3),offset=rows.getString(5))
+                            "reply" -> prior.copy(answer=body, failure=null,posted=rows.getLong(3),offset=rows.getString(5),recordingRefs=rows.getString(8).orEmpty())
                             "failed" -> prior.copy(failure=body)
                             "retry" -> prior.copy(failure=null)
                             "aside" -> prior.copy(abandoned=true)
@@ -331,13 +332,14 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         put("draft/$id",keepDraft)
     }
 
-    fun finish(id: String, turn: String, success: Boolean, body: String, selected:List<Recall> = emptyList(), note:ReplyNote?=null) = edit {
+    fun finish(id: String, turn: String, success: Boolean, body: String, selected:List<Recall> = emptyList(), note:ReplyNote?=null,recordingRefs:String="") = edit {
         val tail = tail(id)
         check(lastPause(id)==null)
         check(tail?.first == turn && tail.second in setOf("ask","retry"))
         require(body.isNotBlank())
         record(id,turn,if (success) "reply" else "failed",if (success) "agent" else "system",body)
         if(success)receipt(id,turn,selected)
+        if(success && recordingRefs.isNotEmpty())put("recordings/$turn",recordingRefs)
         if(success && note!=null && note.turn==turn)put("lastReply/$id",note.packed)
     }
 
