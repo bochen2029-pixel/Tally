@@ -8,14 +8,15 @@ enum class ReviewMode(val title:String) { OFF("Off"), OBSERVE("Observe"), FIRST(
 data class ReplySettings(val length:LengthMode=LengthMode.ORIGINAL,val review:ReviewMode=ReviewMode.OFF,
                          val threshold:Int=95,val deadline:Int=750,val speech:Boolean=false,val weak:Boolean=false,
                          val timing:MessageTiming=MessageTiming.INSTANT,
-                         val chooseTurn:Boolean=false,val checkTurn:Boolean=false,val removeEmDashes:Boolean=false) {
-    val packed get()=listOf(length.name,review.name,threshold,deadline,speech,weak,timing.name,chooseTurn,checkTurn,removeEmDashes).joinToString("|")
+                         val chooseTurn:Boolean=false,val checkTurn:Boolean=false,val removeEmDashes:Boolean=false,
+                         val dateline:Boolean=false) {
+    val packed get()=listOf(length.name,review.name,threshold,deadline,speech,weak,timing.name,chooseTurn,checkTurn,removeEmDashes,dateline).joinToString("|")
     companion object {
         fun read(raw:String?,standard:Boolean=false):ReplySettings {
             if(raw==null)return ReplySettings(if(standard)LengthMode.AUTO else LengthMode.ORIGINAL)
             return runCatching {
                 val p=raw.split('|')
-                require(p.size in listOf(6,7,9,10))
+                require(p.size in listOf(6,7,9,10,11))
                 val t=p[2].toInt()
                 val d=p[3].toInt()
                 require(t in 80..99 && d in listOf(250,750,1500))
@@ -23,7 +24,7 @@ data class ReplySettings(val length:LengthMode=LengthMode.ORIGINAL,val review:Re
                     p[4].toBooleanStrict(),p[5].toBooleanStrict(),
                     p.getOrNull(6)?.let{MessageTiming.valueOf(it)} ?:MessageTiming.INSTANT,
                     p.getOrNull(7)?.toBooleanStrict() ?:false,p.getOrNull(8)?.toBooleanStrict() ?:false,
-                    p.getOrNull(9)?.toBooleanStrict() ?:false)
+                    p.getOrNull(9)?.toBooleanStrict() ?:false,p.getOrNull(10)?.toBooleanStrict() ?:false)
             }.getOrDefault(ReplySettings())
         }
     }

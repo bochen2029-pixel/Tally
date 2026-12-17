@@ -10,7 +10,8 @@ import java.util.UUID
  * preferences and unsent drafts live in a separate table in the same transaction.
  * Unlike a desktop Tape file this layout works with API 26's built-in SQLite.
  */
-class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(context, name, null, 4) {
+const val TAPE_VERSION = 5
+class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(context, name, null, TAPE_VERSION) {
     init { setWriteAheadLoggingEnabled(true) }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -44,6 +45,8 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         addMemory(db)
         createRecordCache(db)
         createGoGames(db)
+        createWagers(db)
+        createUsage(db)
     }
 
     // v2 is additive. Never rebuild the immutable tape or its hash chain.
@@ -56,10 +59,11 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
             PRIMARY KEY(book,reply,source))""")
     }
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
-        check(old in 1..3 && new==4)
+        check(old in 1..4 && new==TAPE_VERSION)
         if(old<2)addMemory(db)
         if(old<3)createRecordCache(db)
         if(old<4)createGoGames(db)
+        if(old<5){createWagers(db);createUsage(db)}
     }
     private fun <T> edit(block: SQLiteDatabase.() -> T): T {
         val db = writableDatabase

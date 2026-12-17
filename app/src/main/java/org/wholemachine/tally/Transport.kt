@@ -18,7 +18,15 @@ open class TallyApp : Application(), androidx.work.Configuration.Provider {
     val command = kotlinx.coroutines.flow.MutableStateFlow<Shortcut?>(null)
     @Volatile var visibleChat:String?=null
     @Volatile var visibleMeeting:String?=null
-    @Synchronized fun changed() { revision.value += 1 }
+    override fun onCreate() {
+        // A restore chosen in the previous run is applied before anything opens the tape.
+        runCatching { applyPendingRestore(this) }
+        super.onCreate()
+    }
+    @Synchronized fun changed() {
+        revision.value += 1
+        runCatching { refreshWidgets(this) }
+    }
     val tape by lazy { Tape(this) }
     val records by lazy { RecordCache(tape) }
     val go by lazy { GoStore(this) }
@@ -30,7 +38,8 @@ open class TallyApp : Application(), androidx.work.Configuration.Provider {
     val meeting = kotlinx.coroutines.flow.MutableStateFlow(MeetingState())
     val meetingChange = kotlinx.coroutines.flow.MutableStateFlow(0L)
     @Synchronized fun meetingChanged() { meetingChange.value += 1 }
-    val client by lazy { network() }
+    // The usage meter runs first so it also counts calls a test fixture answers.
+    val client by lazy { network().newBuilder().apply{ interceptors().add(0,usageMeter(this@TallyApp)) }.build() }
     open fun socket(request:Request,listener:WebSocketListener)=client.newWebSocket(request,listener)
 
     open fun network() = OkHttpClient.Builder()

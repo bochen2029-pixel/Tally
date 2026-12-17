@@ -12,6 +12,7 @@ const val MODEL = "deepseek-v4.1-flash-abliterated-fast"
 const val MAX_LETTER = 100_000
 const val MAX_PROMPT = 100_000
 const val PAST_BYTES = 256_000
+const val PAST_PHOTO = "(Photo)"
 
 data class Exchange(val id: String, val user: String, val answer: String? = null,
                     val failure: String? = null, val abandoned: Boolean = false,
@@ -33,7 +34,7 @@ data class LetterBook(val id: String, val prompt: String, val letters: List<Exch
 data class Frame(val prompt: String, val pairs: List<Exchange>, val fresh: String, val omitted: Int,
                  val jpeg: String? = null, val limit: Int = 8192, val jsonOnly: Boolean = false,
                  val recalled:List<Recall> = emptyList(),val archiveNote:String="",val recordingRefs:String="",val webRefs:String="",
-                 val webInstruction:String="") {
+                 val webInstruction:String="",val dateline:String="") {
     fun body(): String = buildJsonObject {
         put("model", MODEL)
         put("stream", true)
@@ -61,7 +62,10 @@ data class Frame(val prompt: String, val pairs: List<Exchange>, val fresh: Strin
                 }
             }
             if (last != null) line("assistant",last)
-            if (jpeg == null) line("user",if(archiveNote.isBlank())fresh else archiveNote+"\n\nCurrent question\n"+fresh) else addJsonObject {
+            // The date line heads the letter on the wire only. It never reaches
+            // the tape, review or recall, and photo turns go without it.
+            if (jpeg == null) line("user",(if(dateline.isBlank())"" else dateline+"\n\n")+
+                if(archiveNote.isBlank())fresh else archiveNote+"\n\nCurrent question\n"+fresh) else addJsonObject {
                 put("role","user")
                 putJsonArray("content") {
                     if (fresh.isNotBlank()) addJsonObject { put("type","text"); put("text",fresh) }
@@ -79,7 +83,11 @@ data class Frame(val prompt: String, val pairs: List<Exchange>, val fresh: Strin
 fun frame(prompt: String, history: List<Exchange>, newest: String, budget: Int = PAST_BYTES, jpeg: String? = null): Frame {
     require(prompt.isNotBlank() && prompt.length <= MAX_PROMPT)
     require((newest.isNotBlank() || jpeg != null) && newest.length <= MAX_LETTER)
+    // A photo sent without words is an empty letter, and its picture is not sent
+    // again. An empty turn is refused outright by some providers, which would
+    // fail every later request. Let it stand as what it was.
     val complete = history.filter { it.answer != null && !it.abandoned }
+        .map { if (it.user.isBlank() && it.photo != null && !it.outgoing) it.copy(user = PAST_PHOTO) else it }
     var remaining = budget
     var start = complete.size
     for (i in complete.indices.reversed()) {

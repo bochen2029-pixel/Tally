@@ -2,9 +2,9 @@
 
 **Write to an AI today, pick up the conversation tomorrow, and see which earlier letters came back.** Tally keeps each correspondence in SQLite on your Android phone. You choose the voice, decide what stays in context and can look at the exact text before you send it.
 
-**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.10.0/Tally-0.10.0.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.10.0/Tally-0.10.0.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.10.0)
+**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.10.1/Tally-0.10.1.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.10.1/Tally-0.10.1.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.10.1)
 
-Android 8 or newer · Version 0.10.0 · MIT-licensed source
+Android 8 or newer · Version 0.10.1 · MIT-licensed source
 
 | A voice of your own | A remembered detail | Room for quiet |
 | :---: | :---: | :---: |
@@ -20,6 +20,10 @@ Android 8 or newer · Version 0.10.0 · MIT-licensed source
 </details>
 
 *Screenshots from the Android emulator use fictional conversations and simulated provider replies.*
+
+## New in 0.10.1
+
+**Tally knows when time has passed.** After two hours or a new day, your next letter carries the date and how long it has been since her last reply. Turn it on in **Settings → Reply style → Date letters after a pause** (on by default for new profiles with her original voice). This release also fixes year-less dates in recording search, spoken timers such as “seventy minutes” and “half an hour”, typing while a reply is read aloud, quiet turns with providers that wrap decisions in code fences, and later requests after a wordless photo.
 
 ## New in 0.10.0
 

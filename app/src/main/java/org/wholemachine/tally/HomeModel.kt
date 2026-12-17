@@ -13,7 +13,8 @@ import java.net.SocketTimeoutException
 import java.io.IOException
 import java.util.UUID
 
-enum class Page { START, CHAT, SETTINGS, PROMPT, LIBRARY, AGENDA, ADD, INSPECT, NEW, VOICE, CONTROLS, MEET, MEMORY, REPLIES, PHOTO_SETUP, MEETING_OPTIONS, GO, BROWSER }
+enum class Page { START, CHAT, SETTINGS, PROMPT, LIBRARY, AGENDA, ADD, INSPECT, NEW, VOICE, CONTROLS, MEET, MEMORY, REPLIES, PHOTO_SETUP, MEETING_OPTIONS, GO, BROWSER,
+    BACKUP, USAGE, TALLY, BOOK, WORKSHOP }
 data class Snapshot(val book: LetterBook?,val editions:List<Edition>,val plans:List<Plan>,
                     val initiative:Boolean,val status:String?,val keySet:Boolean,
                     val deepgram:Boolean,val jev:Boolean,val speak:Boolean,val pause:String,val typed:Boolean,val interrupt:Boolean,
@@ -396,6 +397,8 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         if(page==Page.BROWSER)browserAddress=""
         when(page) {
             Page.REPLIES -> page=Page.SETTINGS
+            Page.BACKUP, Page.USAGE -> page=Page.SETTINGS
+            Page.TALLY, Page.BOOK, Page.WORKSHOP -> page=Page.CHAT
             Page.PHOTO_SETUP -> page=Page.SETTINGS
             Page.MEETING_OPTIONS -> page=Page.SETTINGS
             Page.CONTROLS -> page=if(app.meeting.value.active && app.allows(Module.MEETING)) Page.MEET else Page.CHAT
@@ -427,7 +430,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                 if(original!=null) db.putDraft(original.id,draft)
                 app.reviewer.interrupt()
                 db.settings(current,text,given,profileName,
-                    if(current==null && text==seed)ReplySettings(LengthMode.AUTO) else null,
+                    if(current==null && text==seed)ReplySettings(LengthMode.AUTO,dateline=true) else null,
                     if(given==null && latest?.routes?.active==provider)null else provider)
             }
             key=""
@@ -808,6 +811,8 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                     append("\n\nReply\n\n").append(it.answer)
                 }
                 if(next.isNotBlank() && f.withCue(decision.pace.cue)!=f)append("\n\nOne-turn cue\n\n").append(decision.pace.cue)
+                val stamp=f.dated(b,b.replies.dateline && app.allows(Module.DATELINE)).dateline
+                if(next.isNotBlank() && stamp.isNotEmpty())append("\n\nDate line\n\n").append(stamp)
                 if(f.archiveNote.isNotEmpty())append("\n\nFrom your recordings\n\n").append(f.archiveNote)
                 if(next.isNotBlank())append("\n\nYour next message\n\n").append(f.fresh)
                 else if(b.resting!=null && f.fresh.endsWith("\n\n…"))append("\n\nUnanswered text for your next message\n\n").append(f.fresh.removeSuffix("\n\n…"))

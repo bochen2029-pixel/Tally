@@ -54,7 +54,10 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     val voice by vm.app.voice.collectAsState()
     val meeting by vm.app.meeting.collectAsState()
     val delayed by vm.app.delayedTurn.collectAsState()
-    val free=!vm.sending && !vm.busy && (voice.mode.isEmpty() || (voice.mode==VoiceService.PHOTOS && voice.status.startsWith("Hey Tally"))) && vm.playing==null && !meeting.active && delayed==null
+    // A reply being read aloud holds back the other controls, never the writer:
+    // typing stays open, and sending stops the playback first.
+    val writable=!vm.sending && !vm.busy && (voice.mode.isEmpty() || (voice.mode==VoiceService.PHOTOS && voice.status.startsWith("Hey Tally"))) && !meeting.active && delayed==null
+    val free=writable && vm.playing==null
     PhotoListening(vm,book,clear && !meeting.active && !vm.busy && !vm.sending && vm.playing==null && delayed==null)
     val waiting=book.queued.isNotEmpty() && !vm.sending
     val personal=vm.app.allows(Module.RECORDS) && vm.photo==null && !waiting && recordQuestion(vm.draft)
@@ -284,7 +287,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                     }
                 BasicTextField(vm.draft,vm::changeDraft,Modifier.weight(1f).padding(horizontal=5.dp,vertical=11.dp)
                     .testTag("letter").semantics{contentDescription="Message"},
-                    enabled=(free || vm.filing!=null) && !pending,
+                    enabled=(writable || vm.filing!=null) && !pending,
                     maxLines=6,cursorBrush=SolidColor(Leaf),
                     keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Sentences),
                     textStyle=TextStyle(fontSize=17.sp,lineHeight=23.sp,color=Ink),
@@ -301,12 +304,12 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                             input()
                         }
                     })
-                val ready=free && !pending && (vm.draft.isNotBlank() || attached!=null)
+                val ready=writable && !pending && (vm.draft.isNotBlank() || attached!=null)
                 if(vm.app.allows(Module.INPUT) && !vm.sending && !waiting && attached==null)Action(Icons.Outlined.MicNone,"Dictate",free && !pending){
                     if(!latest.deepgram) vm.page=Page.VOICE else mic(VoiceService.ONCE)
                 }
                 val canSubmit=ready && (!grouping || book.queued.size<MAX_PARTS)
-                IconButton(onClick={if(vm.sending)vm.stop() else vm.submitText()},enabled=canSubmit||vm.sending) {
+                IconButton(onClick={if(vm.sending)vm.stop() else {if(vm.playing!=null)vm.stopReading();vm.submitText()}},enabled=canSubmit||vm.sending) {
                     Box(Modifier.size(41.dp).background(if(canSubmit||vm.sending)Leaf else Tint,CircleShape),contentAlignment=Alignment.Center) {
                         Icon(when{vm.sending->Icons.Outlined.Stop; grouping->Icons.Outlined.Add;else->Icons.Outlined.ArrowUpward},
                             if(vm.sending)"Stop" else if(grouping)"Add part" else "Send",tint=if(canSubmit||vm.sending)OnLeaf else Muted)

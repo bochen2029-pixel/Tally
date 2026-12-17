@@ -69,9 +69,10 @@ class ReplyReviewer(private val app:TallyApp) {
         return Judgment(usable,elapsed)
     }
 
-    fun deliver(book:LetterBook,turn:String,base:Frame,api:Transport,secret:ChatAccount,spoke:Boolean,
+    fun deliver(book:LetterBook,turn:String,undated:Frame,api:Transport,secret:ChatAccount,spoke:Boolean,
                 stage:(String)->Unit,emit:(String)->Unit):Delivered {
         val opts=book.replies
+        val base=undated.dated(book,opts.dateline && app.allows(Module.DATELINE))
         val mode=if(app.allows(Module.STYLE))opts.length else LengthMode.ORIGINAL
         val style=runCatching{chooseStyle(book,base,mode,spoke,app.allows(Module.MEMORY))}
             .getOrDefault(StyleDecision(Pace.FREE,""))

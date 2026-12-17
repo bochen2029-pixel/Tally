@@ -273,7 +273,8 @@ class MeetingService:Service() {
                 }
                 state.update{it.copy(connected=false,interim="",ms=writer.ms)}
                 if (warning!=null)break
-                if(!stop.get()) {
+                // The time limit also ends the inner loop. That is not a pause.
+                if(!stop.get() && SystemClock.elapsedRealtime()-startWall<checkLimit) {
                     resumed=true
                     coach.add(writer.ms,"pause","Recording paused")
                     attempts=0;nextConnection=0L

@@ -17,11 +17,22 @@ private val optOut=Regex("""(?i)\b(?:don't|do not|never|without|avoid|stop)\s+(?
 fun archiveBlocked(s:String)=optOut.containsMatchIn(s.replace('’','\''))
 private val skipWords=("a an are am was were is my the all and but with in your their for to on of it its at if do does did that this those they them us he she his her me we i can could would should will you please how which what where who when why now there find look up from since before after our ours some any regarding about out back again one once never tell said say talk listen discussed discuss talked recall remember recording recordings recorded meeting meetings transcript transcripts caption captions voice notes note through between until during check search show bring hear play give mention mentioned decide agree promise need know happened much than then had has have here like just think tally hey hi really something anything last first earlier time date recently by into around").split(" ").toSet()
 private val words=Regex("""[\p{L}\p{N}]+""")
-private val monthNames="jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
+private val monthNames="jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
 private val dates=Regex("""\b(?:\d{4}-\d{1,2}-\d{1,2}|(?:$monthNames)\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|today|yesterday|(?:this|last) (?:week|month|year))\b(?:[ ,t]+(?:at )?(?:\d{1,2}:\d{2}(?:\s*[ap]\.?m\.?)?|\d{1,2}\s*[ap]\.?m\.?))?""")
 private val timeText=Regex("""[ ,t]+(?:at )?(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?$""")
 private val months="jan feb mar apr may jun jul aug sep oct nov dec".split(" ")
-private fun period(s:String,now:LocalDate,zone:ZoneId):Pair<Long,Long>{
+// A day named without a year. Recordings are in the past, so "Dec 15" asked in
+// January is last month, not eleven months from now. The end of a range is the
+// first such day on or after its start, which lets a range cross New Year.
+private fun yearless(month:Int,day:Int,anchor:LocalDate,forward:Boolean):LocalDate{
+    require(month in 1..12)
+    for(step in 0..8){
+        val d=runCatching{LocalDate.of(anchor.year+if(forward)step else -step,month,day)}.getOrNull()?:continue
+        if(if(forward)!d.isBefore(anchor) else !d.isAfter(anchor))return d
+    }
+    throw IllegalArgumentException("No such day")
+}
+private fun period(s:String,now:LocalDate,zone:ZoneId,notBefore:LocalDate?=null):Pair<Long,Long>{
     val clock=timeText.find(s)?.takeIf{it.value.contains(':')||it.groupValues[3].isNotEmpty()}
     val raw=if(clock==null)s else s.substring(0,clock.range.first).trim()
     val first=when(raw){
@@ -32,8 +43,13 @@ private fun period(s:String,now:LocalDate,zone:ZoneId):Pair<Long,Long>{
         "this year","last year"->now.withDayOfYear(1).minusYears(if(raw.startsWith("last"))1 else 0)
         else ->{
             val digits=Regex("""\d+""").findAll(raw).map{it.value.toInt()}.toList()
-            if('-' in raw)LocalDate.of(digits[0],digits[1],digits[2])
-            else LocalDate.of(digits.getOrNull(1)?:now.year,months.indexOf(raw.take(3))+1,digits.first())
+            val month=months.indexOf(raw.take(3))+1
+            when{
+                '-' in raw->LocalDate.of(digits[0],digits[1],digits[2])
+                digits.size>1->LocalDate.of(digits[1],month,digits.first())
+                notBefore!=null->yearless(month,digits.first(),notBefore,true)
+                else->yearless(month,digits.first(),now,false)
+            }
         }
     }
     fun ms(d:LocalDateTime)=d.atZone(zone).toInstant().toEpochMilli()
@@ -62,7 +78,11 @@ fun archiveQuery(input:String,now:ZonedDateTime=ZonedDateTime.now()):ArchiveQuer
         val x=period(matched.first().value,now.toLocalDate(),now.zone)
         val prefix=plain.take(matched.first().range.first).trimEnd()
         when{
-            matched.size==2->{a=x.first;b=period(matched.last().value,now.toLocalDate(),now.zone).second}
+            matched.size==2->{
+                a=x.first
+                val start=Instant.ofEpochMilli(a).atZone(now.zone).toLocalDate()
+                b=period(matched.last().value,now.toLocalDate(),now.zone,start).second
+            }
             prefix.endsWith("before")->b=x.first
             prefix.endsWith("after")->a=x.second
             prefix.endsWith("since")||prefix.endsWith("from")->a=x.first

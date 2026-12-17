@@ -101,6 +101,10 @@ private val samples=listOf(
             Spacer(Modifier.height(12.dp))
             Permission("Remove em dashes","Use commas or spaces in replies and speech. Applies to earlier chat too. The original stays on the tape.",
                 true,opts.removeEmDashes){update(opts.copy(removeEmDashes=it))}
+            Permission("Date letters after a pause",if(!app.allows(Module.DATELINE))"Dates on letters is off in Circuit breakers."
+                else "After two hours or a new day, your next letter carries the date and how long ago the last reply was, so "+
+                    book.displayName+" knows time has passed. Your saved words stay unchanged. View context shows it.",
+                app.allows(Module.DATELINE) || opts.dateline,opts.dateline){update(opts.copy(dateline=it))}
             Spacer(Modifier.height(21.dp))
             HorizontalDivider(color=Rule)
             Spacer(Modifier.height(22.dp))

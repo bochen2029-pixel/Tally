@@ -56,6 +56,23 @@ fun decision(raw:String, id:String, at:Long, zone:ZoneId=ZoneId.systemDefault())
     return Plan(UUID.randomUUID().toString(),id,topic,due,mode,origin="model")
 }
 
+// With long memory on, a proposed return is tied to the letter it came from so
+// that closing or excluding that letter cancels it. A letter that is only too
+// long to come back verbatim, or was a photo, still earns its return, without
+// the tie, exactly as it would with long memory off. One the writer closed,
+// excluded or marked private gets none.
+fun linkReturn(plan:Plan?,book:LetterBook,memoryAllowed:Boolean):Plan? {
+    if(plan==null || plan.mode!="wake" || !book.memory.enabled || !memoryAllowed)return plan
+    val last=book.letters.lastOrNull() ?:return null
+    val newest=book.memoryItems().firstOrNull()?.takeIf{it.source.id==last.id} ?:return null
+    return when {
+        newest.canRecall -> plan.copy(source=last.id)
+        newest.mark==Marking.CLOSED || newest.mark==Marking.EXCLUDE -> null
+        privateText(last.user) || privateText(last.answer.orEmpty()) -> null
+        else -> plan
+    }
+}
+
 fun followUp(book:LetterBook,p:Plan,now:Long,allowMemory:Boolean=false):Frame {
     val note=buildJsonObject {
         put("topic",p.topic)

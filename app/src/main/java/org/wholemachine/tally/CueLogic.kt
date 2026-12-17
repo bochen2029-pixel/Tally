@@ -110,7 +110,7 @@ fun cueFrame(b:Brief,lines:List<Moment>,why:Trigger,lastCue:String?,room:Boolean
 }
 
 fun parseCue(raw:String,b:Brief,lines:List<Moment>,lastCue:String?,room:Boolean=false):CueChoice? {
-    val result=Json.parseToJsonElement(raw.trim().removePrefix("```json").removeSuffix("```").trim()).jsonObject
+    val result=Json.parseToJsonElement(raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()).jsonObject
     val kind=result["kind"]?.jsonPrimitive?.contentOrNull?:""
     if(kind=="pass")return null
     require(kind in cueKinds && (kind=="speak")==room)

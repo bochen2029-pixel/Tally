@@ -41,6 +41,7 @@ enum class Module(val title:String,val detail:String) {
     MOTION("Moving mark","Animate the tally mark and smooth bursts of incoming text. Turn off for immediate updates."),
     MEMORY("Long memory","Allow each profile to recall earlier exchanges. Turn it on for a profile in Memory."),
     STYLE("Reply length","Let each profile choose a short cue for a particular turn."),
+    DATELINE("Dates on letters","Date a letter written after a pause so Tally knows time has passed. Enable per profile in Reply style."),
     TIMING("Message timing","Allow several typed messages to go together. Choose timing in Reply style."),
     TURNS("Turn taking","Allow this profile to wait or leave a message unanswered when enabled in Reply style."),
     SCHEDULE("Agenda","Local timers, to-dos and dated reminders."),

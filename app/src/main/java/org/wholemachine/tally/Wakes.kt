@@ -71,8 +71,7 @@ class ConsiderWorker(ctx:Context, params:WorkerParameters):Worker(ctx,params) {
             val last=book.letters.lastOrNull() ?:return@run Result.success()
             if (last.answer==null || last.outgoing || db.latest(id)!=seq || book.memory.marks[last.id]==Marking.EXCLUDE) return@run Result.success()
             val plan=decision(api.receive(planFrame(book,at),secret){},id,at)
-            val idea=if(plan?.mode=="wake" && book.memory.enabled && app.allows(Module.MEMORY))
-                plan.takeIf { book.memoryItems().firstOrNull()?.canRecall==true }?.copy(source=last.id) else plan
+            val idea=linkReturn(plan,book,app.allows(Module.MEMORY))
             if (app.allows(Module.FIRST) && idea!=null && db.add(idea,seq)) {
                 Wakes.schedule(app,idea)
                 db.setPlanningStatus(id,"One item added")

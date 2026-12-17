@@ -42,12 +42,14 @@ fun secondsFor(text:String):Int? {
     val command=s.removePrefix("please ").removePrefix("can you ").removePrefix("could you ")
         .removeSuffix(" please").trimEnd(',')
     val time=Regex("""^(?:set|start)(?: me)? (?:a )?timer (?:for )?([a-z0-9 ]+) (seconds?|minutes?|hours?)$""").matchEntire(command)
-        ?: Regex("""^(?:set|start)(?: me)? (?:a )?([a-z0-9 ]+) (seconds?|minutes?|hours?) timer$""").matchEntire(command)
+        ?: Regex("""^(?:set|start)(?: me)? (?:an? )?([a-z0-9 ]+) (seconds?|minutes?|hours?) timer$""").matchEntire(command)
         ?: return null
     val digits=listOf("zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen")
-    val tens=mapOf("twenty" to 20,"thirty" to 30,"forty" to 40,"fifty" to 50,"sixty" to 60,"ninety" to 90)
+    val tens=mapOf("twenty" to 20,"thirty" to 30,"forty" to 40,"fifty" to 50,"sixty" to 60,"seventy" to 70,"eighty" to 80,"ninety" to 90)
     val num=time.groupValues[1]
     val units=time.groupValues[2].first()
+    val unit=when(units){'h'->3600L;'m'->60L;else->1L}
+    if(num=="half" || num=="half a" || num=="half an")return (unit/2).takeIf{it in 1..86399}?.toInt()
     val words=num.split(" ")
     val count=when {
         num.toIntOrNull()!=null ->num.toInt()
@@ -58,7 +60,7 @@ fun secondsFor(text:String):Int? {
             tens.getValue(words[0])+digits.indexOf(words[1])
         else->return null
     }
-    val delta=count.toLong()*when(units){'h'->3600;'m'->60;else->1}
+    val delta=count.toLong()*unit
     return delta.takeIf{it in 1..86399}?.toInt()
 }
 

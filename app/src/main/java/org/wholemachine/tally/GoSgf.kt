@@ -6,7 +6,7 @@ object GoSgf{
     private fun escape(s:String)=s.replace("\\","\\\\").replace("]","\\]")
     fun export(g:GoGame)=buildString{
         fun field(k:String,v:String){append(k).append("[").append(escape(v)).append("]")}
-        append("(;GM[1]FF[4]CA[UTF-8]AP[Tally:0.10.0]RU[Chinese]KM[6.5]")
+        append("(;GM[1]FF[4]CA[UTF-8]AP[Tally:0.10.1]RU[Chinese]KM[6.5]")
         field("SZ",g.n.toString());field("PB",g.black);field("PW",g.white)
         if(g.result.isNotEmpty())field("RE",g.result)
         g.moves.forEachIndexed{i,m->
@@ -83,7 +83,9 @@ object GoSgf{
                 }
                 moves+=StoneMove(p,o["C"].orEmpty().take(2000))
                 require(moves.size<=1200)
-            }else if(moves.isNotEmpty() && "C" in o){
+            }else if(moves.isNotEmpty() && "C" in o && "MA" !in o){
+                // A node with marks and no move is the scoring note this app
+                // writes on export. It is not something a player said.
                 val m=moves.last()
                 moves[moves.lastIndex]=m.copy(note=listOf(m.note,o["C"].orEmpty()).filter{it.isNotBlank()}.joinToString("\n").take(2000))
             }

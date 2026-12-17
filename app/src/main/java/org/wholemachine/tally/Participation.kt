@@ -76,7 +76,8 @@ fun timingFrame(book:LetterBook,evidence:Map<String,String>):Frame{
 }
 
 fun parsePause(raw:String,now:Long):Pause?=runCatching {
-    val o=Json.parseToJsonElement(raw.trim()).jsonObject
+    // Providers without a JSON mode can wrap the object in a Markdown fence.
+    val o=Json.parseToJsonElement(raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()).jsonObject
     fun code(k:String)=o.getValue(k).jsonPrimitive.let{require(it.isString);it.content}
     when(code("action")){
         "wait" -> {
