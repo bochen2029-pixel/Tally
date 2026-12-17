@@ -78,6 +78,15 @@ class GoStore(val app:TallyApp){
         val current=refresh(game)
         if(current.rev!=rev)return
         if(!ask || current.phase!=GoPhase.READY)return
+        // A move asked for while you're away waits for quiet hours and the daily budget; one asked for with Tally
+        // on screen answers your stone and never asks. The 72-hour clock is the game's rule and wins: a hold that
+        // would end within 6 hours of the deadline (Android can run work late) lets the move go now, uncounted.
+        if(!Unattended.present()){
+            val allowance=Unattended.askFor(app,"go","go/$id/$rev")
+            if(!allowance.ok && allowance.at<game.deadline-6*3_600_000L){hold(game,allowance.at);return}
+            // Held by the gate, but the deadline lets it go now: it no longer belongs in the held list.
+            if(!allowance.ok)Unattended.forget(app,"go/$id/$rev")
+        }
         val claim=save(game,game.copy(phase=GoPhase.ASKING,due=System.currentTimeMillis())) ?:return
         val response=try {
             val account=app.tape.account() ?:throw RequestIssue("Add a chat key in Settings, then retry.")
@@ -94,6 +103,15 @@ class GoStore(val app:TallyApp){
         val updated=save(claim,response)?:return
         if(updated.phase!=GoPhase.SEALED)notifyMove(updated)
     }
+    // Held: the same request again at [at], under the same unique name. REPLACE ends this run, which is done.
+    private fun hold(g:GoGame,at:Long){
+        val req=OneTimeWorkRequestBuilder<GoWorker>().addTag("go-turns")
+            .setInputData(workDataOf("game" to g.id,"rev" to g.rev,"ask" to true))
+            .setInitialDelay((at-System.currentTimeMillis()).coerceAtLeast(0),TimeUnit.MILLISECONDS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+        WorkManager.getInstance(app).enqueueUniqueWork("go-"+g.id+"-"+g.rev+"-true",ExistingWorkPolicy.REPLACE,req.build())
+        revision.value++
+    }
     private fun notifyMove(g:GoGame){
         runCatching{
             val m=app.getSystemService(NotificationManager::class.java)
@@ -105,7 +123,7 @@ class GoStore(val app:TallyApp){
             val tap=PendingIntent.getActivity(app,id,action,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val n=Notification.Builder(app,"go").setSmallIcon(R.drawable.notification)
                 .setContentTitle("Tally · Correspondence Go").setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setContentText(g.describe()).setContentIntent(tap).setAutoCancel(true).build()
+                .setContentText(g.describe()).setContentIntent(tap).setAutoCancel(true).quietly(app).build()
             m.notify("board",id,n)
         }
     }

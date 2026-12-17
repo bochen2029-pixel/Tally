@@ -49,6 +49,7 @@ class MainActivity:ComponentActivity() {
         if (intent.getBooleanExtra("agenda",false) && (application as TallyApp).allows(Module.SCHEDULE)) vm.openAgenda=true
         if (intent.getBooleanExtra("meeting",false) && (application as TallyApp).allows(Module.MEETING)) vm.openMeeting=true
         if (savedInstanceState==null) openTally(vm,intent)
+        if (savedInstanceState==null) openErrand(vm,intent)
         setContent { Home(vm) }
     }
     override fun onNewIntent(intent: Intent) {
@@ -60,6 +61,7 @@ class MainActivity:ComponentActivity() {
         vm.resume(intent.getBooleanExtra("agenda",false))
         intent.getStringExtra("go_book")?.let{vm.openGo(it)}
         openTally(vm,intent)
+        openErrand(vm,intent)
         if(intent.getBooleanExtra("meeting",false) && vm.app.allows(Module.MEETING)) {
             if(vm.book!=null)vm.page=Page.MEET else vm.openMeeting=true
         }
@@ -128,6 +130,10 @@ private val nightColors = darkColorScheme(
                     page==Page.TALLY && vm.book!=null -> TallyPage(vm)
                     page==Page.BOOK && vm.book!=null -> BookPage(vm)
                     page==Page.WORKSHOP && vm.book!=null -> WorkshopPage(vm)
+                    page==Page.QUIET -> QuietPage(vm)
+                    page==Page.CONSULT && vm.book!=null -> ConsultPage(vm)
+                    page==Page.ERRANDS && vm.book!=null -> ErrandsPage(vm)
+                    page==Page.RESULTS && vm.book!=null -> ResultsPage(vm)
                     page==Page.ADD -> AddItem(vm)
                     page==Page.INSPECT -> Preview(vm)
                     page==Page.MEMORY && vm.book!=null -> MemoryPage(vm)

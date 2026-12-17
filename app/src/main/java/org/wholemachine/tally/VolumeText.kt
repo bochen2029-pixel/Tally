@@ -94,7 +94,7 @@ fun writeVolumeMarkdown(book:LetterBook,o:VolumeOptions,version:String,now:Long,
         }
         out.append("\n**").append(name).append("**")
         if(at!=null)out.append(" · ").append(at.format(volumeClock))
-        if(e.outgoing)out.append(" · Revisited")
+        if(e.outgoing)out.append(if(isErrand(e.id))" · Errand" else " · Revisited")
         out.append("\n\n").append(book.replies.forReader(volumeText(e.answer.orEmpty()))).append('\n')
     }
     out.append("\n---\n\n*").append(volumeColophon(version,now,letters,zone)).append("*\n")

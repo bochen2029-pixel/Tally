@@ -333,14 +333,14 @@ private class VolumeSetter(val context:Context,val doc:PdfDocument,val book:Lett
         y+=.8f+14f
     }
 
-    fun stamp(at:ZonedDateTime?,outgoing:Boolean){
+    fun stamp(at:ZonedDateTime?,outgoing:Boolean,errand:Boolean=false){
         mark(left,y+1.4f,7.2f)
         var x=left+11.5f
         val base=y+7.6f
         if(at!=null)x=write(at.format(volumeClock),x,base,stampInk)
         if(outgoing){
             if(at!=null)x=write("  ·  ",x,base,dotInk)
-            write("REVISITED",x,base,revisitInk)
+            write(if(errand)"ERRAND" else "REVISITED",x,base,revisitInk)
         }
         y+=STAMP
     }
@@ -366,7 +366,7 @@ private class VolumeSetter(val context:Context,val doc:PdfDocument,val book:Lett
         if(letter!=null)flow(letter,left+INDENT,true)
         if(plate!=null || letter!=null)space(10f)
         need(STAMP+opening(reply))
-        stamp(at,e.outgoing)
+        stamp(at,e.outgoing,isErrand(e.id))
         flow(reply,left,false)
     }
 

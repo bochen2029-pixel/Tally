@@ -53,7 +53,7 @@ class CopyKeeper(val places:CopyPlaces){
     // Everything a restore replaces. Side files move with their database, so a
     // journal can never meet a different main file.
     private val parts=listOf("tally.db","tally.db-wal","tally.db-shm","tally.db-journal",
-        "meetings.db","meetings.db-wal","meetings.db-shm","meetings.db-journal","photos","camera","meetings")
+        "meetings.db","meetings.db-wal","meetings.db-shm","meetings.db-journal","photos","camera","meetings","workshop-results")
     private fun live(x:String)=if(".db" in x)File(places.databases,x) else File(places.files,x)
 
     private class Item(val name:String,val file:File,val stored:Boolean)
@@ -95,6 +95,7 @@ class CopyKeeper(val places:CopyPlaces){
             val prefs=File(work,"prefs.json").apply{writeText(prefsJson().toString())}
             val items=mutableListOf(Item("tally.db",tallyCopy,false),Item("meetings.db",roomCopy,false),Item("prefs.json",prefs,false))
             items+=pictures()
+            items+=keptResults()
             if(audio)items+=recordings()
             val total=items.sumOf{if(it.stored)2*it.file.length() else it.file.length()}.coerceAtLeast(1L)
             var done=0L
@@ -201,6 +202,12 @@ class CopyKeeper(val places:CopyPlaces){
             }
         }
         return list
+    }
+    // Kept workshop results: provenance.json and the returned files. Their rows travel in tally.db.
+    private fun keptResults():List<Item>{
+        val root=File(places.files,"workshop-results")
+        return root.walkTopDown().filter{it.isFile}.map{"workshop-results/"+it.relativeTo(root).invariantSeparatorsPath to it}
+            .filter{resultName.matches(it.first)}.sortedBy{it.first}.map{Item(it.first,it.second,true)}.toList()
     }
     private fun recordings()=File(places.files,"meetings").listFiles()?.sortedBy{it.name}
         ?.filter{it.isFile && audioName.matches("meetings/"+it.name)}?.map{Item("meetings/"+it.name,it,true)}.orEmpty()
@@ -605,8 +612,10 @@ class CopyKeeper(val places:CopyPlaces){
         private val photoName=Regex("photos/[A-Za-z0-9_-]{1,128}\\.jpg")
         private val cameraName=Regex("camera/$ID/[A-Za-z0-9_-]{1,128}\\.jpg(\\.info)?")
         private val audioName=Regex("meetings/$ID\\.mp3")
+        private val resultName=Regex("workshop-results/$ID/(?:provenance\\.json|files/(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._ -]{0,79})")
         private val fixed=setOf("tally.db","meetings.db","prefs.json")
-        fun allowed(name:String)=name in fixed || photoName.matches(name) || cameraName.matches(name) || audioName.matches(name)
+        fun allowed(name:String)=name in fixed || photoName.matches(name) || cameraName.matches(name) || audioName.matches(name) ||
+            resultName.matches(name)
         private val base64=Regex("[A-Za-z0-9+/]+={0,2}")
         // IV, tag and at least one byte, Base64. Hex digests and plain options never qualify.
         fun looksSealed(v:String)=v.length>=40 && v.length%4==0 && base64.matches(v) && v.any{it !in "0123456789abcdef"}

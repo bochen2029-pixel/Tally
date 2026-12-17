@@ -37,7 +37,8 @@ private val e2bOctet="application/octet-stream".toMediaType()
 private val envdUser="Basic "+Base64.getEncoder().encodeToString("user:".toByteArray())
 private val sandboxId=Regex("""[A-Za-z0-9][A-Za-z0-9-]{5,62}""")
 
-class WorkshopInvite(val task:String="",val input:String="")
+// From chat: a task and an input. Run again from a kept result also brings its code, input name and origin.
+class WorkshopInvite(val task:String="",val input:String="",val code:String="",val inputName:String="",val origin:CodeOrigin?=null,val from:String="")
 private val workshopOpen=Regex("""(?i)^(?:(?:hey|hi)[, ]+tally[,! ]+)?(?:please )?(?:(?:can|could|would) you )?(?:(?:open|start|launch) (?:the |a |my )?workshop|use (?:the |a |my )?workshop(?: (?:to|for) (.+))?)$""")
 // "Open the workshop" or "Use the workshop to <task>". Lines after the first become the input.
 fun workshopInvitation(raw:String):WorkshopInvite?{
@@ -140,6 +141,8 @@ class E2bApi(private val client:OkHttpClient,private val key:String){
     // True when no computer can be running for this client: E2B refused the create, the request
     // never left the phone, or Tally removed a computer it could not use.
     val noBox get()=refused || unreached || killed
+    // No computer ever existed: E2B refused the create or the request never left the phone.
+    val neverMade get()=refused || unreached
     private val calls=ConcurrentHashMap.newKeySet<Call>()
     fun cancel(){stopped=true;calls.forEach{it.cancel()}}
     private fun <T> exchange(r:Request,seconds:Long,late:String="E2B took too long to answer.",read:(Response)->T):T{
@@ -291,7 +294,12 @@ class WorkshopSessions(private val app:TallyApp){
     fun reserve(lease:WorkshopLease){
         synchronized(workshopLock){
             require(app.allows(Module.WORKSHOP) && lease.book==app.tape.currentId() && pending(lease.book)==null && lease.box.isEmpty())
+            // The phone's monthly limit must hold the whole session. The session counts from here.
+            val now=System.currentTimeMillis()
+            val seconds=sessionSeconds(lease.until,now)
+            WorkshopMonth.usage(app,now).refusal((seconds/60).toInt())?.let{throw RequestIssue(it)}
             store(lease)
+            WorkshopMonth.open(app,lease.id,now,seconds)
         }
         enqueue(lease,false)
     }
@@ -300,9 +308,13 @@ class WorkshopSessions(private val app:TallyApp){
             if(pending(lease.book)?.id==lease.id)store(WorkshopLease(lease.book,lease.id,lease.until,box))
         }
     }
-    fun release(lease:WorkshopLease){
+    // end: when closure was confirmed; 0 when no computer ran; -1 when unknown, which counts the whole limit.
+    fun release(lease:WorkshopLease,end:Long=-1L){
         synchronized(workshopLock){
-            if(pending(lease.book)?.id==lease.id)check(prefs.edit().remove(lease.book).commit())
+            if(pending(lease.book)?.id==lease.id){
+                check(prefs.edit().remove(lease.book).commit())
+                runCatching{WorkshopMonth.settle(app,lease.id,end)}
+            }
         }
     }
     fun enqueue(lease:WorkshopLease,immediate:Boolean){
@@ -325,7 +337,7 @@ class WorkshopSessions(private val app:TallyApp){
         }
         val k=key(lease.book)?:return false
         if(!runCatching{E2bApi(app.client,k).kill(current.box)}.getOrDefault(false))return false
-        release(current)
+        release(current,System.currentTimeMillis())
         return true
     }
 }

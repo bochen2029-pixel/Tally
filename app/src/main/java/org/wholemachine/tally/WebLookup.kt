@@ -50,7 +50,8 @@ fun parseWeb(json:String,intent:WebIntent):List<WebHit>{
     }.distinctBy{it.url}.take(5)
 }
 fun List<WebHit>.references()=buildJsonArray{
-    for(hit in this@references)addJsonObject{put("title",hit.title);put("url",hit.url);if(hit.date.isNotBlank())put("date",hit.date)}
+    for(hit in this@references)addJsonObject{put("title",hit.title);put("url",hit.url);if(hit.date.isNotBlank())put("date",hit.date)
+        put("sig",evidenceSig(hit.title,hit.words))}
 }.toString()
 fun references(value:String)=runCatching{
     Json.parseToJsonElement(value).jsonArray.mapNotNull{v->

@@ -29,9 +29,11 @@ object Wakes {
     fun cancel(app:Context,id:String) {
         WorkManager.getInstance(app).cancelUniqueWork("tally-due-"+id)
     }
-    fun consider(app:Context,book:String,seq:Long,at:Long) {
+    // held: the time quiet hours or the daily budget moved this plan to. It runs then, still about the letter at at.
+    fun consider(app:Context,book:String,seq:Long,at:Long,held:Long=0L) {
         val req=OneTimeWorkRequestBuilder<ConsiderWorker>()
-            .setInputData(workDataOf("book" to book,"seq" to seq,"at" to at))
+            .setInputData(workDataOf("book" to book,"seq" to seq,"at" to at,"held" to held))
+            .setInitialDelay((held-System.currentTimeMillis()).coerceAtLeast(0),TimeUnit.MILLISECONDS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
         WorkManager.getInstance(app).enqueueUniqueWork("plan-$book",ExistingWorkPolicy.REPLACE,req)
@@ -48,7 +50,9 @@ object Wakes {
         val message=Notification.Builder(app,CHANNEL).setSmallIcon(R.drawable.notification)
             .setContentTitle(if(letter) "Tally" else "Tally · Reminder")
             .setContentText(if(letter) "A new letter is waiting." else p.topic)
-            .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(tap).build()
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(tap)
+            // A letter from Tally arrives silently in quiet hours; a reminder the owner set still rings.
+            .let{if(letter)it.quietly(app) else it}.build()
         runCatching { m.notify(id,message) }
     }
 }
@@ -64,7 +68,21 @@ class ConsiderWorker(ctx:Context, params:WorkerParameters):Worker(ctx,params) {
         val seq=inputData.getLong("seq",-1)
         val at=inputData.getLong("at",0)
         val db=app.tape
-        if (!app.allows(Module.FIRST) || System.currentTimeMillis()-at>3600000L || !db.claimPlanner(id,seq)) return@run Result.success()
+        // A plan held by quiet hours or the daily budget gets its hour from the time it was held to.
+        if (!app.allows(Module.FIRST) || System.currentTimeMillis()-maxOf(at,inputData.getLong("held",0L))>3600000L) return@run Result.success()
+        // Asked before the claim, so a held plan can still be claimed when it runs again. A plan that would wait
+        // more than a day and a half after its letter isn't made.
+        if (db.awake(id) && db.currentId()==id && db.latest(id)==seq) {
+            val allowance=Unattended.askFor(app,"first","plan/$id/$seq")
+            if (!allowance.ok) {
+                val keep=allowance.at-at<=36*3600000L
+                db.setPlanningStatus(id,(if(keep)"Held. " else "Skipped. ")+allowance.why)
+                app.changed()
+                if (keep) Wakes.consider(app,id,seq,at,allowance.at)
+                return@run Result.success()
+            }
+        }
+        if (!db.claimPlanner(id,seq)) return@run Result.success()
         try {
             val secret=db.account() ?: return@run Result.success()
             val book=db.load(id)
@@ -122,6 +140,9 @@ class AgendaWorker(ctx:Context, params:WorkerParameters):Worker(ctx,params) {
             if (secret==null || book.pending!=null || book.queued.isNotEmpty() || book.resting?.pause?.live==true) continue
             val net=app.getSystemService(android.net.ConnectivityManager::class.java)
             if (net.activeNetwork==null) { retry=true; continue }
+            // Quiet hours and the daily budget hold the letter. The item stays open and is tried again then.
+            val allowance=Unattended.askFor(app,"first",p.id,now)
+            if (!allowance.ok) { Wakes.schedule(app,p,allowance.at); continue }
             if (!db.claim(p,now)) continue
             try {
                 if (db.latest(p.book)!=seq || db.currentId()!=p.book || !db.awake(p.book) || isStopped ||

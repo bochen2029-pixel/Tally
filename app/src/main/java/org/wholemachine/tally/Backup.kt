@@ -367,7 +367,7 @@ private fun copyKeyNote(s:CopyStaged):String?=when{
 
             Spacer(Modifier.height(24.dp));HorizontalDivider(color=Rule);Spacer(Modifier.height(20.dp))
             Label("What’s in the copy")
-            Minor("Letters, prompts, memory choices, agenda, Go games, wagers, records, meetings, photos and preferences. "+
+            Minor("Letters, prompts, memory choices, agenda, Go games, wagers, records, meetings, photos, kept workshop results and preferences. "+
                 "Service keys only work on the phone that saved them. On another phone, enter them again in Settings.",Modifier.padding(top=8.dp))
             Minor("The file isn’t encrypted. Anyone who opens it can read your letters, so keep it somewhere private.",Modifier.padding(top=8.dp))
             Spacer(Modifier.height(12.dp))

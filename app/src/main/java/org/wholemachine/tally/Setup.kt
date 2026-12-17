@@ -132,6 +132,7 @@ import kotlinx.coroutines.*
                 if(vm.app.allows(Module.RECORDS))Options("Connected records","Gmail, Calendar and Google Tasks · Composio",Icons.Outlined.FolderOpen){vm.openRecords(setup=true)}
                 Options("Keep a copy",lastCopyNote(vm.app),Icons.Outlined.Backup){vm.page=Page.BACKUP}
                 Options("Usage","Calls and data by service on this phone",Icons.Outlined.DataUsage){vm.page=Page.USAGE}
+                Options("Quiet hours and budget",quietNote(vm.app),Icons.Outlined.Bedtime){vm.page=Page.QUIET}
                 Options("Circuit breakers","Text only and individual feature switches",Icons.Outlined.Tune){vm.page=Page.CONTROLS}
                 if(vm.app.allows(Module.MEETING))Options("Meeting preferences","Invitations, participation and initiative",Icons.Outlined.Forum){vm.page=Page.MEETING_OPTIONS}
                 if(vm.app.allows(Module.MEETING))Options("Meetings","Record, transcribe or invite Tally",Icons.Outlined.Groups){vm.page=Page.MEET}
@@ -223,6 +224,9 @@ import kotlinx.coroutines.*
                 if(vm.app.allows(Module.WAGERS))Options("The tally","Wagers with a date, and the score",Icons.Outlined.EmojiEvents){vm.page=Page.TALLY}
                 Options("Bound volume","This correspondence as a typeset book",Icons.Outlined.AutoStories){vm.page=Page.BOOK}
                 if(vm.app.allows(Module.WORKSHOP))Options("Workshop","A temporary computer for one task",Icons.Outlined.Build){vm.openWorkshop(null)}
+                if(vm.app.allows(Module.WORKSHOP))Options("Workshop results","Saved runs and where they came from",Icons.Outlined.Inventory2){vm.page=Page.RESULTS}
+                if(vm.app.allows(Module.CONSULT))Options("Ask a specialist","A second model for one scoped question",Icons.Outlined.Psychology){vm.page=Page.CONSULT}
+                if(vm.app.allows(Module.ERRANDS))Options("Errands","Questions Tally looks into later",Icons.Outlined.TravelExplore){vm.page=Page.ERRANDS}
                 if(vm.app.allows(Module.GO))Options("Correspondence Go","Play, review or open an SGF",Icons.Outlined.GridOn){vm.openGo()}
                 if(vm.app.allows(Module.RECORDS))Options("My records","Search saved sources and Agenda",Icons.Outlined.FolderOpen){vm.openRecords()}
                 if(vm.app.allows(Module.MEMORY))Options("Memory","Review the open profile",Icons.Outlined.Bookmarks){vm.openMemory()}

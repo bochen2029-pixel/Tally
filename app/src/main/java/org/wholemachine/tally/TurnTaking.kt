@@ -60,14 +60,15 @@ class TurnTaking(private val app:TallyApp) {
 }
 
 object Delayed {
-    fun schedule(app:TallyApp,id:String,turn:String,due:Long,later:Boolean=false) {
+    // replace: a held return reschedules itself from inside its own run, which REPLACE ends.
+    fun schedule(app:TallyApp,id:String,turn:String,due:Long,later:Boolean=false,replace:Boolean=false) {
         val task=OneTimeWorkRequestBuilder<DelayedWorker>()
             .setInitialDelay((due-System.currentTimeMillis()).coerceAtLeast(0),TimeUnit.MILLISECONDS)
             .setInputData(workDataOf("book" to id,"turn" to turn))
         // A letter by post waits for a connection and comes back after a busy moment.
         if(later)task.setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.LINEAR,10,TimeUnit.MINUTES)
-        WorkManager.getInstance(app).enqueueUniqueWork("later-$turn",ExistingWorkPolicy.KEEP,task.build())
+        WorkManager.getInstance(app).enqueueUniqueWork("later-$turn",if(replace)ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,task.build())
     }
     fun cancel(app:TallyApp,turn:String){
         runCatching{WorkManager.getInstance(app).cancelUniqueWork("later-$turn")}
@@ -96,6 +97,18 @@ object Delayed {
                 b.queued.isNotEmpty() || b.draft.isNotBlank() || db.currentId()!=id || now-due>pause.grace) {
                 db.pauseReturn(id,turn)
                 return true
+            }
+            // Quiet hours and the daily budget hold a letter by post (a short wait never asks). It stays open with
+            // its time moved, so its 12 hours of grace count from then. With the budget at None, or past the
+            // bounds of a stored pause, it pauses instead; Answer now works either way.
+            if(post){
+                val allowance=Unattended.askFor(app,"post","post/$turn",now)
+                if(!allowance.ok){
+                    if(Unattended.plan(app).limit!=0 && db.moveReturn(id,turn,allowance.at))
+                        schedule(app,id,turn,allowance.at,later=true,replace=true)
+                    else db.pauseReturn(id,turn)
+                    return true
+                }
             }
             claimed=db.claimAnswer(id,turn,true,now)
             if(!claimed)return true

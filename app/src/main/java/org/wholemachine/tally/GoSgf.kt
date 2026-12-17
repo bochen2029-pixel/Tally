@@ -6,7 +6,7 @@ object GoSgf{
     private fun escape(s:String)=s.replace("\\","\\\\").replace("]","\\]")
     fun export(g:GoGame)=buildString{
         fun field(k:String,v:String){append(k).append("[").append(escape(v)).append("]")}
-        append("(;GM[1]FF[4]CA[UTF-8]AP[Tally:0.11.0]RU[Chinese]KM[6.5]")
+        append("(;GM[1]FF[4]CA[UTF-8]AP[Tally:0.12.0]RU[Chinese]KM[6.5]")
         field("SZ",g.n.toString());field("PB",g.black);field("PW",g.white)
         if(g.result.isNotEmpty())field("RE",g.result)
         g.moves.forEachIndexed{i,m->

@@ -125,7 +125,7 @@ class WagerStore(private val app:TallyApp){
             val text="A wager is due: "+w.claim.wagerShown()
             val n=Notification.Builder(app,"wagers").setSmallIcon(R.drawable.notification)
                 .setContentTitle("The tally · "+name).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
-                .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(tap).setAutoCancel(true).build()
+                .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(tap).setAutoCancel(true).quietly(app).build()
             m.notify("wager",w.id.hashCode(),n)
         }
     }

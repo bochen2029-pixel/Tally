@@ -17,6 +17,13 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkManager
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import org.junit.*
 import org.junit.runner.RunWith
 import org.junit.runners.MethodSorters
@@ -40,13 +47,33 @@ class GuideShots {
     private val guide get()=InstrumentationRegistry.getArguments().getString("guide")=="1"
 
     @Before fun only(){Assume.assumeTrue(guide)}
+    // The 0.12 scenes leave a letter by post, errands and kept results behind. Nothing of them may run later.
+    private var posted:String?=null
+    private var errandsIn:String?=null
     @After fun reset(){
         if(!guide)return
         app.e2bServer=null
         app.timingOutput="""{"action":"reply"}"""
         WagerSeed.pending=null;WagerSeed.kept=null
         WorkManager.getInstance(app).cancelAllWorkByTag("wagers")
+        posted?.let{Delayed.cancel(app,it)}
+        errandsIn?.let{id->ErrandStore(app).let{s->s.list(id).filter{it.open}.forEach{s.cancel(it)}}}
+        WorkManager.getInstance(app).cancelAllWorkByTag("errands")
+        ErrandSeed.pending=null;ErrandSeed.kept=null;ConsultSeed.pending=null
+        app.webPrefs().edit().clear().commit()
+        // Quiet hours, the budget and the monthly workshop limit are phone-wide: leave them as a fresh install has them.
+        Unattended.configure(app,QuietPlan())
+        db.configure("quiet/count","");db.configure("quiet/held","")
+        cleanResults()
         app.switches.save(emptySet())
+    }
+    private fun cleanResults(){
+        val w=db.writableDatabase
+        resultsReady(w)
+        w.execSQL("DELETE FROM workshop_time")
+        w.execSQL("DELETE FROM results")
+        db.configure(MONTH_KEY,"0")
+        File(app.filesDir,RESULTS_DIR).deleteRecursively()
     }
 
     private fun await(ms:Long=30000L,f:()->Boolean)=ui.waitUntil(ms){f()}
@@ -405,6 +432,273 @@ class GuideShots {
         shows("Session ended.")
         Assert.assertTrue(model.book?.letters.isNullOrEmpty())
     }
+
+    // ---- 0.12: quiet hours and the budget, a specialist, errands and kept workshop results ----
+
+    @Test fun u1_quiet(){
+        val id=profile()
+        station(id)
+        db.replySettings(id,ReplySettings(chooseTurn=true,later=true))
+        // Quiet hours from 9 PM to 9 AM and ten background requests a day, for the whole phone.
+        val plan=QuietPlan(on=true,start=21*60,end=9*60,limit=10)
+        Unattended.configure(app,plan)
+        // Three requests held last night, oldest first. The page lists the newest at the top.
+        val book=QuietBook(app)
+        Assert.assertFalse(book.ask("first","plan/$id/guide",at(1,21,20)).ok)
+        Assert.assertFalse(book.ask("go","go/guide/1",at(1,21,47)).ok)
+        Assert.assertFalse(book.ask("errand","errand-guide",at(1,22,30)).ok)
+        db.configure("quiet/count","")
+        val model=show(id)
+        await{model.book?.replies?.let{it.chooseTurn && it.later}==true}
+        icon("Settings")
+        scroll(hasText("Circuit breakers"))
+        shot("220-quiet-settings")
+        tap("Quiet hours and budget")
+        shows("While you’re away")
+        shot("221-quiet-hours")
+        scroll(hasText("Each count is one background task",substring=true))
+        shot("222-quiet-budget")
+        scroll(hasText("Work already held keeps its new time",substring=true))
+        shot("223-quiet-held")
+        icon("Back")
+        await{model.page==Page.SETTINGS}
+        icon("Back")
+        await{model.page==Page.CHAT && !model.busy}
+        Thread.sleep(2100)
+        // A letter by post. At its time it asks first, and quiet hours move it to their end.
+        app.timingOutput="""{"action":"later","hours":1}"""
+        val before=model.book!!.letters.size
+        ui.onNodeWithTag("letter").performTextReplacement(GUIDE_SIGN_LETTER)
+        icon("Send")
+        await{model.book!!.letters.size==before+1 && model.book!!.letters.last().pause?.move==Move.LATER && !model.sending && !model.busy}
+        val letter=model.book!!.letters.last()
+        posted=letter.id
+        Delayed.cancel(app,letter.id)
+        val due=letter.pause!!.due
+        // Taken in the small hours, the reply is due at 8 AM, inside these quiet hours. Later in the day, end them two hours after it.
+        val minute=localDate(due).let{it.hour*60+it.minute}
+        if(minute>=9*60)Unattended.configure(app,plan.copy(end=minOf(20*60,(minute/60+2)*60)))
+        Assert.assertTrue(Delayed.attempt(app,id,letter.id,due,Transport(app.client)){false})
+        Delayed.cancel(app,letter.id)
+        await{model.book?.letters?.lastOrNull()?.pause?.let{it.live && it.due>due}==true && !model.busy}
+        shows("Writing back")
+        shot("224-quiet-letter")
+        click(hasText("Writing back",substring=true))
+        shows("Moved · ")
+        shot("225-quiet-moved")
+        tap("Close")
+    }
+
+    @Test fun u2_specialist(){
+        val prompt=original()
+        val id=profile(prompt=prompt)
+        station(id)
+        // Two saved connections: Refuseless writes as Tally, OpenAI answers as the specialist.
+        db.settings(id,prompt,"sk-proj-"+"fixture",route=ModelRoute(ModelHost.OPENAI))
+        db.settings(id,prompt,null,route=ModelRoute())
+        val model=show(id)
+        await{model.latest?.routes?.saved?.size==2 && model.latest?.routes?.active?.host==ModelHost.REFUSELESS}
+        val question="Is midnight a sensible closing time for a bookshop inside a station?"
+        ui.onNodeWithTag("letter").performTextReplacement("Ask a specialist: "+question+"\nThe last train leaves at 00:20, and the café next door shuts at eleven.")
+        shows("Ask a specialist · Nothing is sent")
+        shot("230-specialist-draft")
+        icon("Send")
+        await{model.page==Page.CONSULT}
+        val desk=ui.runOnIdle{ViewModelProvider(ui.activity)[ConsultModel::class.java]}
+        await{desk.book==id && desk.question==question}
+        tap("OpenAI")
+        await{desk.host==ModelHost.OPENAI}
+        val lamps=db.load(id).letters.first{it.user.startsWith("I walked past the old station")}
+        scroll(hasTestTag("consult-exchange-"+lamps.id))
+        click(hasTestTag("consult-exchange-"+lamps.id))
+        await{desk.picked==listOf(lamps.id)}
+        ui.onNodeWithTag("consult-passage").performTextReplacement(GUIDE_LEASE)
+        scroll(hasText("Ask another model"))
+        shot("231-specialist-form")
+        scroll(hasTestTag("consult-passage"))
+        shot("232-specialist-evidence")
+        tap("Review and ask")
+        shows("Ask OpenAI?")
+        shot("233-specialist-review")
+        tap("Cancel")
+        // The OpenAI fixture answers every request with "Still here." The guide shows a written answer instead,
+        // kept as an answered consult, and the page reads its list again.
+        ConsultStore(db).put(id,Consultation(UUID.randomUUID().toString(),System.currentTimeMillis(),ModelHost.OPENAI,"gpt-6.3-astra",
+            "OpenAI",question,"your draft, 1 earlier exchange and a pasted passage","answered",answer=GUIDE_SPECIALIST,draft=true))
+        ui.runOnIdle{desk.enter("guide-reload",null);desk.enter(id,null)}
+        await{desk.history.isNotEmpty() && desk.book==id}
+        click(hasText(question) and !hasSetTextAction())
+        shows("Specialist’s answer")
+        shot("234-specialist-answer")
+        await{desk.excerpt.isNotEmpty()}
+        ui.onNodeWithTag("consult-excerpt").performTextReplacement(GUIDE_EXCERPT)
+        ui.onNodeWithTag("consult-letter").performTextReplacement(GUIDE_ASK_TALLY)
+        scroll(hasText("Ask Tally about this"))
+        shot("235-specialist-share")
+        tap("Ask Tally about this")
+        shows("Ask Tally?")
+        shot("236-specialist-confirm")
+        tap("Cancel")
+        icon("Back")
+        await{desk.viewing==null}
+        icon("Back")
+        await{model.page==Page.CHAT && !model.busy}
+        // The reply as Ask Tally about this leaves it: the question, then an answer marked with the specialist.
+        ui.onNodeWithTag("letter").performTextReplacement("")
+        val t=UUID.randomUUID().toString()
+        db.begin(id,t,GUIDE_ASK_TALLY,false,browserTurn=true)
+        db.finish(id,t,true,GUIDE_TALLY_REPLY,webRefs=specialistReceipt("OpenAI","gpt-6.3-astra"))
+        app.changed()
+        await{model.book?.letters?.lastOrNull()?.id==t && !model.busy}
+        shows("Specialist · OpenAI gpt-6.3-astra")
+        shot("237-specialist-reply")
+    }
+
+    @Test fun u3_errands(){
+        val id=profile()
+        errandsIn=id
+        station(id)
+        db.keepWebKey("deep-fixture")
+        app.webPrefs().edit().putBoolean("search/"+id,true).commit()
+        // A reply that used web search, for Check again.
+        val web=UUID.randomUUID().toString()
+        db.begin(id,web,"Search the web for night train Sunday timetable",false)
+        db.finish(id,web,true,"The Sunday night train leaves at 21:40 all winter [1], and the sleeper keeps its winter timetable [2].",
+            webRefs=parseWeb(GUIDE_TIMETABLE,WebIntent(false,"night train Sunday timetable")).references())
+        val model=show(id)
+        await{model.latest?.routes?.saved?.any{it.host==ModelHost.DEEPSEEK}==true}
+        icon("Library")
+        scroll(hasText("Errands"))
+        shot("229-library")
+        tap("Errands")
+        shows("Nothing planned")
+        icon("Let Tally run errands for this profile")
+        val store=ErrandStore(app)
+        await{store.enabled(id)}
+        shows("Nothing planned")
+        shot("240-errands-on")
+        icon("Back")
+        await{model.page==Page.CHAT}
+        // Check again, under the reply with web sources.
+        tap("Check again")
+        shows("compares what it finds")
+        tap("Tomorrow morning")
+        shot("247-errand-check")
+        tap("Keep this check")
+        shows("Check planned")
+        val check=store.checking(id,web)!!
+        WorkManager.getInstance(app).cancelUniqueWork(check.id)
+        // Look into it, from a draft. The draft stays unsent.
+        ui.onNodeWithTag("letter").performTextReplacement("Could you find out whether the night train still runs on Sundays?")
+        shows("Make this an errand")
+        // The toast "Check planned" fades first.
+        Thread.sleep(2600)
+        shot("241-errand-chip")
+        tap("Make this an errand")
+        await{model.page==Page.ERRANDS}
+        tap("Tomorrow 8 AM")
+        shows("DeepSeek receives")
+        shot("242-errand-form")
+        tap("Keep this errand")
+        await{model.page==Page.CHAT}
+        shows("Kept as an errand")
+        shot("243-errand-kept")
+        val look=store.list(id).first{it.kind=="look"}
+        WorkManager.getInstance(app).cancelUniqueWork(look.id)
+        icon("Library")
+        tap("Errands")
+        shows("Check again · ")
+        shot("244-errands-planned")
+        // Both run at their time with the guide's fictional pages: a letter with sources, and no change.
+        val services=GuideErrandServices()
+        Assert.assertEquals("done",ErrandRunner(app,Transport(services.client)).run(look.id,look.due+5*60_000L))
+        Assert.assertEquals("unchanged",ErrandRunner(app,Transport(services.client)).run(check.id,check.due+5*60_000L))
+        Assert.assertEquals(listOf(1,1),listOf(services.chats,services.searches-1))
+        shows("No change · ")
+        shows("Letter sent · ")
+        shot("249-errands-done")
+        icon("Back")
+        await{model.page==Page.CHAT && model.book?.letters?.lastOrNull()?.id==look.id}
+        ui.onNodeWithTag("letter").performTextReplacement("")
+        shows("Sources · 3")
+        shot("245-errand-letter")
+        tap("Sources · 3")
+        shows("Errand sources")
+        shot("246-errand-sources")
+        icon("Back")
+    }
+
+    @Test fun u4_results(){
+        val id=profile()
+        val model=show(id)
+        cleanResults()
+        val server=E2bServer(guide=true)
+        app.e2bServer=server
+        WorkshopSessions(app).change(id,"e2b_fixture")
+        // A 60-minute monthly limit, with two earlier sessions this month.
+        db.configure(MONTH_KEY,"60")
+        val now=System.currentTimeMillis()
+        val w=db.writableDatabase
+        resultsReady(w)
+        fun earlier(seconds:Long)=w.execSQL("INSERT INTO workshop_time(lease,month,started,limit_s,used_s) VALUES(?,?,?,?,?)",
+            arrayOf<Any>(UUID.randomUUID().toString(),monthKey(now),now-3_600_000L,maxOf(300L,seconds),seconds))
+        earlier(233L);earlier(300L)
+        ui.runOnIdle{model.openWorkshop(null)}
+        shows("E2B · Key saved")
+        val bench=ui.runOnIdle{ViewModelProvider(ui.activity)[WorkshopModel::class.java]}
+        ui.onNodeWithTag("workshop-task").performTextReplacement("chart my running times")
+        ui.onNodeWithTag("workshop-input").performTextReplacement("day,minutes\nMon,31\nTue,29\nWed,33\nThu,30\nFri,34")
+        tap("Draft code")
+        await{bench.code.contains("plt.savefig") && bench.idle}
+        shows("Used this month: 9 of 60 minutes")
+        scroll(hasText("For every profile on this phone",substring=true))
+        shot("250-results-month")
+        tap("Review and run")
+        shows("Run in a temporary computer?")
+        shot("251-results-approve")
+        tap("Run")
+        await(90000L){bench.finished && bench.idle}
+        tap("End session")
+        await{bench.lease==null && bench.idle}
+        scroll(hasText("Keep this result"))
+        shot("252-results-keep")
+        tap("Keep this result")
+        await{bench.kept.isNotEmpty()}
+        shows("Kept · Library")
+        shot("253-results-kept")
+        ui.runOnIdle{model.closePage()}
+        await{model.page==Page.CHAT}
+        icon("Library")
+        scroll(hasText("Workshop results"))
+        tap("Workshop results")
+        shows("Results you kept from the workshop")
+        shows("1 file")
+        shot("254-results-list")
+        tap("chart my running times")
+        shows("Where it came from")
+        shot("255-results-page")
+        scroll(hasText("Remove"))
+        shot("256-results-files")
+        tap("Ask Tally about this")
+        shows("Output to share")
+        shot("257-results-ask")
+        tap("Cancel")
+        tap("Run again")
+        await{model.page==Page.WORKSHOP && bench.code==server.ran && bench.task=="chart my running times"}
+        shows("E2B · Key saved")
+        shot("258-results-again")
+        Assert.assertEquals(1,server.created)
+        // The month fills up: 26 of 30 minutes leaves no room for a 5-minute session, so nothing opens.
+        val used=WorkshopMonth.usage(app).used
+        if(used<1560L)earlier(1560L-used)
+        tap("30 min")
+        tap("Review and run")
+        shows("Only 4 minutes left")
+        scroll(hasText("For every profile on this phone",substring=true))
+        shot("259-results-refused")
+        Assert.assertEquals(1,server.created)
+        Assert.assertTrue(db.load(id).letters.isEmpty())
+    }
 }
 
 // The guide's fictional run: a bar chart in matplotlib's default look, as runs.plot.bar would save it.
@@ -438,4 +732,62 @@ fun guideChart():Bitmap{
     c.drawText("minutes",right-76f,top+35f,text)
     c.drawText("day",(left+right)/2f-text.measureText("day")/2f,h-14f,text)
     return bitmap
+}
+
+// The 0.12 scenes' fictional words.
+private const val GUIDE_SIGN_LETTER="The sign painter came by yesterday with three sketches. One has the name in gold on green, one is all lowercase "+
+    "in white, and one has a little lamp drawn where the dot of the i should be. I keep looking at the third and then feeling silly "+
+    "about it. My sister says a sign should be read from across the concourse by someone in a hurry, and she is right. But the people "+
+    "I want are not in a hurry. They are the ones who have missed something, or are early for something, or have nowhere to be until "+
+    "the last train. No rush with this one. Think it over and tell me which sign you would stop for."
+private const val GUIDE_LEASE="Lease, clause 7. Retail units may trade until 00:30. Deliveries before 06:00 only, through the east gate."
+private const val GUIDE_SPECIALIST="Midnight is a reasonable default, but it isn’t the obvious choice here. The last train leaves at 00:20 [1], "+
+    "so a midnight close turns away anyone waiting for it, and the café next door has shut by then [1]. Clause 7 allows trading until "+
+    "00:30 [3], which would cover that train. The earlier exchange describes a lit, empty waiting room late at night [2]. That suggests "+
+    "few customers after eleven, so each late hour may cost more in staff than it earns.\n\nWorth checking: footfall on the concourse "+
+    "after 23:00, whether late trading needs the station’s approval, and how staff get home after the last train. The passages don’t say."
+private const val GUIDE_EXCERPT="Midnight is a reasonable default, but it isn’t the obvious choice here. The last train leaves at 00:20, "+
+    "so a midnight close turns away anyone waiting for it. Clause 7 allows trading until 00:30, which would cover that train. "+
+    "Few customers after eleven, so each late hour may cost more in staff than it earns."
+private const val GUIDE_ASK_TALLY="Should we stay open for the last train?"
+private const val GUIDE_TALLY_REPLY="Stay open for it. The specialist’s arithmetic holds: the lease runs to 00:30 and the last train leaves "+
+    "at 00:20 [1]. Where I part ways is the cost. Those twenty minutes are the reason the shop exists. Someone on that platform has "+
+    "nowhere warm to wait, and you would be the one light on the concourse. Close at half past twelve, and put the time on the door."
+private const val GUIDE_TIMETABLE="""{"results":[
+{"title":"Night train timetable","url":"https://example.net/timetable","summary":"Sunday departures at 21:40 all winter."},
+{"title":"Sleeper routes","url":"https://example.org/sleepers","summary":"The Sunday sleeper keeps its winter timetable."}]}"""
+// One page twice (www and a tracking tag) and one dated long ago, as a real search can return them.
+private const val GUIDE_SUNDAYS="""{"results":[
+{"title":"Night trains on Sundays","url":"https://example.org/night-train","summary":"The night train still runs on Sundays through the winter."},
+{"title":"Night trains on Sundays (shared)","url":"https://www.example.org/night-train/?utm_source=feed","summary":"The night train still runs on Sundays."},
+{"title":"Night train timetable","url":"https://example.net/timetable","summary":"The night train timetable changes in March."},
+{"title":"Night train forum","url":"https://example.com/forum","summary":"A traveller says the Sunday night train was full.","date":"2024-03-01T00:00:00Z"}]}"""
+private const val GUIDE_ERRAND_LETTER="I looked into it. The night train still runs on Sundays through the winter [1], though the timetable "+
+    "changes in March [2]. One traveller says the Sunday train was full, but that note is from 2024 [3], so book a seat if you can."
+
+// The two services an errand calls in the guide's run, answered here: DeepSeek search and the chat provider.
+private class GuideErrandServices{
+    @Volatile var searches=0
+    @Volatile var chats=0
+    val client:OkHttpClient=OkHttpClient.Builder().addInterceptor{chain->
+        val req=chain.request()
+        val buf=Buffer()
+        req.body?.writeTo(buf)
+        val body=buf.readUtf8()
+        val (type,out)=when(req.url.host+req.url.encodedPath){
+            "api.deepseek.com/v1/tools/search"->{
+                check(req.header("Authorization")=="Bearer deep-fixture")
+                searches++
+                "application/json" to (if(body.contains("timetable"))GUIDE_TIMETABLE else GUIDE_SUNDAYS)
+            }
+            "api.refuseless.com/v1/chat/completions"->{
+                check(req.header("Authorization")=="Bearer test-chat")
+                chats++
+                "text/event-stream" to "data: {\"choices\":[{\"delta\":{\"content\":"+JsonPrimitive(GUIDE_ERRAND_LETTER)+"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+            }
+            else->error("No guide fixture for "+req.url)
+        }
+        Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("fixture")
+            .body(out.toResponseBody(type.toMediaType())).build()
+    }.build()
 }

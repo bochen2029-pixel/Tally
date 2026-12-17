@@ -2,9 +2,9 @@
 
 **Write to an AI today, pick up the conversation tomorrow, and see which earlier letters came back.** Tally keeps each correspondence in SQLite on your Android phone. You choose the voice, decide what stays in context and can look at the exact text before you send it.
 
-**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.11.0/Tally-0.11.0.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.11.0/Tally-0.11.0.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.11.0)
+**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.12.0/Tally-0.12.0.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.12.0/Tally-0.12.0.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.12.0)
 
-Android 8 or newer · Version 0.11.0 · MIT-licensed source
+Android 8 or newer · Version 0.12.0 · MIT-licensed source
 
 | A voice of your own | A remembered detail | Room for quiet |
 | :---: | :---: | :---: |
@@ -20,6 +20,25 @@ Android 8 or newer · Version 0.11.0 · MIT-licensed source
 </details>
 
 *Screenshots from the Android emulator use fictional conversations and simulated provider replies.*
+
+## New in 0.12.0
+
+**Tally can run an errand.** Ask her to look into something and she writes back later with the sources she checked, marking old ones and dropping duplicates. **Check again** repeats a search later and writes only if something changed. **Ask a specialist** puts one question to a second model with only the evidence you choose, then Tally answers in her own voice. **Quiet hours and a daily budget** hold anything Tally would start on her own while you’re away, and **Workshop results** keep a run with its code, input, files and SHA-256 hashes, under an optional monthly limit.
+
+| An errand, written back | Exactly what a specialist gets | Quiet while you sleep |
+| :---: | :---: | :---: |
+| ![A letter marked Errand with three numbered sources](docs/screenshots/errand-letter.png) | ![The review naming the service, model and host before anything is sent](docs/screenshots/specialist-review.png) | ![Quiet hours from 9 PM to 9 AM and a budget of ten background requests a day](docs/screenshots/quiet-hours.png) |
+
+<details>
+<summary>See an errand’s sources, a specialist’s note and a kept workshop result</summary>
+
+| Sources, checked | Tally answers, with the specialist noted | Where a result came from |
+| :---: | :---: | :---: |
+| ![The sources of an errand with one marked possibly stale](docs/screenshots/errand-sources.png) | ![Tally’s reply marked Specialist with the model that was asked](docs/screenshots/specialist-reply.png) | ![A kept workshop result with its provenance](docs/screenshots/workshop-result.png) |
+
+</details>
+
+Errands and specialists are off until you turn them on, and quiet hours and the budget are off by default. See the [phone guide](docs/Tally-Phone-Guide.pdf) on pages 76–91.
 
 ## New in 0.11.0
 
@@ -93,7 +112,7 @@ The [illustrated phone guide](docs/Tally-Phone-Guide.pdf) covers providers and w
 
 ## Start on your phone
 
-1. Download **Tally-0.11.0.apk** or extract it from **Tally-0.11.0.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
+1. Download **Tally-0.12.0.apk** or extract it from **Tally-0.12.0.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
 2. Open the APK in Downloads. If Android asks, allow installation from that source and turn the permission off again afterward.
 3. Bring your own AI provider key. [Refuseless](https://docs.refuseless.com/quickstart) is the default. Tally connects directly from the phone using your account and credit. No personal VM, VPN or relay is required.
 
@@ -288,8 +307,10 @@ To see recall at work, select **Last 4**, mention a lantern garden, exchange fou
 | Turn taking | Opt-in paid timing calls send the message, prompt excerpt and up to two recent exchanges to your AI provider. An optional JEV check on a proposed pause sends the current and recent text to TypeSafe. A delayed reply can use a paid call in the background. |
 | Letters by post | Choosing a later reply is the same paid timing call, with your local time. The reply itself is an ordinary paid request, made up to twelve hours later while the app may be closed. |
 | Dates on letters | A short line with your phone’s local date and time and how long ago the last reply was goes to your AI provider with that one letter. |
-| Workshop | [E2B](https://e2b.dev/) receives your own E2B key, the code you approve and your input. Drafting code and asking about the result each send one paid request to your AI provider, which never receives the E2B key or the output files. |
-| Keep a copy, Bound volume, The tally, Lit window and Usage | Stay on the phone. A saved copy or book is not encrypted, so keep the file private. |
+| Workshop | [E2B](https://e2b.dev/) receives your own E2B key, the code you approve and your input. Drafting code and asking about the result each send one paid request to your AI provider, which never receives the E2B key or the output files. An optional monthly limit caps the minutes. |
+| Ask a specialist | The specialist’s provider receives your question and only the evidence you tick, through its own saved key. Not your prompt, memory or other letters. One paid request; asking Tally about the answer is another. |
+| Errands | When an errand runs, DeepSeek receives the search for a web errand, and your AI provider receives your prompt, the question and the gathered sources in one paid request. Check again repeats the search and makes no model request when nothing changed. |
+| Keep a copy, Bound volume, The tally, Lit window, Usage, Quiet hours and Workshop results | Stay on the phone. A saved copy, book or result is not encrypted, so keep the file private. |
 
 Hands-free listening starts when you enable it. “Hey Tally” and “Hi Tally” are detected locally. After a match, a short audio lead-in and your next utterance go to Deepgram. **Conversation mode** also streams during spoken replies and briefly afterward to let you interrupt. False wakes, echo and nearby voices can all affect the result. Get permission before recording people or sharing room audio.
 
@@ -366,6 +387,8 @@ The [app sources](app/src/main/java/org/wholemachine/tally) are Kotlin and Jetpa
 - `Wagers` and `WagerText` keep per-profile bets in the additive schema 5 `wagers` table, with local phrase matching for bets found in chat and a 6 PM reminder. `Usage` counts calls, failures and body bytes per day and service with an OkHttp interceptor, in the schema 5 `usage` table.
 - `CopyKeeper` and `Backup` write one zip of SQLite snapshots, preferences, photos and optional audio with a manifest of SHA-256 hashes, read it back to verify it, and swap a checked restore in at the next start with a journal, rollback and one undo. `Volume`, `VolumePress` and `VolumeText` typeset a profile with Android’s `PdfDocument` and also write Markdown. `Widget` draws the Lit window.
 - `Workshop` and `WorkshopBox` run one approved task in an [E2B](https://e2b.dev/docs) sandbox with no internet access and a 2, 5 or 10 minute limit, then bring back checked output files.
+
+- `Quiet` gates every paid request Tally starts on her own (letters by post, Write first, Go moves while you’re away, errands) with quiet hours and a daily budget. `Consult` sends one scoped question and the chosen evidence to a second model under a neutral instruction, then hands an edited excerpt to Tally as untrusted evidence. `Errands`, `ErrandWork` and `ErrandText` run Look into it and Check again with WorkManager and check citations, duplicates and staleness before the letter. `Results` and `ResultStore` keep workshop runs with a provenance.json and SHA-256 hashes and count minutes for the monthly limit. Schema 6 adds the errands, results and workshop_time tables.
 
 ## License and dependencies
 

@@ -30,6 +30,8 @@ import android.content.Context
 enum class Module(val title:String,val detail:String) {
     WAGERS("The tally","Keep wagers with a date, settle them and keep score."),
     WORKSHOP("Workshop","Run a task in a temporary E2B computer after approval, with your own key."),
+    CONSULT("Specialists","Ask a second model a scoped question with evidence you choose, then let Tally answer."),
+    ERRANDS("Errands","Let Tally look into a question later and write back with sources, when you ask."),
     BROWSER("Kernel browser","Open a temporary hosted browser after approval. Cleanup still runs with this switch off."),
     GO("Correspondence Go","Open the board and allow moves for a game you start. Turning this off stops new calls. The clock keeps running."),
     PHOTO("Photo input","Attach a picture to a letter."),

@@ -94,7 +94,7 @@ fun notifyLetter(app:TallyApp,turn:String,name:String) {
     val tap=PendingIntent.getActivity(app,turn.hashCode(),open,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     val message=Notification.Builder(app,"letters").setSmallIcon(R.drawable.notification)
         .setContentTitle("A letter from "+name).setContentText("Written back by post.")
-        .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(tap).build()
+        .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(tap).quietly(app).build()
     runCatching{m.notify(turn.hashCode(),message)}
 }
 
@@ -158,6 +158,7 @@ fun notifyLetter(app:TallyApp,turn:String,name:String) {
             Minor(if(note.checked)"A separate timing decision was confirmed by JEV." else "A separate timing decision was made through your AI provider.")
             Minor("Your letter · "+whenText(note.at),Modifier.padding(top=6.dp))
             if(active)Minor("Reply planned · "+whenText(note.due),Modifier.padding(top=3.dp))
+            if(active)QuietHeldNote(vm.app,"post/"+e.id,note.due)
             Spacer(Modifier.height(12.dp))
             Minor(when {
                 moved && carried!=null -> "You wrote again first, so this letter went along with your next one, in its original words. No separate reply is planned."

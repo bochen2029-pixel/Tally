@@ -253,6 +253,7 @@ private fun goClock(time:Long):String {
                             maxLines=4,shape=fieldShape,colors=lineColors(),placeholder={Text("Leave a note with this stone…")})
                     }
                     if(current.phase==GoPhase.FAILED)Minor(current.problem,Modifier.fillMaxWidth().padding(7.dp),Clay)
+                    if(current.phase==GoPhase.READY)QuietGoNote(app,current,revision)
                     if(score!=null){
                         Text(score.caption,fontFamily=Serif,fontSize=22.sp,color=Ink)
                         Minor("Black "+score.black+"   ·   White "+score.white+" + 6.5")

@@ -10,7 +10,7 @@ import java.util.UUID
  * preferences and unsent drafts live in a separate table in the same transaction.
  * Unlike a desktop Tape file this layout works with API 26's built-in SQLite.
  */
-const val TAPE_VERSION = 5
+const val TAPE_VERSION = 6
 class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(context, name, null, TAPE_VERSION) {
     init { setWriteAheadLoggingEnabled(true) }
 
@@ -47,6 +47,8 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         createGoGames(db)
         createWagers(db)
         createUsage(db)
+        createErrands(db)
+        createResults(db)
     }
 
     // v2 is additive. Never rebuild the immutable tape or its hash chain.
@@ -59,11 +61,12 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
             PRIMARY KEY(book,reply,source))""")
     }
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
-        check(old in 1..4 && new==TAPE_VERSION)
+        check(old in 1..5 && new==TAPE_VERSION)
         if(old<2)addMemory(db)
         if(old<3)createRecordCache(db)
         if(old<4)createGoGames(db)
         if(old<5){createWagers(db);createUsage(db)}
+        if(old<6){createErrands(db);createResults(db)}
     }
     private fun <T> edit(block: SQLiteDatabase.() -> T): T {
         val db = writableDatabase
@@ -327,6 +330,13 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         return true
     }
     fun pauseReturn(id:String,turn:String)=edit{stopWaiting(id,expected=turn)}
+    // Quiet hours or the daily budget hold a letter by post: it stays open with a later due time (Quiet.kt).
+    fun moveReturn(id:String,turn:String,due:Long):Boolean=edit{
+        val moved=lastPause(id,turn)?.second?.postponed(due)
+        if(currentId()!=id || moved==null)return@edit false
+        put("turn/$turn",moved.packed)
+        true
+    }
     fun rest(id:String,turn:String,choice:Pause):Boolean=edit{
         if(currentId()!=id || tail(id)!=(turn to "ask") || getValue("turn/$turn")!=null ||
             !ReplySettings.read(getValue("replies/$id")).chooseTurn || choice.state!=PauseState.OPEN ||
@@ -457,6 +467,17 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         execSQL(write,args)
         if(rawQuery("SELECT changes()",null).use { it.moveToFirst(); it.getInt(0) }!=1) return@edit false
         record(book,id,kind,voice,body)
+        true
+    }
+    // Errands: one errands row change and its tape line in one transaction, turn_id = errand id, as the tally does.
+    // A letter goes on as 'outreach' only between turns, never inside an exchange that is still open or failed.
+    fun errand(book:String,id:String,kind:String,body:String,write:String,args:Array<out Any?>):Boolean = edit {
+        require(write.startsWith("INSERT INTO errands(") || write.startsWith("UPDATE errands SET "))
+        require(kind=="plan" || kind=="closed" || kind=="outreach")
+        if(kind=="outreach" && tail(book)?.second.let{it!=null && it !in setOf("aside","reply","outreach")}) return@edit false
+        execSQL(write,args)
+        if(rawQuery("SELECT changes()",null).use { it.moveToFirst(); it.getInt(0) }!=1) return@edit false
+        record(book,id,kind,when(kind){"plan"->"me";"outreach"->"agent";else->"system"},body)
         true
     }
     fun claimPlanner(id:String, seq:Long):Boolean = edit {

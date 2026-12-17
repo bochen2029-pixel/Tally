@@ -105,6 +105,20 @@ class WorkshopModel(application:Application):AndroidViewModel(application){
         private set
     var share by mutableStateOf("")
     var question by mutableStateOf("")
+    // Kept results and the phone's monthly limit (ResultStore.kt). origin: who drafted the code in the editor.
+    var month by mutableStateOf(MonthUse(0,0L))
+        private set
+    var kept by mutableStateOf("")
+        private set
+    var keeping by mutableStateOf(false)
+        private set
+    private var origin:CodeOrigin?=null
+    private var from=""
+    private var ran:RunFacts?=null
+    private var opened=0L
+    private var sessionMinutes=5
+    private var closed:Pair<String,Long>?=null
+    private var refused=""
     var saving:OutputFile?=null
     var away=false
     private val figures=mutableListOf<OutputFile>()
@@ -119,13 +133,22 @@ class WorkshopModel(application:Application):AndroidViewModel(application){
     fun open(id:String,invite:WorkshopInvite?){
         if(book!=id){
             forgetRun();task="";input="";inputName=DEFAULT_INPUT;plan="";code="";expected=emptyList();warning="";saved=false;stale=null
+            origin=null;from=""
             book=id
         }
         if(invite!=null && lease==null){
-            if(invite.task.isNotEmpty())task=invite.task.take(1200)
-            if(invite.input.isNotEmpty()){input=invite.input.take(MAX_INPUT);inputName=DEFAULT_INPUT}
-            plan="";code="";expected=emptyList();forgetRun()
+            if(invite.code.isNotEmpty()){
+                // Run again from a kept result: its task, input and code. Nothing runs until approved.
+                task=invite.task.take(1200);input=invite.input.take(MAX_INPUT);inputName=inputName(invite.inputName)
+                code=invite.code.take(MAX_CODE);origin=invite.origin;from=invite.from
+            }else{
+                if(invite.task.isNotEmpty())task=invite.task.take(1200)
+                if(invite.input.isNotEmpty()){input=invite.input.take(MAX_INPUT);inputName=DEFAULT_INPUT}
+                code="";origin=null;from=""
+            }
+            plan="";expected=emptyList();forgetRun()
         }
+        refreshMonth()
         val current=book
         viewModelScope.launch{
             runCatching{withContext(Dispatchers.IO){(desk.key(current)!=null) to desk.pending(current)}}.onSuccess{(key,old)->
@@ -176,11 +199,11 @@ class WorkshopModel(application:Application):AndroidViewModel(application){
         drafter=t;warning="";busy="Drafting code…"
         work=viewModelScope.launch{
             try{
-                val d=withContext(Dispatchers.IO){
+                val (d,route)=withContext(Dispatchers.IO){
                     val account=app.tape.account()?:throw RequestIssue("Add a chat provider in Settings to draft code, or write it yourself.")
-                    parseDraft(t.receive(draftFrame(words,inputName,input),account){})
+                    parseDraft(t.receive(draftFrame(words,inputName,input),account){}) to account.route
                 }
-                if(book==id){plan=d.plan;code=d.code;expected=d.files}
+                if(book==id){plan=d.plan;code=d.code;expected=d.files;origin=CodeOrigin(route.host.label,route.model,d.code);from=""}
             }catch(e:CancellationException){throw e}
             catch(e:Exception){if(book==id)warning=human(e)}
             finally{if(drafter===t){drafter=null;if(busy=="Drafting code…")busy=""}}
@@ -192,6 +215,7 @@ class WorkshopModel(application:Application):AndroidViewModel(application){
         val l=WorkshopLease(id,until=System.currentTimeMillis()+minutes*60000L)
         val seconds=minutes*60
         forgetRun();warning=""
+        sessionMinutes=minutes
         lease=l;busy="Starting a temporary computer…"
         work=viewModelScope.launch{
             var client:E2bApi?=null
@@ -203,18 +227,23 @@ class WorkshopModel(application:Application):AndroidViewModel(application){
                 }
                 client=made
                 api=made
+                opened=System.currentTimeMillis()
                 val b=withContext(Dispatchers.IO){made.create(seconds).also{desk.attach(l,it.id)}}
+                refreshMonth()
                 if(lease!=l)return@launch
                 box=b
             }catch(e:CancellationException){throw e}
             catch(e:Exception){
                 if(lease==l){lease=null;api=null;busy="";warning=human(e)}
                 val gone=client==null || client.noBox
+                // A computer that never existed counts nothing; one Tally removed at once counts until now.
+                val end=if(client?.neverMade!=false)0L else System.currentTimeMillis()
                 val left=withContext(NonCancellable+Dispatchers.IO){
-                    if(gone)desk.release(l) else runCatching{desk.enqueue(l,true)}
+                    if(gone)desk.release(l,end) else runCatching{desk.enqueue(l,true)}
                     desk.pending(id)
                 }
                 if(lease==null && book==id)stale=left
+                refreshMonth()
                 return@launch
             }
             perform(l)
@@ -229,9 +258,12 @@ class WorkshopModel(application:Application):AndroidViewModel(application){
         val e2b=api?:return
         val b=box?:return
         val script=code
-        val data=input.toByteArray()
+        val text=input
+        val data=text.toByteArray()
         val target=WORKSHOP_INPUT+inputName
         forgetRun();warning=""
+        val facts=RunFacts(l.id,task.trim(),script,origin?.ran(script),inputName,text,sessionMinutes,opened,System.currentTimeMillis(),from)
+        ran=facts
         try{
             if(data.isNotEmpty()){busy="Sending your input…";withContext(Dispatchers.IO){e2b.upload(b,target,data)}}
             busy="Running…"
@@ -245,6 +277,7 @@ class WorkshopModel(application:Application):AndroidViewModel(application){
         catch(e:Exception){if(lease==l){warning=human(e);files=figures.toList()}}
         finally{
             if(lease==l){
+                facts.ended=System.currentTimeMillis();facts.problem=warning
                 share=summary(b)
                 if(question.isBlank())question="What do you make of this result?"
                 finished=true;busy=""
@@ -314,8 +347,51 @@ class WorkshopModel(application:Application):AndroidViewModel(application){
             if(ok){
                 stale=null;warning=reason
                 busy=""
+                closed=l.id to System.currentTimeMillis()
+                refreshMonth()
                 then?.invoke()
-            }else{warning=NOT_CONFIRMED;busy=""}
+            }else{warning=NOT_CONFIRMED;busy="";refreshMonth()}
+        }
+    }
+    // Keeps the last run with its provenance. Its facts were captured when it started.
+    fun keepResult(){
+        val r=ran?:return
+        if(!finished || !idle || keeping || kept.isNotEmpty())return
+        val id=book
+        val shown=runText(lines)
+        val found=files
+        val ended=closed?.takeIf{it.first==r.lease}?.second?:0L
+        keeping=true
+        viewModelScope.launch{
+            try{
+                val saved=withContext(Dispatchers.IO){ResultStore(app).keep(id,r,shown,found,ended)}
+                if(ran===r)kept=saved
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){if(ran===r)warning="Couldn’t keep this result. Check the free space on this phone and try again."}
+            finally{keeping=false}
+        }
+    }
+    fun refreshMonth(){
+        viewModelScope.launch{runCatching{withContext(Dispatchers.IO){WorkshopMonth.usage(app)}}.onSuccess{month=it}}
+    }
+    fun monthly(limit:Int){
+        if(limit !in MONTH_CHOICES)return
+        viewModelScope.launch{
+            runCatching{withContext(Dispatchers.IO){WorkshopMonth.setLimit(app,limit);WorkshopMonth.usage(app)}}.onSuccess{month=it}
+        }
+    }
+    // Review and run: the month must have room for the whole session, or nothing opens.
+    fun review(go:()->Unit){
+        val want=minutes
+        viewModelScope.launch{
+            val use=runCatching{withContext(Dispatchers.IO){WorkshopMonth.usage(app)}}.getOrNull()
+            if(use!=null)month=use
+            val no=use?.refusal(want)
+            if(no!=null){warning=no;refused=no}
+            else{
+                if(warning==refused)warning=""
+                go()
+            }
         }
     }
     fun ask(vm:HomeModel){
@@ -335,7 +411,7 @@ class WorkshopModel(application:Application):AndroidViewModel(application){
         else stale?.let{s->viewModelScope.launch(Dispatchers.IO){runCatching{desk.enqueue(s,true)}}}
         forgetRun()
     }
-    private fun forgetRun(){lines.clear();figures.clear();files=emptyList();finished=false;share="";question="";saving=null;logged=0}
+    private fun forgetRun(){lines.clear();figures.clear();files=emptyList();finished=false;share="";question="";saving=null;logged=0;ran=null;kept=""}
     override fun onCleared(){
         api?.cancel();drafter?.stop()
         lease?.let{runCatching{desk.enqueue(it,true)}}
@@ -375,10 +451,11 @@ private class SaveOutput:ActivityResultContract<OutputFile,Uri?>(){
     Minor("Time left · "+clockMark((session.until-now).coerceAtLeast(0))+"   ·   No internet",Modifier.padding(vertical=6.dp))
 }
 
-@Composable private fun FileView(file:OutputFile,save:()->Unit,close:()->Unit){
+// Also previews a kept result's files (Results.kt), which save as one .zip instead.
+@Composable fun FileView(file:OutputFile,save:(()->Unit)?,close:()->Unit){
     Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false)){
         Column(Modifier.fillMaxSize().background(Paper).safeDrawingPadding()){
-            Header(file.name,close){TextButton(onClick=save){Text("Save to phone")}}
+            Header(file.name,close){if(save!=null)TextButton(onClick=save){Text("Save to phone")}}
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(edge)){
                 Minor(sizeLabel(file.size)+" · "+file.mime+" · Checked")
                 Spacer(Modifier.height(12.dp))
@@ -422,6 +499,8 @@ private class SaveOutput:ActivityResultContract<OutputFile,Uri?>(){
         if(activity?.isChangingConfigurations!=true && !model.away)model.background()
         supplied=""
     }
+    // The cleanup job may have settled a session's time meanwhile.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME){model.refreshMonth()}
     val save=rememberLauncherForActivityResult(SaveOutput()){uri->
         model.away=false
         val file=model.saving
@@ -508,6 +587,13 @@ private class SaveOutput:ActivityResultContract<OutputFile,Uri?>(){
                 OptionLine(listOf(2,5,10),model.minutes,{it.toString()+" min"}){model.minutes=it}
                 Minor("E2B stops the computer after this time, even if Tally loses touch. It has no internet access. Leaving this screen or the app ends it sooner.",
                     Modifier.padding(vertical=9.dp))
+                Label("Monthly limit")
+                Spacer(Modifier.height(6.dp))
+                OptionLine(MONTH_CHOICES,model.month.limit,{if(it==0)"No limit" else "$it min"}){model.monthly(it)}
+                Text(model.month.usedLine(),Modifier.padding(top=8.dp),fontSize=15.sp,
+                    color=if(model.month.refusal(model.minutes)!=null)Clay else Ink)
+                Minor("For every profile on this phone. A session counts from its start until Tally confirms it stopped, or in full when that isn’t confirmed. Your E2B bill is the authority.",
+                    Modifier.padding(vertical=6.dp))
                 if(!model.saved)Minor("Save an E2B key to run code.",color=Clay)
             }else{
                 Label("Temporary session")
@@ -548,6 +634,12 @@ private class SaveOutput:ActivityResultContract<OutputFile,Uri?>(){
                 }
                 if(model.finished){
                     Spacer(Modifier.height(14.dp))
+                    if(model.kept.isEmpty()){
+                        OutlinedButton(onClick={model.keepResult()},enabled=idle && !model.keeping){Text("Keep this result")}
+                        Minor("Saves the task, the code that ran, the input, the output and the checked files on this phone, with where they came from.",
+                            Modifier.padding(top=6.dp))
+                    }else Minor("Kept · Library → Workshop results",color=Leaf)
+                    Spacer(Modifier.height(14.dp))
                     HorizontalDivider(color=Rule)
                     Spacer(Modifier.height(14.dp))
                     Label("Ask "+book.displayName)
@@ -568,7 +660,7 @@ private class SaveOutput:ActivityResultContract<OutputFile,Uri?>(){
         Box(Modifier.padding(horizontal=edge,vertical=10.dp)){
             if(session!=null)MainButton("End session",true,false){model.end()}
             else MainButton("Review and run",idle && model.saved && model.code.isNotBlank() && model.code.length<=MAX_CODE &&
-                model.stale==null && app.allows(Module.WORKSHOP),false){keyboard?.hide();prompt="Run"}
+                model.stale==null && app.allows(Module.WORKSHOP),false){keyboard?.hide();model.review{prompt="Run"}}
         }
     }
     shown?.let{f->FileView(f,{keep(f)}){shown=null}}
@@ -576,7 +668,8 @@ private class SaveOutput:ActivityResultContract<OutputFile,Uri?>(){
         title={Text(when(prompt){"Run"->"Run in a temporary computer?";"Close and ask"->"Close and ask?";else->"Remove key?"},fontFamily=Serif)},
         text={Text(when(prompt){
             "Run"->"Run in a temporary computer for up to "+model.minutes+" minutes on your E2B account. The code, your input and nothing else go to E2B.\n\n"+
-                "The computer has no internet access. E2B stops it after "+model.minutes+" minutes, even if Tally loses touch. Leaving this screen or the app ends it sooner. Android may delay cleanup."
+                "The computer has no internet access. E2B stops it after "+model.minutes+" minutes, even if Tally loses touch. Leaving this screen or the app ends it sooner. Android may delay cleanup."+
+                (if(model.month.limit>0)"\n\nIt counts up to "+model.minutes+" minutes toward this phone’s monthly limit. "+model.month.usedLine()+"." else "")
             "Close and ask"->"End the session if it’s still open, then send your question, the task and the edited output with the usual chat context to "+
                 route?.host?.label+" at "+route?.base()?.host+". The answer stays on your tape."+(if(vm.latest?.typed==true)" Spoken playback sends the reply to Deepgram." else "")
             else->"Remove the saved E2B key for this profile?"

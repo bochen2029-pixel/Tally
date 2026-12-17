@@ -14,7 +14,7 @@ import java.io.IOException
 import java.util.UUID
 
 enum class Page { START, CHAT, SETTINGS, PROMPT, LIBRARY, AGENDA, ADD, INSPECT, NEW, VOICE, CONTROLS, MEET, MEMORY, REPLIES, PHOTO_SETUP, MEETING_OPTIONS, GO, BROWSER,
-    BACKUP, USAGE, TALLY, BOOK, WORKSHOP }
+    BACKUP, USAGE, TALLY, BOOK, WORKSHOP, QUIET, CONSULT, ERRANDS, RESULTS }
 data class Snapshot(val book: LetterBook?,val editions:List<Edition>,val plans:List<Plan>,
                     val initiative:Boolean,val status:String?,val keySet:Boolean,
                     val deepgram:Boolean,val jev:Boolean,val speak:Boolean,val pause:String,val typed:Boolean,val interrupt:Boolean,
@@ -413,8 +413,8 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         if(page==Page.BROWSER)browserAddress=""
         when(page) {
             Page.REPLIES -> page=Page.SETTINGS
-            Page.BACKUP, Page.USAGE -> page=Page.SETTINGS
-            Page.TALLY, Page.BOOK, Page.WORKSHOP -> page=Page.CHAT
+            Page.BACKUP, Page.USAGE, Page.QUIET -> page=Page.SETTINGS
+            Page.TALLY, Page.BOOK, Page.WORKSHOP, Page.CONSULT, Page.ERRANDS, Page.RESULTS -> page=Page.CHAT
             Page.PHOTO_SETUP -> page=Page.SETTINGS
             Page.MEETING_OPTIONS -> page=Page.SETTINGS
             Page.CONTROLS -> page=if(app.meeting.value.active && app.allows(Module.MEETING)) Page.MEET else Page.CHAT
@@ -499,6 +499,9 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         }
         if(photo==null && b.queued.isEmpty() && app.allows(Module.WORKSHOP)){
             workshopInvitation(draft)?.let{openWorkshop(it);return}
+        }
+        if(photo==null && b.queued.isEmpty() && app.allows(Module.CONSULT)){
+            consultInvitation(draft)?.let{openConsult(it);return}
         }
         if(photo==null && b.queued.isEmpty() && app.allows(Module.GO) && wantsGo(draft)){
             openGo(b.id,true);return
