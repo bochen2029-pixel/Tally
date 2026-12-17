@@ -59,7 +59,7 @@ class DatelineTests {
     @Test fun settingsKeepOlderFormats(){
         val now=ReplySettings(LengthMode.AUTO,dateline=true)
         assertEquals(now,ReplySettings.read(now.packed))
-        assertEquals(11,now.packed.split('|').size)
+        assertEquals(12,now.packed.split('|').size)
         val older=ReplySettings(LengthMode.AUTO,removeEmDashes=true).packed.split('|').take(10).joinToString("|")
         assertEquals(ReplySettings(LengthMode.AUTO,removeEmDashes=true),ReplySettings.read(older))
         assertFalse(ReplySettings.read(older).dateline)

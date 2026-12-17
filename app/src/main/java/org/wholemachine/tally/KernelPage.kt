@@ -37,6 +37,7 @@ import androidx.lifecycle.Lifecycle
                     allowFileAccess=false
                     allowContentAccess=false
                     cacheMode=WebSettings.LOAD_NO_CACHE
+                    mediaPlaybackRequiresUserGesture=false
                     mixedContentMode=WebSettings.MIXED_CONTENT_NEVER_ALLOW
                     setSupportMultipleWindows(false)
                     javaScriptCanOpenWindowsAutomatically=false

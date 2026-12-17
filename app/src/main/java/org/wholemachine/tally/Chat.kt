@@ -42,7 +42,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     val webKey=latest.routes.saved.any{it.host==ModelHost.DEEPSEEK}
     LifecycleResumeEffect(book.id,clear) {
         vm.app.visibleChat=book.id.takeIf{clear}
-        onPauseOrDispose{vm.app.visibleChat=null}
+        lookedAt(vm.app,book.id)
+        onPauseOrDispose{vm.app.visibleChat=null;lookedAt(vm.app,book.id)}
     }
     var now by remember {mutableLongStateOf(System.currentTimeMillis())}
     val showLight=vm.app.allows(Module.SKY)
@@ -63,7 +64,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     val personal=vm.app.allows(Module.RECORDS) && vm.photo==null && !waiting && recordQuestion(vm.draft)
     val playGo=!waiting && vm.photo==null && vm.app.allows(Module.GO) && wantsGo(vm.draft)
     val useBrowser=!waiting && vm.photo==null && vm.app.allows(Module.BROWSER) && browserInvitation(vm.draft)!=null
-    val grouping=!useBrowser && !playGo && !personal && vm.timing!=MessageTiming.INSTANT && vm.photo==null && (waiting || requestedWeb(vm.draft)==null)
+    val useWorkshop=!waiting && vm.photo==null && vm.app.allows(Module.WORKSHOP) && workshopInvitation(vm.draft)!=null
+    val grouping=!useBrowser && !useWorkshop && !playGo && !personal && vm.timing!=MessageTiming.INSTANT && vm.photo==null && (waiting || requestedWeb(vm.draft)==null)
     LaunchedEffect(fullPhoto,sky) {if(fullPhoto!=null || sky!=null)vm.pauseDispatch()}
     val mic=rememberMicrophone(vm)
     val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(vm::photo) }
@@ -172,7 +174,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                                     } else Mark(Modifier.size(21.dp),motion=gesture)
                                     if(e.outgoing) Minor("Revisited",Modifier.padding(start=9.dp),Clay)
                                     if(e.answer!=null && e.pause?.claimed==true)
-                                        Minor(if(e.pause.state==PauseState.AUTOMATIC)"Delayed reply" else "On request",Modifier.padding(start=9.dp),Clay)
+                                        Minor(if(e.pause.state!=PauseState.AUTOMATIC)"On request" else if(e.pause.move==Move.LATER)"By post" else "Delayed reply",Modifier.padding(start=9.dp),Clay)
                                     val recalled=book.memory.receipts[e.id].orEmpty()
                                     if(recalled.isNotEmpty() && vm.app.allows(Module.MEMORY)){
                                         TextButton(enabled=free,onClick={vm.openMemory(e.id)}){
@@ -202,6 +204,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                                 }
                                 else SelectionContainer { Text(formatted.subSequence(0,words.length),color=Ink,fontFamily=Serif,fontSize=18.sp,lineHeight=28.sp) }
                                 if(e.webRefs.isNotEmpty() && words==full)WebLinks(e.webRefs,e.browserTurn)
+                                if(e.answer!=null && words==full && vm.app.allows(Module.WAGERS))KeepBet(vm,book,e.id,full,free)
                                 if(e.recordRefs.isNotBlank() && vm.app.allows(Module.RECORDS) && words==full){
                                     TextButton(enabled=free,onClick={vm.openRecords(refs=e.recordRefs)}){
                                         Icon(Icons.Outlined.FolderOpen,null,Modifier.size(17.dp))
@@ -251,6 +254,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
             val intent=remember(vm.draft){requestedWeb(vm.draft)}
             if(useBrowser){
                 Minor("Open Kernel setup · Review before starting",Modifier.padding(horizontal=edge,vertical=7.dp),Leaf)
+            }else if(useWorkshop){
+                Minor("Open the workshop · Nothing runs until you approve",Modifier.padding(horizontal=edge,vertical=7.dp),Leaf)
             }else if(playGo){
                 Minor("Open the Go board · No chat request",Modifier.padding(horizontal=edge,vertical=7.dp),Leaf)
             }else if(personal){
@@ -268,6 +273,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                     maxLines=2,overflow=TextOverflow.Ellipsis)
             }else if(webKey && canCheckSearch(vm.draft,web))
                 Minor("Auto · May search the web on send",Modifier.padding(horizontal=edge,vertical=6.dp),Leaf)
+            if(!useBrowser && !playGo && vm.app.allows(Module.WAGERS))WagerHint(vm,book,free)
         }
         Column(Modifier.fillMaxWidth().padding(start=13.dp,end=13.dp,top=5.dp,bottom=12.dp)
             .clip(RoundedCornerShape(25.dp)).background(Sheet).border(1.dp,Rule,RoundedCornerShape(25.dp)).padding(5.dp)) {

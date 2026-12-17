@@ -95,7 +95,11 @@ class WebTests {
             assertEquals(JsonPrimitive(true),wire["stream"])
             assertEquals(listOf("auto",level),route.copy(effort=level).offeredModes(emptyMap()))
         }
-        assertNotNull(route.copy(effort="medium").issue())
+        assertNotNull(route.copy(effort="none").issue())
+        // The live listing's shape: six levels for the default model, no "off" for some others.
+        val live=modelPage("""{"object":"list","data":[{"id":"$MODEL","object":"model","owned_by":"refuseless","vision":true,"context_length":1048576,"reasoning_efforts":["off","low","medium","high","xhigh","max"],"reasoning_default":"low","pricing":{"currency":"USD","input_per_m":0.12}},{"id":"glm-5.3-abliterated","object":"model","vision":false,"reasoning_efforts":["low","medium","high","xhigh","max"],"reasoning_default":"low"}]}""",Wire.CHAT)
+        assertEquals(listOf("auto","off","low","medium","high","xhigh","max"),route.offeredModes(live.efforts))
+        assertEquals(listOf("auto","low","medium","high","xhigh","max"),route.copy(model="glm-5.3-abliterated").offeredModes(live.efforts))
     }
     @Test fun conversationalSearchFromPhone(){
         val line="Actually, search online and find news about the latest deep seek AI model."
@@ -146,5 +150,13 @@ class WebTests {
         assertEquals("https://example.com/map",references(view.webRefs).single().url)
         assertEquals("https://example.com/requested",parseWeb("""{"url":"https://other.example","content":"ok"}""",
             WebIntent(true,"https://example.com/requested")).single().url)
+        // The live DeepSeek shapes: extra ranking fields and an offset timestamp; a fetch returns content and title.
+        val live=parseWeb("""{"results":[{"title":"Apollo 13 Command and Service Module (CSM)","site_name":"nasa nssdc (.gov)","site_icon":"https://cdn.deepseek.com/site-icons/nasa.gov","authority":4,"rerank_score":1.97,"date":"2026-11-22T16:00:00+00:00","url":"https://nssdc.gsfc.nasa.gov/nmc/spacecraftDisplay.do?id=1970-029A","summary":"# Apollo 13\nThe crew returned safely to Earth on 17 April 1970."}]}""",WebIntent(false,"Apollo 13 splashdown date")).single()
+        assertEquals("2026-11-22",live.date)
+        assertEquals("Apollo 13 Command and Service Module (CSM)",live.title)
+        assertTrue(live.words.endsWith("17 April 1970."))
+        val page=parseWeb("""{"content":"This domain is for use in documentation examples.\nLearn more","title":"Example Domain"}""",WebIntent(true,"https://example.org")).single()
+        assertEquals("Example Domain",page.title)
+        assertEquals("https://example.org/",page.url)
     }
 }

@@ -73,7 +73,8 @@ class StyleTests {
         assertFalse(retryPermitted(null,95,1,250,false,false))
     }
     @Test fun validateTypedAnswers(){
-        val json="""{"answers":{"repair":{"choice":"quiet","probabilities":{"quiet":0.96,"ground":0.02,"keep":0.02,"correct":0,"restore":0,"shorten":0},"confidence":0.952}}}"""
+        // The live service's shape, with its model, type and usage fields.
+        val json="""{"model":"jev-1.14.0","answers":{"repair":{"type":"choice","choice":"quiet","confidence":0.952,"probabilities":{"keep":0.02,"correct":0.0,"ground":0.02,"quiet":0.96,"shorten":0.0,"restore":0.0}}},"usage":{"input_tokens":573,"output_tokens":61}}"""
         assertEquals(Repair.QUIET,verdict(json)?.repair)
         assertNull(verdict(json.replace("quiet","run_code")))
         assertNull(verdict(json.replace("0.96","1.01")))

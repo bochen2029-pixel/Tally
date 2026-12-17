@@ -3,19 +3,22 @@ package org.wholemachine.tally
 import kotlinx.serialization.json.*
 
 // A decision is an operational record. It is never an assistant utterance.
-enum class Move { REPLY, WAIT, QUIET }
+enum class Move { REPLY, WAIT, QUIET, LATER }
 enum class Basis(val label:String) {
     MORE("The thought sounded unfinished."),
     SPACE("This felt like a moment to leave room."),
     CLOSING("The exchange seemed complete."),
-    REQUEST("You explicitly asked for no reply.")
+    REQUEST("You explicitly asked for no reply."),
+    LETTER("A letter like this deserves a considered answer.")
 }
 enum class PauseState { OPEN, HELD, CONTINUED, CLAIMED, AUTOMATIC }
 data class Pause(val move:Move,val basis:Basis,val at:Long,val due:Long=0L,
                  val checked:Boolean=false,val state:PauseState=PauseState.OPEN) {
-    val live get()=state==PauseState.OPEN && move==Move.WAIT
+    val live get()=state==PauseState.OPEN && (move==Move.WAIT || move==Move.LATER)
     val claimed get()=state==PauseState.CLAIMED || state==PauseState.AUTOMATIC
     val waiting get()=state==PauseState.OPEN || state==PauseState.HELD
+    // Android defers background work. A letter by post may arrive this late.
+    val grace get()=if(move==Move.LATER)12*3_600_000L else 15*60_000L
     val packed get()=listOf(move.name,basis.name,at,due,checked,state.name).joinToString("|")
     companion object {
         fun read(value:String?):Pause? {
@@ -26,7 +29,8 @@ data class Pause(val move:Move,val basis:Basis,val at:Long,val due:Long=0L,
                 val move=Move.valueOf(p[0])
                 val at=p[2].toLong()
                 val due=p[3].toLong()
-                require(at>0 && ((move==Move.WAIT && due-at in 1..120000) || (move==Move.QUIET && due==0L)))
+                require(at>0 && ((move==Move.WAIT && due-at in 1..120000) || (move==Move.QUIET && due==0L) ||
+                    (move==Move.LATER && due-at in 3_600_000L..36*3_600_000L)))
                 Pause(move,Basis.valueOf(p[1]),at,due,p[4].toBooleanStrict(),PauseState.valueOf(p[5]))
             }.getOrNull()
         }
@@ -37,13 +41,14 @@ internal val noReply=Regex("""(?i)^(?:please[,\s]+)?(?:no (?:reply|response) (?:
 private val direct=Regex("""(?i)^(?:(?:please|hey|tally|now)[, ]+)*(?:answer|respond|reply|what|when|who|where|why|how|which|can you|could you|would you|do you|is there|help|tell me|show me|explain|summarize|remind me|set a timer|give me|make me|write|list|compare|urgent|emergency)\b""")
 
 enum class TurnPath { NORMAL, ASK, REQUESTED_QUIET }
-fun turnPath(book:LetterBook,text:String,enabled:Boolean=true,photo:Boolean=false):TurnPath {
+fun turnPath(book:LetterBook,text:String,enabled:Boolean=true,photo:Boolean=false,later:Boolean=false):TurnPath {
     if(!enabled || !book.replies.chooseTurn || photo || text.isBlank())return TurnPath.NORMAL
     val t=text.trim().replace('’','\'')
     if(t.length<=80 && noReply.matches(t))return TurnPath.REQUESTED_QUIET
     // No open-ended quiet streak. A new question or clear imperative wins.
-    if(text.length>3200 || privateText(text) || '?' in t || '？' in t || direct.containsMatchIn(t) ||
-        t.contains("answer now",true) || t.contains("reply now",true))return TurnPath.NORMAL
+    // A long letter or an invitation to take time may still be weighed for a later reply.
+    if((!later || !book.considered(text)) && (text.length>3200 || privateText(text) || '?' in t || '？' in t || direct.containsMatchIn(t) ||
+        t.contains("answer now",true) || t.contains("reply now",true)))return TurnPath.NORMAL
     val preceding=book.letters.dropLastWhile{it.canResume || it.abandoned}.asReversed()
     if(preceding.takeWhile{it.unanswered}.size>=2)return TurnPath.NORMAL
     return TurnPath.ASK
@@ -54,6 +59,10 @@ private const val TURN_PROMPT="""Choose the next conversational action for a cor
 {"action":"wait","reason":"more","seconds":30}
 {"action":"quiet","reason":"closing"}
 Wait seconds must be 15, 30 or 60. Quiet reason must be closing or space."""
+// Offered only when the profile lets the correspondent write back later.
+private const val LATER_PROMPT="""You may also write back later, the way a correspondent answers a long letter that evening:
+{"action":"later","hours":4}
+Choose later only for a long or reflective letter that invites thought, or when the writer says "take your time", "think about it" or "get back to me". Never choose later for a question needing a prompt answer, a practical request, distress or anything time-sensitive. Prefer reply. Hours must be a whole number from 1 to 12. local_time is the writer's clock. If the writer asks to hear back tonight, choose hours that arrive this evening."""
 
 fun timingEvidence(book:LetterBook,text:String):Map<String,String> = buildMap {
     put("message",text)
@@ -67,15 +76,17 @@ fun timingEvidence(book:LetterBook,text:String):Map<String,String> = buildMap {
     }
 }
 
-fun timingFrame(book:LetterBook,evidence:Map<String,String>):Frame{
+fun timingFrame(book:LetterBook,evidence:Map<String,String>,later:Boolean=false,now:Long=System.currentTimeMillis()):Frame{
     val input=buildJsonObject {
         put("character",book.prompt.take(4500))
         evidence.forEach{(k,v)->put(k,v)}
+        if(later)put("local_time",localDate(now).format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, h:mm a",java.util.Locale.US)))
     }
-    return Frame(TURN_PROMPT,emptyList(),input.toString(),0,limit=100,jsonOnly=true)
+    return Frame(if(later)TURN_PROMPT+"\n"+LATER_PROMPT else TURN_PROMPT,emptyList(),input.toString(),0,limit=100,jsonOnly=true)
 }
 
-fun parsePause(raw:String,now:Long):Pause?=runCatching {
+// A later reply is accepted only when it was offered. Its time leaves the night unless the writer asked for tonight.
+fun parsePause(raw:String,now:Long,later:Boolean=false,tonight:Boolean=false,zone:java.time.ZoneId=java.time.ZoneId.systemDefault()):Pause?=runCatching {
     // Providers without a JSON mode can wrap the object in a Markdown fence.
     val o=Json.parseToJsonElement(raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()).jsonObject
     fun code(k:String)=o.getValue(k).jsonPrimitive.let{require(it.isString);it.content}
@@ -85,6 +96,12 @@ fun parsePause(raw:String,now:Long):Pause?=runCatching {
             val t=o.getValue("seconds").jsonPrimitive
             require(!t.isString && t.int in listOf(15,30,60))
             Pause(Move.WAIT,Basis.MORE,now,now+t.int*1000L)
+        }
+        "later" -> {
+            require(later && o.keys==setOf("action","hours"))
+            val h=o.getValue("hours").jsonPrimitive
+            require(!h.isString && h.int in 1..12)
+            Pause(Move.LATER,Basis.LETTER,now,laterDue(now,h.int,tonight,zone))
         }
         "quiet" -> {
             require(o.keys==setOf("action","reason"))

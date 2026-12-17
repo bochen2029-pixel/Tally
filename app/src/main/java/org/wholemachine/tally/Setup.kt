@@ -53,6 +53,7 @@ import kotlinx.coroutines.*
                 Text("A voice of your own",color=Ink,fontSize=28.sp,lineHeight=34.sp,fontFamily=Serif,letterSpacing=(-.65).sp)
                 Spacer(Modifier.height(6.dp))
                 Text("Keep Tally’s voice or write a different one. You can change it anytime.",color=Muted,fontSize=15.sp,lineHeight=21.sp)
+                TextButton(onClick={vm.page=Page.BACKUP},contentPadding=PaddingValues(0.dp)){Text("Restore from a copy",color=Clay)}
             } else {
                 Spacer(Modifier.height(16.dp))
                 Minor(if(editing) "Your key works across correspondences. Changes to the prompt apply to this one only."
@@ -129,6 +130,8 @@ import kotlinx.coroutines.*
                     Icons.Outlined.Bookmarks){vm.openMemory()}
                 if(vm.app.allows(Module.BROWSER))Options("Kernel browser","Temporary cloud browser · Your own key",Icons.Outlined.Public){vm.openBrowser()}
                 if(vm.app.allows(Module.RECORDS))Options("Connected records","Gmail, Calendar and Google Tasks · Composio",Icons.Outlined.FolderOpen){vm.openRecords(setup=true)}
+                Options("Keep a copy",lastCopyNote(vm.app),Icons.Outlined.Backup){vm.page=Page.BACKUP}
+                Options("Usage","Calls and data by service on this phone",Icons.Outlined.DataUsage){vm.page=Page.USAGE}
                 Options("Circuit breakers","Text only and individual feature switches",Icons.Outlined.Tune){vm.page=Page.CONTROLS}
                 if(vm.app.allows(Module.MEETING))Options("Meeting preferences","Invitations, participation and initiative",Icons.Outlined.Forum){vm.page=Page.MEETING_OPTIONS}
                 if(vm.app.allows(Module.MEETING))Options("Meetings","Record, transcribe or invite Tally",Icons.Outlined.Groups){vm.page=Page.MEET}
@@ -217,6 +220,9 @@ import kotlinx.coroutines.*
                 Spacer(Modifier.height(9.dp))
                 Minor("Each profile has its own prompt, letters, memory, meetings, Agenda and connected records. Chat and voice keys are shared.")
                 if(vm.app.allows(Module.BROWSER))Options("Kernel browser","Open a temporary browser",Icons.Outlined.Public){vm.openBrowser()}
+                if(vm.app.allows(Module.WAGERS))Options("The tally","Wagers with a date, and the score",Icons.Outlined.EmojiEvents){vm.page=Page.TALLY}
+                Options("Bound volume","This correspondence as a typeset book",Icons.Outlined.AutoStories){vm.page=Page.BOOK}
+                if(vm.app.allows(Module.WORKSHOP))Options("Workshop","A temporary computer for one task",Icons.Outlined.Build){vm.openWorkshop(null)}
                 if(vm.app.allows(Module.GO))Options("Correspondence Go","Play, review or open an SGF",Icons.Outlined.GridOn){vm.openGo()}
                 if(vm.app.allows(Module.RECORDS))Options("My records","Search saved sources and Agenda",Icons.Outlined.FolderOpen){vm.openRecords()}
                 if(vm.app.allows(Module.MEMORY))Options("Memory","Review the open profile",Icons.Outlined.Bookmarks){vm.openMemory()}

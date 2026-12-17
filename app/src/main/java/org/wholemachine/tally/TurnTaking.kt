@@ -16,12 +16,14 @@ class TurnTaking(private val app:TallyApp) {
     private val pilot=Transport(app.client.newBuilder().callTimeout(10,TimeUnit.SECONDS).build())
     fun cancel(){stopped=true;pilot.stop();reader?.cancel()}
 
-    fun choose(book:LetterBook,text:String,secret:ChatAccount):Pause? {
+    fun choose(book:LetterBook,text:String,secret:ChatAccount,later:Boolean=book.replies.later && app.allows(Module.LATER)):Pause? {
         if(stopped || !app.allows(Module.TURNS))return null
         val evidence=timingEvidence(book,text)
-        val response=runCatching{pilot.receive(timingFrame(book,evidence),secret){}}.getOrNull() ?:return null
+        val response=runCatching{pilot.receive(timingFrame(book,evidence,later),secret){}}.getOrNull() ?:return null
         if(stopped || !app.allows(Module.TURNS))return null
-        val proposed=parsePause(response,System.currentTimeMillis()) ?:return null
+        val proposed=parsePause(response,System.currentTimeMillis(),later && app.allows(Module.LATER),asksTonight(text)) ?:return null
+        // A letter admitted only for a possible later reply never ends in a wait or silence.
+        if(proposed.move!=Move.LATER && later && turnPath(book,text)==TurnPath.NORMAL)return null
         if(!book.replies.checkTurn || !app.allows(Module.TURN_CHECK))return proposed
         val agreed=runCatching{confirm(evidence,proposed)}.getOrDefault(false)
         if(!agreed || stopped || !app.allows(Module.TURNS) || !app.allows(Module.TURN_CHECK))return null
@@ -31,6 +33,8 @@ class TurnTaking(private val app:TallyApp) {
         val key=app.tape.serviceKey("jev") ?:return false
         val rule=if(proposal.move==Move.WAIT)
             "The writer is still assembling this thought and a brief pause before answering is appropriate."
+        else if(proposal.move==Move.LATER)
+            "This is a long or reflective letter, or the writer asked for time, and a considered answer in a few hours suits it. A question needing a prompt answer, a practical request, distress or anything time-sensitive means no."
         else "This is a natural ending or clear invitation to leave space. No answer is needed. A request, distress, question or uncertainty means no."
         val body=buildJsonObject{
             put("model","jev-latest")
@@ -56,15 +60,73 @@ class TurnTaking(private val app:TallyApp) {
 }
 
 object Delayed {
-    fun schedule(app:TallyApp,id:String,turn:String,due:Long) {
+    fun schedule(app:TallyApp,id:String,turn:String,due:Long,later:Boolean=false) {
         val task=OneTimeWorkRequestBuilder<DelayedWorker>()
             .setInitialDelay((due-System.currentTimeMillis()).coerceAtLeast(0),TimeUnit.MILLISECONDS)
             .setInputData(workDataOf("book" to id,"turn" to turn))
-            .build()
-        WorkManager.getInstance(app).enqueueUniqueWork("later-$turn",ExistingWorkPolicy.KEEP,task)
+        // A letter by post waits for a connection and comes back after a busy moment.
+        if(later)task.setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setBackoffCriteria(BackoffPolicy.LINEAR,10,TimeUnit.MINUTES)
+        WorkManager.getInstance(app).enqueueUniqueWork("later-$turn",ExistingWorkPolicy.KEEP,task.build())
     }
     fun cancel(app:TallyApp,turn:String){
         runCatching{WorkManager.getInstance(app).cancelUniqueWork("later-$turn")}
+    }
+
+    /** The worker's whole attempt at [now]. False asks WorkManager to try again later. */
+    fun attempt(app:TallyApp,id:String,turn:String,now:Long,api:Transport,stopped:()->Boolean):Boolean {
+        val db=app.tape
+        if(!app.delayedTurn.compareAndSet(null,turn))return false
+        var claimed=false
+        var recorded=false
+        var post=false
+        try {
+            val b=db.load(id)
+            val e=b.resting?.takeIf{it.id==turn && it.pause?.live==true} ?:return true
+            val pause=e.pause!!
+            val due=pause.due
+            post=pause.move==Move.LATER
+            if(now<due)return false
+            val key=db.account()
+            // A letter by post can wait out a stop by Android, a meeting, a voice session or a message being written.
+            if(post && now-due<=pause.grace && (stopped() || app.meeting.value.active || app.voice.value.mode.isNotEmpty() || app.writingIn==id))return false
+            if(stopped() || key==null || !app.allows(Module.TURNS) || app.meeting.value.active ||
+                app.voice.value.mode.isNotEmpty() || app.writingIn==id || !b.replies.chooseTurn ||
+                (post && (!app.allows(Module.LATER) || !b.replies.later)) ||
+                b.queued.isNotEmpty() || b.draft.isNotBlank() || db.currentId()!=id || now-due>pause.grace) {
+                db.pauseReturn(id,turn)
+                return true
+            }
+            claimed=db.claimAnswer(id,turn,true,now)
+            if(!claimed)return true
+            app.changed()
+            val live=db.load(id)
+            if(stopped() || !app.allows(Module.TURNS) || db.currentId()!=id || live.pending?.id!=turn ||
+                app.meeting.value.active || app.writingIn==id)throw RequestIssue("Return stopped.")
+            val request=app.recordingContext(live.id,conversation(live,e.user,app.allows(Module.MEMORY),lane=app.historyLane))
+            val result=app.reviewer.deliver(live,turn,request,api,key,false,{},{})
+            if(stopped() || !app.allows(Module.TURNS))throw RequestIssue("Return stopped.")
+            db.finish(id,turn,true,result.text,result.frame.recalled,result.note,result.frame.recordingRefs)
+            recorded=true
+            result.observe?.invoke()
+            if(db.currentId()==id && !app.meeting.value.active) {
+                if(post){ if(app.visibleChat!=id)notifyLetter(app,turn,live.displayName) } else {
+                    val manager=app.getSystemService(android.app.NotificationManager::class.java)
+                    manager.createNotificationChannel(android.app.NotificationChannel("letters","Agenda and letters",android.app.NotificationManager.IMPORTANCE_DEFAULT))
+                    Wakes.notify(app,Plan(turn,id,"",null,"wake"),true)
+                }
+            }
+        } catch(_:Exception) {
+            runCatching{
+                if(claimed && !recorded)db.finish(id,turn,false,if(post)"The letter by post was interrupted. Retry when you’re ready."
+                    else "The delayed reply was interrupted. Retry when you’re ready.")
+                else if(!claimed)db.pauseReturn(id,turn)
+            }
+        } finally {
+            app.delayedTurn.compareAndSet(turn,null)
+            app.changed()
+        }
+        return true
     }
 }
 
@@ -77,49 +139,6 @@ class DelayedWorker(ctx:Context,params:WorkerParameters):Worker(ctx,params) {
     override fun doWork():Result {
         val id=inputData.getString("book") ?:return Result.success()
         val turn=inputData.getString("turn") ?:return Result.success()
-        val db=app.tape
-        if(!app.delayedTurn.compareAndSet(null,turn))return Result.retry()
-        var claimed=false
-        var recorded=false
-        try {
-            val b=db.load(id)
-            val e=b.resting?.takeIf{it.id==turn && it.pause?.live==true} ?:return Result.success()
-            val due=e.pause!!.due
-            val now=System.currentTimeMillis()
-            if(now<due)return Result.retry()
-            val key=db.account()
-            if(isStopped || key==null || !app.allows(Module.TURNS) || app.meeting.value.active ||
-                app.voice.value.mode.isNotEmpty() || app.writingIn==id || !b.replies.chooseTurn ||
-                b.queued.isNotEmpty() || b.draft.isNotBlank() || db.currentId()!=id || now-due>900000L) {
-                db.pauseReturn(id,turn)
-                return Result.success()
-            }
-            claimed=db.claimAnswer(id,turn,true,now)
-            if(!claimed)return Result.success()
-            app.changed()
-            val live=db.load(id)
-            if(isStopped || !app.allows(Module.TURNS) || db.currentId()!=id || live.pending?.id!=turn ||
-                app.meeting.value.active || app.writingIn==id)throw RequestIssue("Return stopped.")
-            val request=app.recordingContext(live.id,conversation(live,e.user,app.allows(Module.MEMORY),lane=app.historyLane))
-            val result=app.reviewer.deliver(live,turn,request,api,key,false,{},{})
-            if(isStopped || !app.allows(Module.TURNS))throw RequestIssue("Return stopped.")
-            db.finish(id,turn,true,result.text,result.frame.recalled,result.note,result.frame.recordingRefs)
-            recorded=true
-            result.observe?.invoke()
-            if(db.currentId()==id && !app.meeting.value.active) {
-                val manager=app.getSystemService(android.app.NotificationManager::class.java)
-                manager.createNotificationChannel(android.app.NotificationChannel("letters","Agenda and letters",android.app.NotificationManager.IMPORTANCE_DEFAULT))
-                Wakes.notify(app,Plan(turn,id,"",null,"wake"),true)
-            }
-        } catch(_:Exception) {
-            runCatching{
-                if(claimed && !recorded)db.finish(id,turn,false,"The delayed reply was interrupted. Retry when you’re ready.")
-                else if(!claimed)db.pauseReturn(id,turn)
-            }
-        } finally {
-            app.delayedTurn.compareAndSet(turn,null)
-            app.changed()
-        }
-        return Result.success()
+        return if(Delayed.attempt(app,id,turn,System.currentTimeMillis(),api){isStopped})Result.success() else Result.retry()
     }
 }

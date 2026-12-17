@@ -13,13 +13,19 @@ class KernelTests {
     @Test fun destinationsAndPassages(){
         assertEquals("example.org",kernelSite("example.org")?.host)
         for(s in listOf("file:///test","https://localhost","about:blank","http://example.org","https://test.local",
-            "https://example.org?token=x","https://example.org?jwt=x","https://api.onkernel.com/browser/live/j","https://example.org:8000/"))
+            "https://example.org?token=x","https://example.org?jwt=x","https://api.onkernel.com/browser/live/j","https://example.org:8000/",
+            "https://kernel.sh","https://prod-jfk-fixture-1.kernel.sh/browser/live"))
             assertNull(s,kernelSite(s))
+        assertTrue(safeViewer("https://prod-jfk-fixture-1.kernel.sh/browser/live?jwt=fixture"))
         assertTrue(safeViewer("https://proxy.test.onkernel.com:8443/browser/live?jwt=fixture"))
         assertFalse(safeViewer("https://api.onkernel.com.example/browser/live/test"))
+        assertFalse(safeViewer("https://prod.kernel.sh.example/browser/live?jwt=fixture"))
+        assertFalse(safeViewer("https://notkernel.sh/browser/live?jwt=fixture"))
+        assertFalse(safeViewer("https://prod-jfk-fixture-1.kernel.sh/browser/cdp?jwt=fixture"))
         assertFalse(safeViewer("https://proxy.test.onkernel.com/other"))
         assertFalse(safeViewer("http://proxy.test.onkernel.com/browser/live?jwt=fixture"))
         assertFalse(canSharePassage("https://api.onkernel.com/browser/live/test"))
+        assertFalse(canSharePassage("Watch at https://prod-jfk-fixture-1.kernel.sh/browser/live/abc"))
         assertFalse(canSharePassage("Bearer fake"))
         assertFalse(canSharePassage("x".repeat(6001)))
         assertFalse(canSharePassage("api key"))

@@ -23,7 +23,7 @@ import kotlinx.coroutines.delay
     Text("Room for quiet",Modifier.padding(top=6.dp),fontFamily=Serif,fontSize=25.sp,color=Ink)
     Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
         Text("Let "+name+" choose",Modifier.weight(1f).padding(end=6.dp),fontWeight=FontWeight.Medium,color=Ink,fontSize=16.sp)
-        Switch(opts.chooseTurn,{update(opts.copy(chooseTurn=it,checkTurn=it && opts.checkTurn))},enabled=enabled,
+        Switch(opts.chooseTurn,{update(opts.copy(chooseTurn=it,checkTurn=it && opts.checkTurn,later=it && opts.later))},enabled=enabled,
             modifier=Modifier.semantics{contentDescription="Let the profile choose"})
     }
     Minor(when {
@@ -31,6 +31,7 @@ import kotlinx.coroutines.delay
         !opts.chooseTurn ->"Expect a reply each time. Turn this on for pauses and quiet endings in text chat."
         else ->"A separate paid decision can choose to answer now, wait 15–60 seconds or leave a note unanswered. Direct questions normally go straight through."
     })
+    LaterSetting(vm,opts,update)
     if(opts.chooseTurn && enabled){
         Spacer(Modifier.height(12.dp))
         Column(Modifier.fillMaxWidth().clip(fieldShape).background(Tint).padding(15.dp)){
@@ -53,6 +54,7 @@ import kotlinx.coroutines.delay
 
 @Composable fun PauseReceipt(vm:HomeModel,e:Exchange,latest:Boolean,free:Boolean,working:Boolean) {
     val note=e.pause ?:return
+    if(note.move==Move.LATER){LaterReceipt(vm,e,note,latest,free,working);return}
     var details by remember{mutableStateOf(false)}
     var now by remember{mutableLongStateOf(System.currentTimeMillis())}
     LaunchedEffect(note.live,latest){

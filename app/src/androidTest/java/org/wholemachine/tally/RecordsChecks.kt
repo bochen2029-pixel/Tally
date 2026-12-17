@@ -54,6 +54,9 @@ class RecordsChecks {
         app.switches.save(emptySet());app.webPrefs().edit().clear().commit()
         db.clearKey();db.settings(null,"New test","test-chat");app.changed()
     }
+    // Tables, indexes and triggers by name, to compare an upgraded database with a fresh one.
+    private fun layout(t:Tape)=t.readableDatabase.rawQuery("SELECT type||' '||name FROM sqlite_master WHERE name NOT LIKE 'sqlite%' ORDER BY 1",null)
+        .use{c->buildList{while(c.moveToNext())add(c.getString(0))}}
     @Test fun migrateAndGuardSnapshots(){
         val name="qa-records-"+java.util.UUID.randomUUID()+".db"
         try {
@@ -64,12 +67,18 @@ class RecordsChecks {
             old.putDraft(b,"A thought")
             val count=old.checkChain()
             val base=old.writableDatabase
-            // Reproduce the previous release's layout inside this disposable test database.
-            for(table in listOf("record_item","record_owner","record_stream","go_games"))base.execSQL("DROP TABLE "+table)
+            val fresh=layout(old)
+            // Turn this disposable database into a genuine schema 2 one: drop every table added since
+            // (records 3, Go 4, wagers and usage 5) so each upgrade step really runs. Their indexes go with them.
+            val later=fresh.filter{it.startsWith("table ")}.map{it.removePrefix("table ")}-
+                setOf("tape","agenda","local","memory_marks","recall_log","android_metadata")
+            assertTrue(later.containsAll(listOf("record_item","record_owner","record_stream","go_games","wagers","usage")))
+            for(table in later)base.execSQL("DROP TABLE "+table)
             base.version=2
             old.close()
             val upgraded=Tape(app,name)
-            assertEquals(4,upgraded.readableDatabase.version)
+            assertEquals(TAPE_VERSION,upgraded.readableDatabase.version)
+            assertEquals(fresh,layout(upgraded))
             assertEquals(count,upgraded.checkChain())
             assertEquals("A thought",upgraded.load(b).draft)
             assertEquals("Hi.",upgraded.load(b).letters.single().answer)

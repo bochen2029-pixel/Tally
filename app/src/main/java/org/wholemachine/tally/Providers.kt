@@ -57,7 +57,7 @@ data class ModelRoute(val host:ModelHost=ModelHost.REFUSELESS,val model:String=h
         return u
     }
     fun modes():List<String> = when(host){
-        ModelHost.REFUSELESS -> listOf("auto","off","low","high","max")
+        ModelHost.REFUSELESS -> listOf("auto","off","low","medium","high","xhigh","max")
         ModelHost.OPENAI -> if(model.startsWith("gpt-6."))listOf("auto","low","medium","high","max") else listOf("auto")
         ModelHost.GROK -> if(model.startsWith("grok-4.7"))listOf("auto","low","medium","high","xhigh") else listOf("auto")
         ModelHost.CLAUDE -> if(model.startsWith("claude-fable-5") || model.startsWith("claude-opus-5"))listOf("auto","low","medium","high","max") else listOf("auto")

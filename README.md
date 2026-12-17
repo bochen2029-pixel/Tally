@@ -2,9 +2,9 @@
 
 **Write to an AI today, pick up the conversation tomorrow, and see which earlier letters came back.** Tally keeps each correspondence in SQLite on your Android phone. You choose the voice, decide what stays in context and can look at the exact text before you send it.
 
-**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.10.1/Tally-0.10.1.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.10.1/Tally-0.10.1.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.10.1)
+**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.11.0/Tally-0.11.0.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.11.0/Tally-0.11.0.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.11.0)
 
-Android 8 or newer · Version 0.10.1 · MIT-licensed source
+Android 8 or newer · Version 0.11.0 · MIT-licensed source
 
 | A voice of your own | A remembered detail | Room for quiet |
 | :---: | :---: | :---: |
@@ -20,6 +20,25 @@ Android 8 or newer · Version 0.10.1 · MIT-licensed source
 </details>
 
 *Screenshots from the Android emulator use fictional conversations and simulated provider replies.*
+
+## New in 0.11.0
+
+**Letters can take their time.** Tally can answer a long or reflective letter by post, one to twelve hours later, and a letter written after a pause carries the date so she knows time has passed. Keep score of friendly bets in **The tally**, save everything in one verified file with **Keep a copy**, and set a correspondence in type as a PDF with **Bound volume**. The **Lit window** home-screen widget shows when a letter is waiting, **Usage** counts requests per service, and the optional **Workshop** runs one Python task you approve on a temporary [E2B](https://e2b.dev/) computer with your own key.
+
+| A reply by post | Keeping score | One file, checked |
+| :---: | :---: | :---: |
+| ![A long letter answered later, marked By post](docs/screenshots/by-post.png) | ![The tally with the score, two open wagers and a settled one](docs/screenshots/tally.png) | ![Keep a copy with a checked copy ready to restore](docs/screenshots/keep-a-copy.png) |
+
+<details>
+<summary>See the widget, a bound volume and the workshop</summary>
+
+| A light in the window | Set in type | Approve the run |
+| :---: | :---: | :---: |
+| ![The Lit window widget on a home screen at night, with a letter waiting](docs/screenshots/widget.png) | ![A page of the bound volume with day headings and reply times](docs/screenshots/volume.png) | ![Approving a five-minute run on a temporary computer](docs/screenshots/workshop.png) |
+
+</details>
+
+Checks against the real services also fixed three older problems: background decisions for timing, planning and web search failed with OpenAI and with Refuseless models other than the default, and Kernel’s **Live view** and **Take control** never opened. See the [phone guide](docs/Tally-Phone-Guide.pdf) on pages 57–75 for every new feature.
 
 ## New in 0.10.1
 
@@ -74,7 +93,7 @@ The [illustrated phone guide](docs/Tally-Phone-Guide.pdf) covers providers and w
 
 ## Start on your phone
 
-1. Download **Tally-0.10.0.apk** or extract it from **Tally-0.10.0.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
+1. Download **Tally-0.11.0.apk** or extract it from **Tally-0.11.0.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
 2. Open the APK in Downloads. If Android asks, allow installation from that source and turn the permission off again afterward.
 3. Bring your own AI provider key. [Refuseless](https://docs.refuseless.com/quickstart) is the default. Tally connects directly from the phone using your account and credit. No personal VM, VPN or relay is required.
 
@@ -267,10 +286,14 @@ To see recall at work, select **Last 4**, mention a lantern garden, exchange fou
 | Connected records | Composio handles account links and manual Google reads. Only the records you choose go to the chat provider with the normal chat context. |
 | Recording recall | Optional excerpts from this profile go to your AI provider with relevant questions. Local keyword searches and MP3 replay stay on the phone. |
 | Turn taking | Opt-in paid timing calls send the message, prompt excerpt and up to two recent exchanges to your AI provider. An optional JEV check on a proposed pause sends the current and recent text to TypeSafe. A delayed reply can use a paid call in the background. |
+| Letters by post | Choosing a later reply is the same paid timing call, with your local time. The reply itself is an ordinary paid request, made up to twelve hours later while the app may be closed. |
+| Dates on letters | A short line with your phone’s local date and time and how long ago the last reply was goes to your AI provider with that one letter. |
+| Workshop | [E2B](https://e2b.dev/) receives your own E2B key, the code you approve and your input. Drafting code and asking about the result each send one paid request to your AI provider, which never receives the E2B key or the output files. |
+| Keep a copy, Bound volume, The tally, Lit window and Usage | Stay on the phone. A saved copy or book is not encrypted, so keep the file private. |
 
 Hands-free listening starts when you enable it. “Hey Tally” and “Hi Tally” are detected locally. After a match, a short audio lead-in and your next utterance go to Deepgram. **Conversation mode** also streams during spoken replies and briefly afterward to let you interrupt. False wakes, echo and nearby voices can all affect the result. Get permission before recording people or sharing room audio.
 
-The app encrypts provider keys with Android Keystore. Other history, recording and photo files use app-private storage. There is no cloud backup of that local record. Uninstalling the app or clearing storage removes it. Export recordings you want to keep.
+The app encrypts provider keys with Android Keystore. Other history, recording and photo files use app-private storage. There is no automatic cloud backup of that local record, and uninstalling the app or clearing storage removes it. **Settings → Keep a copy** saves everything in one verified file that you can restore on this or another phone. Saved service keys only open on the phone that sealed them.
 
 Go to **Settings → Circuit breakers** to turn individual features off. Long-press the app icon and choose **Text only** for a fallback that keeps your saved prompt, key and letters.
 
@@ -338,6 +361,11 @@ The [app sources](app/src/main/java/org/wholemachine/tally) are Kotlin and Jetpa
 
 - `GoRules`, `GoGame`, `Goban` and `GoSgf` implement the local referee, independent persona turn, native Compose board and [SGF game record](https://www.red-bean.com/sgf/go.html). The game table is additive in schema 4. `GoStore` checks the game revision before accepting a move and uses [WorkManager](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work) to deliver a pending reply. The player needs no separate Go engine or server.
 - `KernelBrowser` uses [Kernel’s API](https://api.onkernel.com/spec.json) for a named temporary session, fixed page reader, scoped [live view](https://www.kernel.sh/docs/browsers/live-view) and deletion. `KernelPage` holds only a temporary preview. [1Password’s Android autofill](https://support.1password.com/android-autofill/) is not integrated with the remote viewer.
+
+- `Dateline` gives a letter written two hours or a day after the last reply a dated first line. `ReplyReviewer.deliver` adds it to the request only; it is never saved. `ByPost` lets the Room for quiet decision answer a long or reflective letter 1 to 12 hours later through `Delayed` and its worker.
+- `Wagers` and `WagerText` keep per-profile bets in the additive schema 5 `wagers` table, with local phrase matching for bets found in chat and a 6 PM reminder. `Usage` counts calls, failures and body bytes per day and service with an OkHttp interceptor, in the schema 5 `usage` table.
+- `CopyKeeper` and `Backup` write one zip of SQLite snapshots, preferences, photos and optional audio with a manifest of SHA-256 hashes, read it back to verify it, and swap a checked restore in at the next start with a journal, rollback and one undo. `Volume`, `VolumePress` and `VolumeText` typeset a profile with Android’s `PdfDocument` and also write Markdown. `Widget` draws the Lit window.
+- `Workshop` and `WorkshopBox` run one approved task in an [E2B](https://e2b.dev/docs) sandbox with no internet access and a 2, 5 or 10 minute limit, then bring back checked output files.
 
 ## License and dependencies
 

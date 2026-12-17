@@ -97,7 +97,7 @@ class KernelChecks {
         assertEquals("https://example.org/",references(turn.webRefs).single().url)
         assertNull(app.browsers.pending(id))
         assertTrue(app.lastBody.contains("midnight"))
-        for(value in listOf("Private note","test-browser","live-secret","socket-secret","/shop","api.onkernel.com")){
+        for(value in listOf("Private note","test-browser","live-secret","socket-secret","/shop","api.onkernel.com","kernel.sh")){
             assertFalse(value,app.lastBody.contains(value))
             assertFalse(value,turn.webRefs.contains(value))
         }
@@ -114,8 +114,9 @@ class KernelChecks {
         sessions.change(id,"test-browser")
         val lease=BrowserLease(id,until=System.currentTimeMillis()+60000)
         val api=KernelApi(app.client,"test-browser")
+        val site=kernelSite("https://example.org/shop")!!
         sessions.reserve(lease)
-        api.create(lease,kernelSite("https://example.org/shop")!!,listOf("example.org"))
+        api.create(lease,site,listOf("example.org"))
         assertTrue(safeViewer(api.view(lease,false)))
         assertEquals("read",server.scope)
         assertTrue(safeViewer(api.view(lease,true)))
@@ -134,18 +135,32 @@ class KernelChecks {
         assertNull(sessions.pending(id))
         assertTrue(sessions.close(lease))
         assertEquals(1,server.closed)
+        assertEquals("This browser has expired. End the session and start again.",
+            assertThrows(RequestIssue::class.java){api.view(lease,false)}.human)
+        api.delete(lease)
+        assertEquals(1,server.missing)
+        server.dropAllowlist=true
+        val unconfirmed=BrowserLease(id,until=System.currentTimeMillis()+60000)
+        assertThrows(RequestIssue::class.java){api.create(unconfirmed,site,listOf("example.org"))}
+        api.delete(unconfirmed)
+        assertEquals(2,server.closed)
         sessions.change(id,"")
         assertNull(sessions.key(id))
     }
 }
+// Answers with the shapes api.onkernel.com returned on 2026-12-17 (see KernelBrowser.kt), secrets
+// replaced by markers. A deleted or unknown browser answers 404 on every path, as the service does.
 class KernelServer {
     @Volatile var started=0
     @Volatile var closed=0
-    @Volatile var name=""
+    @Volatile var missing=0
     @Volatile var scope=""
     @Volatile var rejectDelete=false
     @Volatile var badScope=false
     @Volatile var badHost=false
+    @Volatile var dropAllowlist=false
+    private val live=java.util.concurrent.CopyOnWriteArraySet<String>()
+    private val node="prod-jfk-fixture-1.kernel.sh"
     fun answer(r:Request):Response{
         check(r.header("Authorization")=="Bearer test-browser" && r.url.host=="api.onkernel.com" && r.url.isHttps)
         val body=r.body?.takeIf{it.contentLength()>0L}?.let{
@@ -153,30 +168,41 @@ class KernelServer {
             it.writeTo(b)
             Json.parseToJsonElement(b.readUtf8()).jsonObject
         }
+        val path=r.url.pathSegments
+        check(path.first()=="browsers")
+        val target=path.getOrNull(1)
+        val action=path.drop(2).joinToString("/")
         var status=200
-        val data=when(r.url.encodedPath){
-            "/browsers"->{
+        val data=when{
+            target==null->{
                 check(r.method=="POST" && body!!.word("timeout_seconds")=="120" && body.word("start_url")=="https://example.org/shop")
                 check(body.child("network")["allowed_hosts"].toString()=="""["example.org"]""")
-                check(body.word("start_replay")=="false" && "profile" !in body)
-                started++;name=body.word("name")
-                """{"name":"$name","session_id":"fixture-one","browser_live_view_url":"live-secret","cdp_ws_url":"socket-secret"}"""
+                check(body.word("headless")=="false" && body.word("start_replay")=="false" && "profile" !in body)
+                val name=body.word("name")
+                started++;live.add(name)
+                val network=if(dropAllowlist)"" else ""","network":{"allowed_hosts":${body.child("network")["allowed_hosts"]}}"""
+                """{"base_url":"https://$node/browser/kernel","browser_live_view_url":"https://$node/browser/live/live-secret","captcha_solver":{"enabled":false},"cdp_ws_url":"wss://$node/browser/cdp?jwt=socket-secret","challenge_handling":{"enabled":false},"created_at":"2026-12-17T07:09:57.176745129Z","gpu":false,"headless":false,"kiosk_mode":false,"location":{"locale":"en-US","locale_source":"default","timezone":"America/New_York","timezone_source":"default"},"memory":"8GiB","name":"$name"$network,"platform":{"os":"linux"},"proxy":{"mode":"direct"},"region":"us-east","session_id":"q0fixture0session0000one","start_url":"https://example.org/shop","stealth":false,"timeout_seconds":120,"webdriver_ws_url":"wss://$node/browser/webdriver/session?jwt=socket-secret"}"""
             }
-            "/browsers/$name/live_view"->{
+            target !in live->{
+                if(r.method=="DELETE")missing++
+                status=404
+                """{"code":"not_found","message":"browser not found"}"""
+            }
+            action=="live_view"->{
+                check(r.method=="POST")
                 scope=body!!.word("scope")
-                check(body.word("ttl_seconds").toLong() in 1..180)
+                check(scope in setOf("read","control") && body.word("ttl_seconds").toLong() in 1..180)
                 val sent=if(badScope)"read" else scope
-                """{"scope":"$sent","url":"https://proxy.test.onkernel.com:8443/browser/live?jwt=live-secret"}"""
+                """{"expires_at":"2026-12-17T07:10:57Z","scope":"$sent","url":"https://$node/browser/live?jwt=live-secret"}"""
             }
-            "/browsers/$name/playwright/execute"->{
-                check(body!!.word("code")==PAGE_READER)
+            action=="playwright/execute"->{
+                check(r.method=="POST" && body!!.word("code")==PAGE_READER && body.word("timeout_sec")=="24")
                 val host=if(badHost)"another.example" else "example.org"
-                """{"success":true,"result":{"host":"$host","text":"The shop closes at midnight.\nPrivate note"},"stdout":"OMIT"}"""
+                """{"result":{"host":"$host","text":"The shop closes at midnight.\nPrivate note"},"success":true,"tab":{"created":false,"target_id":"9A539B3E82FFEE1B04C0127501184FBD"}}"""
             }
-            "/browsers/$name"->{
-                check(r.method=="DELETE")
-                if(rejectDelete)status=503 else {closed++;status=204}
-                ""
+            action.isEmpty() && r.method=="DELETE"->{
+                if(rejectDelete){status=503;"""{"code":"unavailable","message":"simulated outage"}"""}
+                else{live.remove(target);closed++;status=204;""}
             }
             else->error("Unexpected browser path")
         }

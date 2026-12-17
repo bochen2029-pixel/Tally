@@ -129,7 +129,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
     fun configure(k:String,v:String)=edit { put("option/$k",v) }
     fun serviceKey(k:String) = setting(k)?.takeIf { it.isNotBlank() }?.let(KeyVault::open)
     fun setServiceKey(k:String,v:String) {
-        require(k=="deepgram" || k=="jev" || k.matches(Regex("kernel/[a-f0-9-]{36}")))
+        require(k=="deepgram" || k=="jev" || k.matches(Regex("(?:kernel|e2b)/[a-f0-9-]{36}")))
         require(v.isBlank() || validKey(v))
         configure(k, if(v.isBlank()) "" else KeyVault.seal(v))
     }
@@ -266,7 +266,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
 
     fun replySettings(id:String,value:ReplySettings)=edit {
         require(currentId()==id && ReplySettings.read(value.packed)==value)
-        if(!value.chooseTurn)stopWaiting(id)
+        if(!value.chooseTurn || (!value.later && lastPause(id)?.second?.move==Move.LATER))stopWaiting(id)
         put("replies/$id",value.packed)
     }
 
@@ -339,7 +339,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         val p=lastPause(id,turn)?.second ?:return@edit false
         if(!p.waiting)return@edit false
         if(automatic){
-            if(!p.live || now<p.due || now-p.due>15*60_000L || !getValue("draft/$id").isNullOrBlank() ||
+            if(!p.live || now<p.due || now-p.due>p.grace || !getValue("draft/$id").isNullOrBlank() ||
                 !ReplySettings.read(getValue("replies/$id")).chooseTurn)return@edit false
         }
         if(savedDraft!=null)put("draft/$id",savedDraft)
@@ -448,6 +448,16 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
             receipt(p.book,p.id,selected)
         }
         usable
+    }
+    // The tally: one wagers row write and its tape line in one transaction, turn_id = wager id.
+    // 'plan' records a new wager in the backer's voice, 'closed' its settlement, as the agenda does.
+    fun wager(book:String,id:String,kind:String,voice:String,body:String,write:String,args:Array<out Any?>):Boolean = edit {
+        require(write.startsWith("INSERT INTO wagers(") || write.startsWith("UPDATE wagers SET "))
+        require(if(kind=="plan") voice=="me" || voice=="agent" else kind=="closed" && voice=="system")
+        execSQL(write,args)
+        if(rawQuery("SELECT changes()",null).use { it.moveToFirst(); it.getInt(0) }!=1) return@edit false
+        record(book,id,kind,voice,body)
+        true
     }
     fun claimPlanner(id:String, seq:Long):Boolean = edit {
         if (!awake(id) || currentId()!=id || latest(id)!=seq || getValue("plan/$id")==seq.toString()) return@edit false

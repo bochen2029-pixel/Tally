@@ -131,6 +131,22 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         changeDraft(question)
         send(clip=clip)
     }
+    var workshopInvite:WorkshopInvite?=null
+    fun openWorkshop(invite:WorkshopInvite?){
+        if(!app.allows(Module.WORKSHOP) || sending || busy || book==null || app.meeting.value.active)return
+        if(invite!=null)changeDraft("")
+        pauseDispatch();stopReading();stopPhotoListening()
+        workshopInvite=invite
+        page=Page.WORKSHOP
+    }
+    fun askFromWorkshop(question:String,clip:WorkshopQuote){
+        if(page!=Page.WORKSHOP || busy || sending || clip.book!=book?.id || !app.allows(Module.WORKSHOP) ||
+            latest?.routes?.active!=clip.provider || photo!=null || book?.pending!=null || book?.queued?.isNotEmpty()==true ||
+            question.isBlank() || !canShareOutput(clip.passage))return
+        page=Page.CHAT
+        changeDraft(question)
+        send(clip=clip)
+    }
     var openGoBook:String?=null
     fun openGo(id:String?=book?.id,consume:Boolean=false){
         if(id==null || !app.allows(Module.GO))return
@@ -481,6 +497,9 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         if(photo==null && b.queued.isEmpty() && app.allows(Module.BROWSER)){
             browserInvitation(draft)?.let{openBrowser(it.url,true);return}
         }
+        if(photo==null && b.queued.isEmpty() && app.allows(Module.WORKSHOP)){
+            workshopInvitation(draft)?.let{openWorkshop(it);return}
+        }
         if(photo==null && b.queued.isEmpty() && app.allows(Module.GO) && wantsGo(draft)){
             openGo(b.id,true);return
         }
@@ -611,7 +630,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                             selection.verify(app.records.shelf(b.id,app.allows(Module.SCHEDULE)))
                         }
                         if(clip!=null && (clip.book!=db.currentId() || clip.book!=b.id || secret.route!=clip.provider ||
-                            !app.allows(Module.BROWSER)))throw RequestIssue("Browser access or the profile changed. Review the page again.")
+                            !app.allows(clip.module)))throw RequestIssue("Browser access or the profile changed. Review the page again.")
                         db.begin(b.id,id,text,retry,saved,attachment,waiting,extra,selection?.refs.orEmpty(),clip!=null)
                         b.resting?.let{Delayed.cancel(app,it.id)}
                     }
@@ -628,7 +647,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                 }else explicit
                 if(api.stopped)throw RequestIssue("Reply stopped.")
                 if(!retry && !resume && attachment==null && clip==null && selection==null && web==null && app.allows(Module.TURNS) && record.replies.chooseTurn){
-                    val pause=when(turnPath(record,text)) {
+                    val pause=when(turnPath(record,text,later=app.allows(Module.LATER))) {
                         TurnPath.NORMAL ->null
                         TurnPath.REQUESTED_QUIET -> Pause(Move.QUIET,Basis.REQUEST,System.currentTimeMillis())
                         TurnPath.ASK -> {
@@ -645,7 +664,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                     if(pause!=null && app.allows(Module.TURNS) && withContext(io){db.rest(b.id,id,pause)}){
                         finished=true
                         if(pause.live){
-                            if(!app.allows(Module.TURNS) || runCatching{Delayed.schedule(app,b.id,id,pause.due)}.isFailure)
+                            if(!app.allows(Module.TURNS) || runCatching{Delayed.schedule(app,b.id,id,pause.due,pause.move==Move.LATER)}.isFailure)
                                 withContext(io){db.pauseReturn(b.id,id)}
                         }
                         return@launch
@@ -712,6 +731,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
             } finally {
                 if(!finished)stopReading()
                 runCatching { refresh() }.onFailure { problem="Unable to refresh this thread. Reopen Tally." }
+                refreshWidgets(app)
                 reply=""
                 reviewStage=""
                 api.progress=null

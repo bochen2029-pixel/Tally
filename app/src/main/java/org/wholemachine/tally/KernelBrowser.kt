@@ -1,3 +1,10 @@
+// Kernel API calls verified live on 2026-12-17 (headful browser on https://example.org, deleted after):
+//  POST   /browsers {name,start_url,timeout_seconds,headless,start_replay,network:{allowed_hosts}}
+//         -> 200 {session_id,name,network:{allowed_hosts},...}. Other hosts get 403 network_policy_denied.
+//  POST   /browsers/{name}/live_view {scope:read|control,ttl_seconds} -> 200 {scope,url,expires_at}.
+//         url is https://<node>.kernel.sh/browser/live?jwt=… (the browser's node, not onkernel.com).
+//  POST   /browsers/{name}/playwright/execute {code,timeout_sec} -> 200 {success,result:{host,text},tab}.
+//  DELETE /browsers/{name} -> 204. Once gone, every call is 404 {"code":"not_found","message":"browser not found"}.
 package org.wholemachine.tally
 
 import android.content.Context
@@ -11,6 +18,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 
 const val KERNEL_SITE="https://api.onkernel.com"
+private fun kernelHost(h:String)=h=="onkernel.com" || h.endsWith(".onkernel.com") || h=="kernel.sh" || h.endsWith(".kernel.sh")
 private val kernelName=Regex("""tally-[0-9a-f-]{36}""")
 private val tokens=Regex("""(?i)\b(?:bearer\s+\S+|eyJ[\w-]{10,}\.[\w-]+\.[\w-]+|(?:sk-|abl_|k_live_|github_pat_|ghp_|xai-|AIza)[\w-]{8,})|(?:^|[?&])(?:jwt|token|password|key|secret|session|auth|code|signature|access_token|api_key|sig|x-amz-credential)=""")
 fun kernelSite(raw:String):HttpUrl?{
@@ -18,18 +26,18 @@ fun kernelSite(raw:String):HttpUrl?{
     if(s.isBlank() || s.any{it.isWhitespace() || it=='@' || it=='#'} || s.length>1800 || tokens.containsMatchIn(s))return null
     val u=publicLink(if("://" in s)s else "https://"+s)?:return null
     if(!u.isHttps || u.host.endsWith(".") || u.host.any{!it.isLetterOrDigit() && it !in ".-"} ||
-        u.host.endsWith(".onkernel.com") || u.host=="onkernel.com" || u.host.endsWith(".localhost") ||
+        kernelHost(u.host) || u.host.endsWith(".localhost") ||
         u.host.endsWith(".localdomain") || u.host.endsWith(".internal") ||
         u.host.substringAfterLast('.').none{it.isLetter()} || tokens.containsMatchIn(u.query.orEmpty()))return null
     return u
 }
 fun safeViewer(url:String):Boolean {
     val u=url.toHttpUrlOrNull()?:return false
-    return u.isHttps && u.host.endsWith(".onkernel.com") && u.port in setOf(443,8443) &&
+    return u.isHttps && (u.host.endsWith(".kernel.sh") || u.host.endsWith(".onkernel.com")) && u.port in setOf(443,8443) &&
         u.username.isBlank() && u.password.isBlank() && (u.encodedPath=="/browser/live" || u.encodedPath.startsWith("/browser/live/"))
 }
 fun canSharePassage(s:String)=s.isNotBlank() && s.length<=6000 && !privateText(s) &&
-    !tokens.containsMatchIn(s) && !s.contains("onkernel.com",true) && !s.contains("wss://",true)
+    !tokens.containsMatchIn(s) && !s.contains("onkernel.com",true) && !s.contains("kernel.sh/",true) && !s.contains("wss://",true)
 class BrowserInvite(val url:String="")
 private val kernelOpen=Regex("""(?i)^(?:(?:hey|hi)[, ]+tally[,! ]+)?(?:please )?(?:(?:can|could|would) you )?(?:(?:start|open|launch)(?: a| the)? (?:kernel(?: browser)?|real browser|browser)(?: (?:at|on|to) (\S+))?|(?:open|browse|visit) (\S+) (?:in|with|using) (?:the |a )?(?:kernel(?: browser)?|real browser|browser)|kernel (https?://\S+))$""")
 fun browserInvitation(raw:String):BrowserInvite?{
@@ -37,8 +45,9 @@ fun browserInvitation(raw:String):BrowserInvite?{
     val match=kernelOpen.matchEntire(raw.trim().trimEnd('!','?','.').replace('’','\''))?:return null
     return BrowserInvite(match.groupValues.drop(1).firstOrNull{it.isNotEmpty()}.orEmpty())
 }
-class BrowserQuote(val book:String,val provider:ModelRoute,val host:String,val passage:String){
-    fun attach(frame:Frame):Frame{
+open class BrowserQuote(val book:String,val provider:ModelRoute,val host:String,val passage:String){
+    open val module:Module get()=Module.BROWSER
+    open fun attach(frame:Frame):Frame{
         val h=kernelSite(host)
         require(h!=null && h.host==host && canSharePassage(passage) && frame.jpeg==null)
         val hit=WebHit("Kernel · "+host,"https://"+host+"/",passage)
@@ -121,6 +130,8 @@ class KernelApi(private val client:OkHttpClient,private val key:String){
         })
         if(response.word("session_id").isEmpty() || response.word("name").let{it.isNotBlank() && it!=lease.name})
             throw RequestIssue("Kernel did not confirm the new browser.")
+        val allowed=(response.child("network")["allowed_hosts"] as? JsonArray).orEmpty().mapNotNull{(it as? JsonPrimitive)?.contentOrNull}
+        if(allowed.toSet()!=hosts.toSet())throw RequestIssue("Kernel did not confirm the allowed hosts.")
     }
     fun view(lease:BrowserLease,control:Boolean):String{
         val seconds=((lease.until-System.currentTimeMillis())/1000).coerceAtMost(180)

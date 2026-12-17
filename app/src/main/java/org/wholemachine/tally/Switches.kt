@@ -28,6 +28,8 @@ import kotlinx.coroutines.*
 import android.content.Context
 
 enum class Module(val title:String,val detail:String) {
+    WAGERS("The tally","Keep wagers with a date, settle them and keep score."),
+    WORKSHOP("Workshop","Run a task in a temporary E2B computer after approval, with your own key."),
     BROWSER("Kernel browser","Open a temporary hosted browser after approval. Cleanup still runs with this switch off."),
     GO("Correspondence Go","Open the board and allow moves for a game you start. Turning this off stops new calls. The clock keeps running."),
     PHOTO("Photo input","Attach a picture to a letter."),
@@ -44,6 +46,7 @@ enum class Module(val title:String,val detail:String) {
     DATELINE("Dates on letters","Date a letter written after a pause so Tally knows time has passed. Enable per profile in Reply style."),
     TIMING("Message timing","Allow several typed messages to go together. Choose timing in Reply style."),
     TURNS("Turn taking","Allow this profile to wait or leave a message unanswered when enabled in Reply style."),
+    LATER("Letters by post","Let Tally take time over a letter that deserves it and write back later. Enable per profile in Reply style."),
     SCHEDULE("Agenda","Local timers, to-dos and dated reminders."),
     CLOCK("Clock shortcut","Send a clear hands-free timer request to Android Clock."),
     FIRST("Initiative","Allow the agenda to plan and send letters when Write first is on."),
@@ -88,6 +91,7 @@ class Switches(ctx:Context) {
         Module.INVITES -> listOf(Module.MEETING)
         Module.ROOM -> listOf(Module.OUTPUT,Module.PROMPTER,Module.WATCH)
         Module.TURN_CHECK -> listOf(Module.TURNS)
+        Module.LATER -> listOf(Module.TURNS)
         else -> emptyList()
     }
     fun allows(m:Module):Boolean = m.name !in off && requires(m).all(::allows)

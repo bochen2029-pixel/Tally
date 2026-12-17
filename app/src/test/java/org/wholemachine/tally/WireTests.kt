@@ -45,6 +45,18 @@ class WireTests {
         assertTrue(low.envelope(ModelRoute(ModelHost.DEEPSEEK)).contains("disabled"))
         assertFalse(low.envelope(ModelRoute(ModelHost.CUSTOM,"foo","https://server.example")).contains("reasoning_effort"))
         assertNotNull(ModelRoute(ModelHost.GROK,effort="max").issue())
+        // Observed live: OpenAI's JSON mode fails after HTTP 200 unless an input message says json.
+        fun field(f:Frame,r:ModelRoute,k:String)=Json.parseToJsonElement(f.envelope(r)).jsonObject.getValue(k)
+        assertTrue(field(low,o,"input").toString().contains("json"))
+        assertFalse(field(sample,o,"input").toString().contains("json"))
+        assertEquals(field(sample,o,"instructions"),field(low,o,"instructions"))
+        // Observed live: several listed Refuseless models refuse "off" with HTTP 400. They all offer low.
+        val other=ModelRoute(model="glm-5.3-flash-abliterated")
+        assertEquals(JsonPrimitive("low"),field(low,other,"reasoning_effort"))
+        assertEquals(JsonPrimitive(2048),field(low,other,"max_tokens"))
+        assertEquals(JsonPrimitive("off"),field(low,other.copy(effort="off"),"reasoning_effort"))
+        assertEquals(JsonPrimitive("off"),field(low,ModelRoute(effort="high"),"reasoning_effort"))
+        assertEquals(JsonPrimitive(100),field(low,ModelRoute(effort="high"),"max_tokens"))
     }
     private fun run(wire:Wire,vararg lines:String):String {
         val p=ProviderStream(wire)
@@ -60,6 +72,32 @@ class WireTests {
             """{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Good day"}]}]}}"""))
         assertEquals("Only",run(Wire.RESPONSES,"""{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Only"}]}]}"""))
         assertThrows(RequestIssue::class.java){run(Wire.RESPONSES,"""{"type":"response.incomplete"}""")}
+    }
+    // Shapes recorded from the live services: Refuseless and DeepSeek chunks, OpenAI events with event: lines.
+    @Test fun recordedStreams(){
+        assertEquals("The lake rests.",run(Wire.CHAT,
+            """{"id":"c1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":""},"logprobs":null,"finish_reason":null}]}""",
+            """{"id":"c1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"reasoning_content":"We","reasoning":"We"},"logprobs":null,"finish_reason":null}]}""",
+            """{"id":"c1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"The lake","reasoning_content":" only.","reasoning":" only."},"logprobs":null,"finish_reason":null}]}""",
+            """{"id":"c1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":null,"reasoning_content":"x"},"logprobs":null,"finish_reason":null}]}""",
+            """{"id":"c1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":" rests."},"logprobs":null,"finish_reason":"stop"}]}""",
+            """{"id":"c1","object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":106,"completion_tokens":62,"total_tokens":168}}""",
+            "[DONE]"))
+        val open=ProviderStream(Wire.RESPONSES)
+        val text=listOf(
+            "response.created" to """{"type":"response.created","sequence_number":0,"response":{"id":"resp_1","object":"response","status":"in_progress","error":null,"output":[]}}""",
+            "response.output_item.added" to """{"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"reasoning","id":"rs_1","summary":[]}}""",
+            "response.output_text.delta" to """{"type":"response.output_text.delta","sequence_number":5,"item_id":"msg_1","output_index":1,"content_index":0,"delta":"At dusk,","logprobs":[]}""",
+            "response.output_text.delta" to """{"type":"response.output_text.delta","sequence_number":6,"item_id":"msg_1","output_index":1,"content_index":0,"delta":" the lake.","logprobs":[]}""",
+            "response.output_item.done" to """{"type":"response.output_item.done","sequence_number":9,"output_index":1,"item":{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"At dusk, the lake."}]}}""",
+            "response.completed" to """{"type":"response.completed","sequence_number":10,"response":{"id":"resp_1","object":"response","status":"completed","error":null,"output":[{"type":"message","content":[{"type":"output_text","text":"At dusk, the lake."}]}]}}"""
+        ).flatMap{(e,d)->listOf("event: "+e,"data: "+d,"")}.mapNotNull(open::line).joinToString("")
+        assertEquals("At dusk, the lake.",text)
+        assertEquals(text,open.finish())
+        val rejected=ProviderStream(Wire.RESPONSES)
+        assertThrows(RequestIssue::class.java){
+            listOf("event: error","data: "+"""{"type":"error","error":{"message":"Response input messages must contain the word 'json' in some form to use 'text.format' of type 'json_object'.","type":"invalid_request_error","param":"input","code":null}}""","").forEach{rejected.line(it)}
+        }
     }
     @Test fun anthropicEvents(){
         assertEquals("Hi!",run(Wire.MESSAGES,

@@ -48,6 +48,7 @@ class MainActivity:ComponentActivity() {
         if((application as TallyApp).allows(Module.GO))vm.openGoBook=intent.getStringExtra("go_book")
         if (intent.getBooleanExtra("agenda",false) && (application as TallyApp).allows(Module.SCHEDULE)) vm.openAgenda=true
         if (intent.getBooleanExtra("meeting",false) && (application as TallyApp).allows(Module.MEETING)) vm.openMeeting=true
+        if (savedInstanceState==null) openTally(vm,intent)
         setContent { Home(vm) }
     }
     override fun onNewIntent(intent: Intent) {
@@ -58,6 +59,7 @@ class MainActivity:ComponentActivity() {
         }
         vm.resume(intent.getBooleanExtra("agenda",false))
         intent.getStringExtra("go_book")?.let{vm.openGo(it)}
+        openTally(vm,intent)
         if(intent.getBooleanExtra("meeting",false) && vm.app.allows(Module.MEETING)) {
             if(vm.book!=null)vm.page=Page.MEET else vm.openMeeting=true
         }

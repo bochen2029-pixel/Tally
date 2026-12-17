@@ -60,19 +60,25 @@ fun Frame.envelope(r:ModelRoute):String{
         when(r.protocol){
             Wire.CHAT->{
                 put("messages",messages())
-                put("max_tokens",limit)
+                // Several Refuseless models refuse "off" (HTTP 400). All list "low", which thinks inside the budget.
+                val thinks=jsonOnly && r.host==ModelHost.REFUSELESS && r.model!=MODEL && r.effort!="off"
+                put("max_tokens",if(thinks)cap else limit)
                 if(jsonOnly)putJsonObject("response_format"){put("type","json_object")}
                 if(r.host==ModelHost.DEEPSEEK){
                     if(jsonOnly || effort=="none")putJsonObject("thinking"){put("type","disabled")}
                     else if(effort!=null)put("reasoning_effort",effort)
                 }else if(r.host==ModelHost.REFUSELESS){
-                    if(jsonOnly)put("reasoning_effort","off")
+                    if(jsonOnly)put("reasoning_effort",if(thinks)"low" else "off")
                     else if(effort!=null)put("reasoning_effort",effort)
                 }
             }
             Wire.RESPONSES->{
                 put("instructions",webSystem())
-                put("input",turns(r.protocol))
+                // OpenAI's JSON mode needs the word json in an input message. Instructions do not count.
+                put("input",if(!jsonOnly)turns(r.protocol) else buildJsonArray{
+                    addJsonObject{put("role","system");put("content","Reply with one json object.")}
+                    turns(r.protocol).forEach{add(it)}
+                })
                 put("store",false)
                 put("max_output_tokens",cap)
                 if(effort!=null)putJsonObject("reasoning"){put("effort",effort)}

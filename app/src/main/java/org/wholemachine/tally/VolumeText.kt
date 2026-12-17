@@ -1,0 +1,106 @@
+package org.wholemachine.tally
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+// A bound volume is chosen and set on the phone. None of this reaches a service.
+enum class VolumeRange(val title:String){ ALL("All"), YEAR("This year"), RECENT("Last 30 days"), SINCE("From a date") }
+enum class VolumePaper(val title:String,val width:Int,val height:Int,val measure:String){
+    A5("A5",420,595,"148 × 210 mm"), HALF_LETTER("Half letter",396,612,"5.5 × 8.5 in")
+}
+data class VolumeOptions(val range:VolumeRange=VolumeRange.ALL,val sinceDay:Long=0L,val paper:VolumePaper=VolumePaper.A5,
+                         val photos:Boolean=true,val excluded:Boolean=false)
+
+internal val volumeDay:DateTimeFormatter=DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy",Locale.US)
+internal val volumeClock:DateTimeFormatter=DateTimeFormatter.ofPattern("h:mm a",Locale.US)
+internal val volumeDate:DateTimeFormatter=DateTimeFormatter.ofPattern("MMMM d, yyyy",Locale.US)
+internal val volumeMonth:DateTimeFormatter=DateTimeFormatter.ofPattern("MMMM yyyy",Locale.US)
+private val volumeMonthDay=DateTimeFormatter.ofPattern("MMMM d",Locale.US)
+
+// A letter keeps the local clock it was saved under, as its postmark does.
+fun Exchange.volumeTime(zone:ZoneId=ZoneId.systemDefault()):ZonedDateTime? {
+    if(posted<=0L)return null
+    val own=offset?.let{runCatching{ZoneOffset.of(it)}.getOrNull()}
+    return Instant.ofEpochMilli(posted).atZone(own ?: zone)
+}
+
+// Completed letters only. Waiting, unanswered, failed and set-aside turns stay out,
+// and so do exchanges marked Exclude in Memory unless the writer asks for them.
+fun LetterBook.volumeLetters(o:VolumeOptions,now:Long=System.currentTimeMillis(),zone:ZoneId=ZoneId.systemDefault()):List<Exchange> {
+    val from=when(o.range){
+        VolumeRange.ALL -> Long.MIN_VALUE
+        VolumeRange.YEAR -> Instant.ofEpochMilli(now).atZone(zone).toLocalDate().withDayOfYear(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        VolumeRange.RECENT -> now-30L*86_400_000L
+        VolumeRange.SINCE -> LocalDate.ofEpochDay(o.sinceDay).atStartOfDay(zone).toInstant().toEpochMilli()
+    }
+    return letters.filter{ it.answer!=null && !it.abandoned && it.posted>=from &&
+        (o.excluded || memory.marks[it.id]!=Marking.EXCLUDE) }
+}
+
+// Both sides count: your letter and its reply, or one unprompted letter.
+fun volumeCount(letters:List<Exchange>)=letters.count{it.outgoing}+2*letters.count{!it.outgoing}
+fun volumeLettersLabel(n:Int)=if(n==1)"1 letter" else "$n letters"
+fun volumePagesLabel(n:Int)=if(n==1)"1 page" else "$n pages"
+
+fun volumeSpan(letters:List<Exchange>,zone:ZoneId=ZoneId.systemDefault()):String {
+    val days=letters.mapNotNull{it.volumeTime(zone)?.toLocalDate()}
+    val a=days.minOrNull() ?:return ""
+    val b=days.max()
+    return when {
+        a==b -> a.format(volumeDate)
+        a.year==b.year && a.month==b.month -> a.format(volumeMonthDay)+"–"+b.dayOfMonth+", "+b.year
+        a.year==b.year -> a.format(volumeMonthDay)+" – "+b.format(volumeDate)
+        else -> a.format(volumeDate)+" – "+b.format(volumeDate)
+    }
+}
+
+// Tally-<name>-<date>, without the stutter of an unnamed profile.
+fun volumeFileName(name:String,now:Long,zone:ZoneId=ZoneId.systemDefault()):String {
+    val date=Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toString()
+    val safe=name.replace(Regex("""[^\p{L}\p{N} _-]"""),"").trim().replace(Regex("""\s+"""),"-").take(36)
+    return if(safe.isEmpty() || safe.equals("Tally",true)) "Tally-$date" else "Tally-$safe-$date"
+}
+
+internal fun volumeText(s:String)=s.replace("\r\n","\n").replace('\r','\n').replace(Regex("\n{3,}"),"\n\n").trimStart('\n').trimEnd()
+
+// The same letters as the PDF, as plain Markdown. Replies read as they do in chat.
+fun writeVolumeMarkdown(book:LetterBook,o:VolumeOptions,version:String,now:Long,out:Appendable,zone:ZoneId=ZoneId.systemDefault()){
+    val letters=book.volumeLetters(o,now,zone)
+    val name=book.displayName
+    out.append("# ").append(name).append("\n\n*A correspondence*\n\n")
+    if(letters.isNotEmpty())out.append(volumeSpan(letters,zone)).append(" · ")
+    out.append(volumeLettersLabel(volumeCount(letters))).append("\n\n---\n")
+    var day:LocalDate?=null
+    for(e in letters){
+        val at=e.volumeTime(zone)
+        if(at!=null && at.toLocalDate()!=day){
+            day=at.toLocalDate()
+            out.append("\n## ").append(at.format(volumeDay)).append('\n')
+        }
+        if(!e.outgoing){
+            val words=volumeText(e.user)
+            val lines=buildList{
+                if(e.photo!=null)add("(Photo)")
+                if(e.photo!=null && words.isNotEmpty())add("")
+                if(words.isNotEmpty())addAll(words.split('\n'))
+            }
+            out.append('\n')
+            for(line in lines)out.append(if(line.isBlank())">" else "> $line").append('\n')
+        }
+        out.append("\n**").append(name).append("**")
+        if(at!=null)out.append(" · ").append(at.format(volumeClock))
+        if(e.outgoing)out.append(" · Revisited")
+        out.append("\n\n").append(book.replies.forReader(volumeText(e.answer.orEmpty()))).append('\n')
+    }
+    out.append("\n---\n\n*").append(volumeColophon(version,now,letters,zone)).append("*\n")
+}
+
+fun volumeColophon(version:String,now:Long,letters:List<Exchange>,zone:ZoneId=ZoneId.systemDefault(),pages:Int?=null):String =
+    "Made on this phone with Tally"+(if(version.isBlank())"" else " $version")+" on "+
+        Instant.ofEpochMilli(now).atZone(zone).format(volumeDate)+". "+volumeLettersLabel(volumeCount(letters))+
+        (if(pages==null)"" else ", "+volumePagesLabel(pages))+"."

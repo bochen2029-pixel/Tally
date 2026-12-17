@@ -53,6 +53,8 @@ class Fixtures:TallyApp() {
     @Volatile var goRequest=""
     @Volatile var goCalls=0
     @Volatile var kernelServer:KernelServer?=null
+    @Volatile var e2bServer:E2bServer?=null
+    @Volatile var workshopRequest=""
     @Volatile var split:HeldStream?=null
     @Volatile var webScore=0.95
     @Volatile var webDecision="search"
@@ -171,6 +173,7 @@ class Fixtures:TallyApp() {
         callsByDestination.add(req.url.host+req.url.encodedPath)
         if(req.url.host=="backend.composio.dev")return@addInterceptor requireNotNull(recordServer).answer(req)
         if(req.url.host=="api.onkernel.com")return@addInterceptor requireNotNull(kernelServer).answer(req)
+        if(req.url.host=="api.e2b.app" || req.url.host=="sandbox.e2b.app")return@addInterceptor requireNotNull(e2bServer).answer(req)
         if(req.method=="GET"){
             check(req.url.host=="api.openai.com" && req.url.encodedPath=="/v1/models")
             check(req.header("Authorization")=="Bearer "+"sk-proj-"+"fixture")
@@ -215,7 +218,10 @@ class Fixtures:TallyApp() {
                 lastBody=String(b)
                 val body=Json.parseToJsonElement(lastBody).jsonObject
                 require(body["store"]==JsonPrimitive(false) && body["instructions"]!=null)
-                "data: "+"""{"type":"response.reasoning_text.delta","delta":"PRIVATE"}"""+"\n\n"+
+                // Like the real service: JSON mode without the word json in an input message fails after HTTP 200.
+                if(body["text"]!=null && !body.getValue("input").toString().contains("json",true))
+                    "data: "+"""{"type":"error","error":{"message":"Response input messages must contain the word 'json' in some form to use 'text.format' of type 'json_object'.","type":"invalid_request_error","param":"input","code":null}}"""+"\n\n"
+                else "data: "+"""{"type":"response.reasoning_text.delta","delta":"PRIVATE"}"""+"\n\n"+
                     "data: "+"""{"type":"response.output_text.delta","delta":"Still here."}"""+"\n\n"+
                     "data: "+"""{"type":"response.completed","response":{"status":"completed"}}"""+"\n\n"
             }
@@ -241,6 +247,7 @@ class Fixtures:TallyApp() {
                         goCalls++
                         goAnswer
                     }
+                    system.startsWith(WORKSHOP_DRAFTER.substringBefore('\n'))->{workshopRequest=raw;WORKSHOP_DRAFT}
                     system.contains("writer selected saved records")->"Friday is a proposal [1]. The calendar still shows an invitation [2]. I’d confirm the date before booking the van."
                     system.startsWith("Decide whether a live web search")->{
                         webDecisions++

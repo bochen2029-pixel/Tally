@@ -42,6 +42,7 @@ class GoStore(val app:TallyApp){
     private fun changed(g:GoGame){
         revision.value++
         runCatching{schedule(g)}
+        refreshWidgets(app)
     }
     private fun schedule(g:GoGame){
         if(!app.allows(Module.GO) || !g.clock)return
