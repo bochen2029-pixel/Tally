@@ -153,6 +153,42 @@ class QuietTests {
         assertEquals(2,book(store).held().size)
     }
 
+    @Test fun aLostClaimGivesItsCountBack(){
+        // Android runs a stopped plan worker again, or the sweep and a held letter's own worker wake together: both
+        // ask and are allowed, one claims the work, and the other gives its count back. One piece of work, one count.
+        val b=book()
+        b.configure(QuietPlan(limit=3))
+        val t=at(2027,1,5,9)
+        assertTrue(b.ask("first","plan/a/7",t,zone).ok)
+        assertTrue(b.ask("first","plan/a/7",t+5,zone).ok)
+        b.giveBack(t+5,zone)
+        assertEquals(1,b.used(t,zone))
+        // The budget keeps the two requests the lost claim would have taken.
+        assertTrue(b.ask("post","",t+10,zone).ok)
+        assertTrue(b.ask("post","",t+20,zone).ok)
+        assertFalse(b.ask("post","",t+30,zone).ok)
+        assertEquals(3,b.used(t,zone))
+        // Only the day it was counted on, and never below zero.
+        b.giveBack(at(2027,1,6,9),zone)
+        assertEquals(3,b.used(t,zone))
+        assertEquals(0,b.used(at(2027,1,6,9),zone))
+        repeat(5){b.giveBack(t,zone)}
+        assertEquals(0,b.used(t,zone))
+    }
+
+    @Test fun aHeldPlanIsStillMadeWhenAndroidRunsItLate(){
+        val letter=at(2027,1,5,23)
+        // A plan made right after its reply has the hour, as before.
+        assertEquals(letter+hour,planDeadline(letter,0L))
+        // Held by quiet hours until 8 AM, a phone asleep on the nightstand runs it at 9:30: it is still made, up to
+        // 36 hours after the letter. Before, it was dropped after 9 AM and Agenda kept saying Held.
+        val held=at(2027,1,6,8)
+        assertTrue(at(2027,1,6,9,30)<=planDeadline(letter,held))
+        assertEquals(letter+36*hour,planDeadline(letter,held))
+        // A hold that ends close to the 36 hours still gets its hour.
+        assertEquals(letter+35*hour+30*60_000L+hour,planDeadline(letter,letter+35*hour+30*60_000L))
+    }
+
     @Test fun aHeldLetterByPostStaysWithinItsStoredBounds(){
         val letter=at(2027,1,5,20)
         val p=Pause(Move.LATER,Basis.LETTER,letter,letter+4*hour)

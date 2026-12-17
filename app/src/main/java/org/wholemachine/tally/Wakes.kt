@@ -68,21 +68,28 @@ class ConsiderWorker(ctx:Context, params:WorkerParameters):Worker(ctx,params) {
         val seq=inputData.getLong("seq",-1)
         val at=inputData.getLong("at",0)
         val db=app.tape
-        // A plan held by quiet hours or the daily budget gets its hour from the time it was held to.
-        if (!app.allows(Module.FIRST) || System.currentTimeMillis()-maxOf(at,inputData.getLong("held",0L))>3600000L) return@run Result.success()
+        val now=System.currentTimeMillis()
+        // A plan held by quiet hours or the daily budget gets its hour from the time it was held to, and more when
+        // Android runs it late (Quiet.kt).
+        if (!app.allows(Module.FIRST) || now>planDeadline(at,inputData.getLong("held",0L))) return@run Result.success()
         // Asked before the claim, so a held plan can still be claimed when it runs again. A plan that would wait
         // more than a day and a half after its letter isn't made.
+        var counted=false
         if (db.awake(id) && db.currentId()==id && db.latest(id)==seq) {
-            val allowance=Unattended.askFor(app,"first","plan/$id/$seq")
+            val allowance=Unattended.askFor(app,"first","plan/$id/$seq",now)
             if (!allowance.ok) {
                 val keep=allowance.at-at<=36*3600000L
                 db.setPlanningStatus(id,(if(keep)"Held. " else "Skipped. ")+allowance.why)
                 app.changed()
                 if (keep) Wakes.consider(app,id,seq,at,allowance.at)
+                // Skipped, it has no new time on the Quiet hours page.
+                else Unattended.forget(app,"plan/$id/$seq")
                 return@run Result.success()
             }
+            counted=true
         }
-        if (!db.claimPlanner(id,seq)) return@run Result.success()
+        // Claimed already, by a run Android stopped and is running again: this run makes no request.
+        if (!db.claimPlanner(id,seq)) { if (counted) Unattended.giveBack(app,now); return@run Result.success() }
         try {
             val secret=db.account() ?: return@run Result.success()
             val book=db.load(id)
@@ -140,10 +147,14 @@ class AgendaWorker(ctx:Context, params:WorkerParameters):Worker(ctx,params) {
             if (secret==null || book.pending!=null || book.queued.isNotEmpty() || book.resting?.pause?.live==true) continue
             val net=app.getSystemService(android.net.ConnectivityManager::class.java)
             if (net.activeNetwork==null) { retry=true; continue }
-            // Quiet hours and the daily budget hold the letter. The item stays open and is tried again then.
+            // Quiet hours and the daily budget hold the letter. The item stays open and is tried again then: its own
+            // worker moves to that time. The sweep, back every 15 minutes, never replaces that worker, which can be
+            // writing this letter right now after its own allowed ask spent the last of the budget.
             val allowance=Unattended.askFor(app,"first",p.id,now)
-            if (!allowance.ok) { Wakes.schedule(app,p,allowance.at); continue }
-            if (!db.claim(p,now)) continue
+            if (!allowance.ok) { if (target!=null) Wakes.schedule(app,p,allowance.at); continue }
+            // The sweep and the item's own worker can both reach a held letter at once (Android runs them together
+            // when the phone wakes). The one that loses the claim makes no request and gives its count back.
+            if (!db.claim(p,now)) { Unattended.giveBack(app,now); continue }
             try {
                 if (db.latest(p.book)!=seq || db.currentId()!=p.book || !db.awake(p.book) || isStopped ||
                     (p.source.isNotBlank() && !app.allows(Module.MEMORY))) {

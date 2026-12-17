@@ -106,12 +106,17 @@ object Delayed {
                 if(!allowance.ok){
                     if(Unattended.plan(app).limit!=0 && db.moveReturn(id,turn,allowance.at))
                         schedule(app,id,turn,allowance.at,later=true,replace=true)
-                    else db.pauseReturn(id,turn)
+                    else{
+                        db.pauseReturn(id,turn)
+                        // Paused, it has no new time on the Quiet hours page.
+                        Unattended.forget(app,"post/$turn")
+                    }
                     return true
                 }
             }
             claimed=db.claimAnswer(id,turn,true,now)
-            if(!claimed)return true
+            // Answer now or a new letter took the turn first: no request, so an allowed letter by post gives its count back.
+            if(!claimed){ if(post)Unattended.giveBack(app,now); return true }
             app.changed()
             val live=db.load(id)
             if(stopped() || !app.allows(Module.TURNS) || db.currentId()!=id || live.pending?.id!=turn ||

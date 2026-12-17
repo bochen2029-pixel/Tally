@@ -127,6 +127,15 @@ class ResultsTests {
         assertEquals("2 KB",bytesWord(2048))
     }
 
+    @Test fun keptChartsArentCountedAsPhotosInACopy(){
+        // Keep a copy says "Saved … 3 photos" and the restore shows "… · 3 photos". A kept result's JPG chart isn't one.
+        val id=UUID.randomUUID().toString()
+        val names=listOf("tally.db","photos/a1.jpg","camera/$id/shot.jpg","camera/$id/shot.jpg.info","meetings/$id.mp3",
+            "workshop-results/$id/provenance.json","workshop-results/$id/files/chart.jpg","workshop-results/$id/files/figure-1.jpg")
+        assertTrue(names.all(CopyKeeper::allowed))
+        assertEquals(2,names.count(CopyKeeper::isPhoto))
+    }
+
     @Test fun monthlyMath(){
         // A session counts from its start to confirmed closure, in whole seconds, never beyond its limit.
         assertEquals(300L,sessionCharge(0L,-1L,300L))
@@ -148,8 +157,12 @@ class ResultsTests {
         assertEquals("Only 4 minutes left of this month’s workshop limit, fewer than the 5-minute session limit. Choose a shorter session or raise the monthly limit.",
             MonthUse(30,26*60L).refusal(5))
         assertNull(MonthUse(30,26*60L).refusal(2))
-        assertEquals("Only 1 minute left of this month’s workshop limit, fewer than the 2-minute session limit. Choose a shorter session or raise the monthly limit.",
+        // With 1 minute left not even the 2-minute session fits, so there is no shorter session to choose.
+        assertEquals("Only 1 minute left of this month’s workshop limit, fewer than the 2-minute session limit. Raise the monthly limit, or wait until next month.",
             MonthUse(30,28*60L+30).refusal(2))
+        assertEquals("Only 1 minute left of this month’s workshop limit, fewer than the 5-minute session limit. Raise the monthly limit, or wait until next month.",
+            MonthUse(30,28*60L+30).refusal(5))
+        assertTrue(MonthUse(30,28*60L).refusal(5)!!.endsWith("Choose a shorter session or raise the monthly limit."))
         assertEquals("This month’s workshop time is used up: 30 of 30 minutes. Raise the monthly limit, or wait until next month.",MonthUse(30,30*60L).refusal(2))
         assertEquals(0L,MonthUse(60,4000L).left)
         // used rounds up and left rounds down, so the two always add up to the limit.

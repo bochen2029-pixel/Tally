@@ -49,9 +49,10 @@ Do not adopt a persona, write a letter or invent passages. Be concise."""
 
 // "Ask a specialist: is this clause standard?" as the first line of a draft (the other lines stay in the
 // composer as the draft), or as the last line after a draft. A bare "Ask a specialist" opens the page.
+// "A second opinion from my doctor" names a person, so that line stays an ordinary letter.
 data class ConsultInvite(val question:String,val rest:String,val book:String="")
 object ConsultSeed{ var pending by mutableStateOf<ConsultInvite?>(null) }
-private val consultLead=Regex("""(?i)^(?:(?:hey|hi)[, ]+tally[,! ]+)?(?:please )?(?:(?:can|could|would) you )?(?:ask (?:a |an )?(?:specialist|expert)|ask (?:another|a second|a different) model|get (?:me )?a second opinion)(?=$|[\s,:;?.!—–-])""")
+private val consultLead=Regex("""(?i)^(?:(?:hey|hi)[, ]+tally[,! ]+)?(?:please )?(?:(?:can|could|would) you )?(?:ask (?:a |an )?(?:specialist|expert)|ask (?:another|a second|a different) model|get (?:me )?a second opinion(?!\s+from\s+(?!(?:a |an |the |another |a second |a different )?(?:specialists?|experts?|models?|ai)\b)))(?=$|[\s,:;?.!—–-])""")
 private val bareSubject=Regex("""(?i)^(?:(?:about|on|for|with)\s+)?(?:this|that|it|my draft|this draft|the draft)?(?:\s+(?:draft|letter|one))?[\s:;,.!?]*$""")
 private fun consultLine(line:String):String?{
     val s=line.trim()
@@ -73,7 +74,8 @@ fun consultInvitation(raw:String):ConsultInvite?{
 // The request: the question and the evidence the owner ticked, numbered. Nothing else.
 class ConsultPassage(val label:String,val text:String)
 private fun side(s:String)=if(s.length>CONSULT_SIDE)s.take(CONSULT_SIDE)+" […]" else s
-fun consultChosen(b:LetterBook,picked:Collection<String>)=b.letters.filter{it.id in picked && it.answer!=null && !it.abandoned}.takeLast(CONSULT_EXCHANGES)
+// Only exchanges the page can list: one excluded from context in Memory after it was ticked stays out.
+fun consultChosen(b:LetterBook,picked:Collection<String>)=b.visibleHistory().filter{it.id in picked && it.answer!=null && !it.abandoned}.takeLast(CONSULT_EXCHANGES)
 fun consultEvidence(draft:String,exchanges:List<Exchange>,passage:String):List<ConsultPassage>{
     require(exchanges.size<=CONSULT_EXCHANGES && passage.length<=CONSULT_PASSAGE && exchanges.all{it.answer!=null && !it.abandoned})
     val out=mutableListOf<ConsultPassage>()
@@ -98,6 +100,8 @@ fun consultPayload(question:String,evidence:List<ConsultPassage>):String{
 fun consultFrame(question:String,evidence:List<ConsultPassage>)=Frame(SPECIALIST_SYSTEM,emptyList(),consultPayload(question,evidence),0)
 
 fun specialistName(r:ModelRoute)=if(r.host==ModelHost.CUSTOM)runCatching{r.base().host}.getOrDefault(r.host.label) else r.host.label
+// Listing sends the key alone, so an empty or unfinished Model ID must not stop it: that is when the owner lists.
+fun consultListable(r:ModelRoute)=r.host!=ModelHost.AZURE && r.issue(needsModel=false)==null
 fun consultWords(draft:Boolean,exchanges:Int,passage:Boolean):String{
     val parts=listOfNotNull(if(draft)"your draft" else null,
         when(exchanges){0->null;1->"1 earlier exchange";else->"$exchanges earlier exchanges"},if(passage)"a pasted passage" else null)
@@ -279,6 +283,7 @@ class ConsultModel(application:Application):AndroidViewModel(application){
     // Put the question back in the form. The evidence comes back too unless Tally closed in between.
     fun again(c:Consultation){
         val p=retained[c.id]
+        if(host!=c.host){listed=emptyList();picking=false}
         question=c.question;host=c.host;model=c.model;viewing=null
         if(p!=null){picked=p.picked;passage=p.passage;useDraft=p.draft;warning=""}
         else{picked=emptyList();passage="";useDraft=false;warning="Choose the evidence again. It isn’t kept after Tally closes."}
@@ -493,7 +498,7 @@ class ConsultModel(application:Application):AndroidViewModel(application){
                 }
             }
         },confirmButton={TextButton(onClick={desk.picking=false}){Text("Close")}})
-    if(prompt.isNotEmpty() && r!=null && issue==null){
+    if(prompt.isNotEmpty() && r!=null && (if(prompt=="Ask")issue==null else consultListable(r))){
         val withDraft=desk.useDraft && draft.isNotBlank()
         val count=past.count{it.id in desk.picked}
         AlertDialog(onDismissRequest={prompt=""},containerColor=Paper,

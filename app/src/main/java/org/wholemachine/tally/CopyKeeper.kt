@@ -105,7 +105,7 @@ class CopyKeeper(val places:CopyPlaces){
             try{
                 val written=items.mapNotNull{item->put(zip,item,buffer){n->done+=n;step("Writing the copy…",0.08f+0.7f*done/total)}}
                 val counts=CopyCounts(letters.profiles,letters.letters,letters.last,rooms.ids.size,
-                    written.count{it.name.endsWith(".jpg")},written.count{it.name.endsWith(".mp3")})
+                    written.count{isPhoto(it.name)},written.count{it.name.endsWith(".mp3")})
                 val manifest=buildJsonObject{
                     put("format",COPY_FORMAT)
                     putJsonObject("app"){put("version",version);put("code",code)}
@@ -357,7 +357,7 @@ class CopyKeeper(val places:CopyPlaces){
             step("Checked",1f)
             return CopyStaged(dir,created,(manifest["app"] as? JsonObject).text("version").orEmpty(),
                 CopyCounts(letters.profiles,letters.letters,letters.last,rooms.ids.size,
-                    listed.count{it.name.endsWith(".jpg")},listed.count{it.name.endsWith(".mp3")}),
+                    listed.count{isPhoto(it.name)},listed.count{it.name.endsWith(".mp3")}),
                 audio,linked,keys[0],keys[1],keys[2],keys[3])
         }catch(e:Throwable){dir.deleteRecursively();throw e}
     }
@@ -616,6 +616,8 @@ class CopyKeeper(val places:CopyPlaces){
         private val fixed=setOf("tally.db","meetings.db","prefs.json")
         fun allowed(name:String)=name in fixed || photoName.matches(name) || cameraName.matches(name) || audioName.matches(name) ||
             resultName.matches(name)
+        // The photo count: letter photos and camera originals. A kept workshop result's JPG chart isn't one.
+        fun isPhoto(name:String)=name.endsWith(".jpg") && !name.startsWith("workshop-results/")
         private val base64=Regex("[A-Za-z0-9+/]+={0,2}")
         // IV, tag and at least one byte, Base64. Hex digests and plain options never qualify.
         fun looksSealed(v:String)=v.length>=40 && v.length%4==0 && base64.matches(v) && v.any{it !in "0123456789abcdef"}

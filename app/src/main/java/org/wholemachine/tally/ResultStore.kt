@@ -311,7 +311,9 @@ class MonthUse(val limit:Int,val used:Long){
         if(limit<=0 || left>=session*60L)return null
         val m=left/60
         return if(m<=0)"This month’s workshop time is used up: $usedMinutes of $limit minutes. Raise the monthly limit, or wait until next month."
-        else "Only "+minutesWord(m)+" left of this month’s workshop limit, fewer than the $session-minute session limit. Choose a shorter session or raise the monthly limit."
+        else "Only "+minutesWord(m)+" left of this month’s workshop limit, fewer than the $session-minute session limit. "+
+            // The shortest session is 2 minutes. Below that, no shorter session fits.
+            (if(m>=2)"Choose a shorter session or raise the monthly limit." else "Raise the monthly limit, or wait until next month.")
     }
 }
 fun monthKey(t:Long,zone:ZoneId=ZoneId.systemDefault()):String=YearMonth.from(Instant.ofEpochMilli(t).atZone(zone)).toString()

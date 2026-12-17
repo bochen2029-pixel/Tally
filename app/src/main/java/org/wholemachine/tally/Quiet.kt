@@ -97,6 +97,11 @@ private fun clockAt(t:Long,zone:ZoneId=ZoneId.systemDefault(),locale:Locale=Loca
 // from the letter). Null when it can't move that far; the caller pauses the return instead.
 fun Pause.postponed(due:Long):Pause?=copy(due=due).takeIf{live && move==Move.LATER && due>this.due && Pause.read(it.packed)==it}
 
+// The latest a Write first plan about the letter at [at] is still made: within the hour. One held by quiet hours or
+// the daily budget to [held] gets an hour from then, and when Android runs it later still (a phone asleep at 8 AM),
+// it is made up to 36 hours after its letter, the bound a hold keeps to.
+fun planDeadline(at:Long,held:Long):Long=if(held>0L)maxOf(held+3_600_000L,at+36*3_600_000L) else at+3_600_000L
+
 // One held request for the page: its kind, the caller's reference, why, its new time and when it was held.
 data class HeldRequest(val kind:String,val ref:String,val why:String,val at:Long,val held:Long)
 private const val KEPT=6
@@ -136,6 +141,13 @@ class QuietBook(private val get:(String)->String?,private val put:(String,String
     fun forget(ref:String)=synchronized(lock){
         if(ref.isNotEmpty())held().takeIf{list->list.any{it.ref==ref}}?.let{list->put(HELD,packHeld(list.filterNot{it.ref==ref}))}
     }
+    // An allowed request whose work was already claimed (by Android running a worker again, two workers at once, or
+    // Answer now) makes no request, so its count goes back. now is the time it asked with, so it counts off that day.
+    fun giveBack(now:Long,zone:ZoneId=ZoneId.systemDefault())=synchronized(lock){
+        val day=dayOf(now,zone)
+        val used=countOn(get(COUNT),day)
+        if(used>0)put(COUNT,"$day|${used-1}")
+    }
     companion object {
         private val lock=Any()
         private const val PLAN="quiet/plan"
@@ -163,6 +175,7 @@ object Unattended {
     fun used(app:TallyApp,now:Long=System.currentTimeMillis())=QuietBook(app).used(now)
     fun held(app:TallyApp)=QuietBook(app).held()
     fun forget(app:TallyApp,ref:String){runCatching{QuietBook(app).forget(ref)}}
+    fun giveBack(app:TallyApp,now:Long){runCatching{QuietBook(app).giveBack(now)}}
     // Tally is on screen. A Go move asked for now answers a stone the owner just played, like the reply to a
     // letter they send, so it never asks.
     fun present():Boolean=runCatching{

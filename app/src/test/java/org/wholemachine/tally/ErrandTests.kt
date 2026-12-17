@@ -26,6 +26,36 @@ class ErrandTests {
             assertNull(text,errandAsk(text))
     }
 
+    @Test fun theWritersOwnNewsIsNotAnErrand(){
+        // A gerund at the start tells Tally what the writer did. It asks only after "would you mind".
+        for(text in listOf("Looking into flights for the trip took all evening.","Researching my family tree has kept me busy.",
+                "Well, digging into the old letters, I found Grandma’s recipe.","Checking on Mum every evening wears me out.",
+                "Finding out about the diagnosis was hard.","Investigating the attic noise turned up a family of mice."))
+            assertNull(text,errandAsk(text))
+        assertEquals("Whether the museum opens on Mondays?",errandAsk("Would you mind checking whether the museum opens on Mondays?")?.question)
+        assertEquals("The ferry timetable",errandAsk("Would you mind looking into the ferry timetable for me")?.question)
+        assertEquals("Whether the sleeper still stops in Dijon?",
+            errandAsk("Looking into trains all week. Could you find out whether the sleeper still stops in Dijon?")?.question)
+    }
+
+    @Test fun aLetterArrivesBetweenTurns(){
+        val at=1_700_000_000_000L
+        // After a reply, a letter set aside or another letter.
+        for(tail in listOf(null,"reply","aside","outreach"))assertTrue(errandMayFollow(tail,null))
+        // After a letter Tally left unanswered, one the writer said needs no reply, or one a new prompt closed.
+        assertTrue(errandMayFollow("ask",Pause(Move.QUIET,Basis.CLOSING,at)))
+        assertTrue(errandMayFollow("ask",Pause(Move.QUIET,Basis.REQUEST,at)))
+        assertTrue(errandMayFollow("ask",Pause(Move.LATER,Basis.LETTER,at,at+3_600_000L,state=PauseState.CONTINUED)))
+        // Not while a reply is being written, has failed or is retried, while a letter by post or a short wait is
+        // still to come, or while a paused return can go along with the next letter.
+        assertFalse(errandMayFollow("ask",null))
+        for(tail in listOf("retry","failed"))assertFalse(errandMayFollow(tail,null))
+        assertFalse(errandMayFollow("ask",Pause(Move.LATER,Basis.LETTER,at,at+3_600_000L)))
+        assertFalse(errandMayFollow("ask",Pause(Move.WAIT,Basis.MORE,at,at+30_000L)))
+        assertFalse(errandMayFollow("ask",Pause(Move.LATER,Basis.LETTER,at,at+3_600_000L,state=PauseState.HELD)))
+        assertFalse(errandMayFollow("ask",Pause(Move.QUIET,Basis.CLOSING,at,state=PauseState.CLAIMED)))
+    }
+
     @Test fun questionToSearchWords(){
         assertEquals("the night train still runs on Sundays",errandQuery("Whether the night train still runs on Sundays?"))
         assertEquals("When the ferry leaves",errandQuery(" When the ferry   leaves? "))
@@ -132,6 +162,23 @@ class ErrandTests {
         val before=listOf(errandRecord(mail,"delivery",today))
         assertFalse(errandCompare(before,listOf(errandRecord(mail.copy(state="Message"),"delivery",today))).changed)
         assertTrue(errandCompare(before,before+errandRecord(mail.copy(uid="m2"),"delivery",today)).changed)
+    }
+
+    @Test fun aMailReadSinceTheReplyIsStillItsSource(){
+        // A reply cites records by fingerprint, which holds a mail's read state. Reading it is not a change,
+        // so a check planned after the next refresh still starts from that mail, not from a gone placeholder.
+        val mail=RecordItem(RecordSource.MAIL,"acc","m1","Delivery date","Thursday at nine","The night bookshop",at=1_700_000_000_000,state="Unread")
+        val read=mail.copy(state="Message")
+        assertEquals(read,citedRecord(listOf(read),mail.fingerprint))
+        assertEquals(mail,citedRecord(listOf(read,mail),mail.fingerprint))
+        assertEquals(mail,citedRecord(listOf(mail),read.fingerprint))
+        assertFalse(errandCompare(listOf(errandRecord(citedRecord(listOf(read),mail.fingerprint)!!,"delivery",today)),
+            listOf(errandRecord(read,"delivery",today))).changed)
+        // What it says changing, or any other record's state, still leaves the fingerprint unmatched.
+        assertNull(citedRecord(listOf(read.copy(detail="Friday at ten")),mail.fingerprint))
+        val event=RecordItem(RecordSource.CALENDAR,"acc","e1","Van",state="Accepted",modified=5)
+        assertNull(citedRecord(listOf(event.copy(state="Declined")),event.fingerprint))
+        assertNull(citedRecord(emptyList(),mail.fingerprint))
     }
 
     @Test fun replyReferencesCarryTheirHash(){

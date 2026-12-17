@@ -66,7 +66,7 @@ object ErrandSeed{
 @Composable private fun rememberErrandsOn(vm:HomeModel,book:String):Boolean{
     val revision by vm.app.revision.collectAsState()
     val on by produceState(false,book,revision){
-        val free=vm.book?.id==book && vm.book?.pending==null && vm.book?.resting==null && !vm.sending
+        val free=vm.book?.id==book && vm.book?.pending==null && vm.book?.resting?.let{errandMayFollow("ask",it.pause)}!=false && !vm.sending
         value=withContext(Dispatchers.IO){runCatching{
             val store=ErrandStore(vm.app)
             if(!recovered){recovered=true;store.recover()}

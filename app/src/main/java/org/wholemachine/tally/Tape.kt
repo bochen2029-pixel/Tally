@@ -471,10 +471,11 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
     }
     // Errands: one errands row change and its tape line in one transaction, turn_id = errand id, as the tally does.
     // A letter goes on as 'outreach' only between turns, never inside an exchange that is still open or failed.
+    // A letter Tally left unanswered has ended its exchange (errandMayFollow, ErrandText.kt).
     fun errand(book:String,id:String,kind:String,body:String,write:String,args:Array<out Any?>):Boolean = edit {
         require(write.startsWith("INSERT INTO errands(") || write.startsWith("UPDATE errands SET "))
         require(kind=="plan" || kind=="closed" || kind=="outreach")
-        if(kind=="outreach" && tail(book)?.second.let{it!=null && it !in setOf("aside","reply","outreach")}) return@edit false
+        if(kind=="outreach" && !errandMayFollow(tail(book)?.second,lastPause(book)?.second)) return@edit false
         execSQL(write,args)
         if(rawQuery("SELECT changes()",null).use { it.moveToFirst(); it.getInt(0) }!=1) return@edit false
         record(book,id,kind,when(kind){"plan"->"me";"outreach"->"agent";else->"system"},body)

@@ -29,6 +29,17 @@ class ConsultTests {
         assertNull(workshopInvitation("Ask a specialist: is this standard?"))
         assertNull(browserInvitation("Ask a specialist: is this standard?"))
     }
+    // A second opinion from a person is an ordinary letter, first line or last.
+    @Test fun secondOpinionFromSomeoneElse(){
+        assertNull(consultInvitation("Get a second opinion from my doctor before the surgery? I keep going back and forth."))
+        assertNull(consultInvitation("get a second opinion from my doctor"))
+        assertNull(consultInvitation("Call the bank\nGet a second opinion from Dr. Lee"))
+        assertNull(consultInvitation("Hey Tally, get me a second opinion from a lawyer"))
+        assertNotNull(consultInvitation("Get a second opinion from another model: is this clause standard?"))
+        assertNotNull(consultInvitation("Get a second opinion from an expert"))
+        assertNotNull(consultInvitation("Get a second opinion from AI on this"))
+        assertEquals("Is this clause standard?",consultInvitation("Get a second opinion: is this clause standard?")?.question)
+    }
     @Test fun requestCarriesOnlyTheQuestionAndChosenEvidence(){
         val chosen=consultChosen(book,setOf("a","c"))
         assertEquals(listOf(old),chosen)
@@ -45,6 +56,27 @@ class ConsultTests {
                 assertFalse(r.host.label+" leaks "+s,body.contains(s))
         }
         assertEquals("Question\nWhy?",consultPayload(" Why? ",emptyList()))
+    }
+    // Ticked, then excluded from context in Memory: the page no longer lists it, and the review counts none,
+    // so the request must not carry it either.
+    @Test fun excludedExchangeStaysOut(){
+        val hidden=book.copy(memory=book.memory.copy(marks=mapOf("a" to Marking.EXCLUDE)))
+        assertEquals(listOf(other),consultChosen(hidden,setOf("a","b")))
+        assertTrue(consultChosen(hidden,setOf("a")).isEmpty())
+        assertEquals(listOf(old,other),consultChosen(book,setOf("a","b")))
+    }
+    // List models asks for the catalog with the key alone, so it works while the Model ID is empty or unfinished.
+    @Test fun listingNeedsNoModel(){
+        for(h in listOf(ModelHost.REFUSELESS,ModelHost.OPENAI,ModelHost.CLAUDE,ModelHost.GEMINI,ModelHost.GROK)){
+            for(m in listOf("","models/gemini-4-carbon","gpt 6")){
+                val r=ModelRoute(h).copy(model=m)
+                if(h==ModelHost.GEMINI || m.isEmpty() || ' ' in m)assertNotNull(h.label+" "+m,r.issue())
+                assertTrue(h.label+" "+m,consultListable(r))
+            }
+        }
+        assertTrue(consultListable(ModelRoute(ModelHost.CUSTOM,"","https://api.example.com/v1")))
+        assertFalse(consultListable(ModelRoute(ModelHost.AZURE,"deployment","https://name.openai.azure.com")))
+        assertFalse(consultListable(ModelRoute(ModelHost.CUSTOM,"m","http://api.example.com/v1")))
     }
     @Test fun limits(){
         val many=(1..7).map{Exchange("e$it","q$it","a$it",posted=1L)}

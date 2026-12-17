@@ -230,4 +230,53 @@ class ErrandChecks {
         visible("No change · ")
         assertTrue(db.checkChain()>0)
     }
+
+    // A letter Tally left unanswered ends its exchange. The errand's letter arrives after it at its time,
+    // as a Write first letter does, instead of waiting for the writer's next letter.
+    @Test fun errandAfterAQuietEnding(){
+        val model=vm
+        val id=prepare(model)
+        val store=ErrandStore(app)
+        store.enable(id,true)
+        db.replySettings(id,ReplySettings(chooseTurn=true))
+        val turn=UUID.randomUUID().toString()
+        db.begin(id,turn,"Good night, talk tomorrow.",false)
+        assertTrue(db.rest(id,turn,Pause(Move.QUIET,Basis.CLOSING,System.currentTimeMillis())))
+        app.changed()
+        val e=Errand(ERRAND_ID+UUID.randomUUID(),id,0,"look","Whether the night train still runs on Sundays",
+            System.currentTimeMillis()+3_600_000L,web=1,query="the night train still runs on Sundays")
+        assertTrue(store.create(e))
+        WorkManager.getInstance(app).cancelUniqueWork(e.id)
+        val services=Services(ERRAND_RESULTS,ERRAND_LETTER)
+        assertEquals("done",ErrandRunner(app,Transport(services.client)).run(e.id,noon))
+        assertEquals(1,services.chats.size)
+        val letters=db.load(id).letters
+        assertEquals(listOf(turn,e.id),letters.map{it.id})
+        assertTrue(letters.last().outgoing)
+        assertEquals(ERRAND_CLEAN,letters.last().answer)
+        assertEquals(listOf("plan" to "me","outreach" to "agent"),lines(e.id).map{it.first to it.second})
+        assertTrue(db.checkChain()>0)
+    }
+
+    // A check whose search comes back empty compared nothing: it can't finish, rather than show No change.
+    @Test fun checkAgainWithAnEmptySearch(){
+        val model=vm
+        val id=prepare(model)
+        val store=ErrandStore(app)
+        store.enable(id,true)
+        val turn=UUID.randomUUID().toString()
+        db.begin(id,turn,"Search the web for night train Sunday timetable",false)
+        db.finish(id,turn,true,"It still leaves at 21:40 on Sundays [1].",
+            webRefs=parseWeb(CHECK_RESULTS,WebIntent(false,"night train Sunday timetable")).references())
+        assertTrue(store.planCheck(id,db.load(id).letters.single(),checkMorning(LocalDate.now().plusDays(1))))
+        val e=store.checking(id,turn)!!
+        WorkManager.getInstance(app).cancelUniqueWork(e.id)
+        val services=Services("""{"results":[]}""","Unused.")
+        assertEquals("failed",ErrandRunner(app,Transport(services.client)).run(e.id,noon))
+        assertEquals(1,services.searches.size)
+        assertEquals(0,services.chats.size)
+        assertEquals(1,db.load(id).letters.size)
+        assertEquals(listOf("plan" to "me","closed" to "system"),lines(e.id).map{it.first to it.second})
+        assertEquals("failed",store.get(e.id)!!.state)
+    }
 }

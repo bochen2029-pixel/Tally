@@ -91,7 +91,7 @@ class BackupChecks {
         assertTrue(names.toString(),names.containsAll(listOf("tally.db","meetings.db","prefs.json","photos/$photo.jpg","meetings/${session.id}.mp3")))
         assertEquals(count("SELECT count(DISTINCT book) FROM tape WHERE kind='prompt'"),saved.counts.profiles)
         assertEquals(count("SELECT count(*) FROM tape WHERE kind IN ('reply','outreach')"),saved.counts.letters)
-        assertEquals(names.count{it.endsWith(".jpg")},saved.counts.photos)
+        assertEquals(names.count{it.endsWith(".jpg") && !it.startsWith("workshop-results/")},saved.counts.photos)
         assertEquals(names.count{it.endsWith(".mp3")},saved.counts.mp3)
         assertTrue(saved.counts.meetings>=1 && saved.counts.letters>=3)
         ZipFile(copy).use{zip->

@@ -118,7 +118,9 @@ fun notifyLetter(app:TallyApp,turn:String,name:String) {
 @Composable fun LaterReceipt(vm:HomeModel,e:Exchange,note:Pause,latest:Boolean,free:Boolean,working:Boolean) {
     var details by remember{mutableStateOf(false)}
     var now by remember{mutableLongStateOf(System.currentTimeMillis())}
-    LaunchedEffect(note.live,latest){
+    // Keyed on the due time too: quiet hours can move it later while this line is on screen, and the clock must
+    // keep running to the new time ("8 AM tomorrow" becomes "8 AM" after midnight, then "Reply due").
+    LaunchedEffect(note.live,latest,note.due){
         while(note.live && latest && now<note.due+60_000){delay(30_000);now=System.currentTimeMillis()}
     }
     val book=vm.book

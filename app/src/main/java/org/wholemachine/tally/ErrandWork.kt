@@ -78,9 +78,9 @@ class ErrandStore(private val app:TallyApp){
         val intent=if(web)recheckIntent(e.user) ?:return false else null
         val today=LocalDate.now()
         val baseline=if(web)replyEvidence(e.webRefs) else{
-            val saved=app.records.shelf(book,app.allows(Module.SCHEDULE)).rows.associateBy{it.fingerprint}
+            val saved=app.records.shelf(book,app.allows(Module.SCHEDULE)).rows
             e.recordRefs.split('|').filter{it.isNotBlank()}.map{print->
-                saved[print]?.let{errandRecord(it,e.user,today).copy(excerpt="")}
+                citedRecord(saved,print)?.let{errandRecord(it,e.user,today).copy(excerpt="")}
                     ?:ErrandSource(false,"gone:"+print,"A record that changed before this check",record="gone:"+print,print=print,sig=print)
             }
         }
@@ -206,7 +206,7 @@ class ErrandRunner(private val app:TallyApp,private val api:Transport){
         if(!store.enabled(e.book)){store.hold(e,OFF_HERE,null);return "planned"}
         preflight(e)?.let{store.fail(e,it,now);return "failed"}
         if(!owner){
-            val allowed=Unattended.ask(app,if(e.check)"followup" else "errand",now)
+            val allowed=Unattended.askFor(app,if(e.check)"followup" else "errand",e.id,now)
             if(!allowed.ok){
                 store.defer(e,maxOf(allowed.at,now+MINUTE),allowed.why.ifBlank{"Waiting for quiet hours or the day’s budget."})
                 return "planned"
@@ -220,6 +220,8 @@ class ErrandRunner(private val app:TallyApp,private val api:Transport){
             val today=localDate(now).toLocalDate()
             val found=gather(e,today)
             if(stopped())throw RequestIssue(STOPPED)
+            // An empty search shows nothing either way, so it is not a No change.
+            if(e.check && e.web>0 && found.isEmpty())throw RequestIssue("The search came back empty, so there was nothing to compare. Retry later.")
             val changes=if(e.check)errandCompare(errandSources(e.baseline),found) else null
             if(changes!=null && !changes.changed){store.unchanged(e,now);return "unchanged"}
             val use=(changes?.fresh ?:found).take(ERRAND_SOURCES)

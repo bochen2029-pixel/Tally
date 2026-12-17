@@ -124,6 +124,20 @@ class QuietChecks {
         assertTrue(db.checkChain()>0)
     }
 
+    @Test fun aReturnPausedByNoneListsNoNewTime(){
+        val d=open()
+        Unattended.configure(app,QuietPlan(limit=0))
+        val posted=letterByPost(d,"The ice on the pond went grey this week and the heron has stopped coming. I keep a list of "+
+            "the days it stood there. Take your time with this one.")
+        val calls=app.chatCalls
+        assertTrue(Delayed.attempt(app,d.id,posted.id,posted.pause!!.due,Transport(app.client)){false})
+        assertEquals(calls,app.chatCalls)
+        // With the budget at None the return pauses instead of moving, so Held lately shows no new time for it.
+        assertEquals(PauseState.HELD,db.load(d.id).letters.last().pause!!.state)
+        assertTrue(Unattended.held(app).none{it.ref=="post/"+posted.id})
+        shows("Return paused")
+    }
+
     @Test fun budgetOfOneAllowsTheFirstAndHoldsTheSecond(){
         val d=open()
         Unattended.configure(app,QuietPlan(limit=1))

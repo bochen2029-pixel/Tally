@@ -249,6 +249,7 @@ class ResultsModel(application:Application):AndroidViewModel(application){
                 Text(r.code.take(6000),Modifier.fillMaxWidth().clip(fieldShape).background(Tint).horizontalScroll(rememberScrollState()).padding(12.dp),
                     fontFamily=FontFamily.Monospace,fontSize=12.sp,lineHeight=17.sp,color=Ink)
             }
+            if(r.code.length>6000)Minor("Showing the start. Save to phone for all of it.",Modifier.padding(top=6.dp))
             Spacer(Modifier.height(18.dp))
             Label("Output")
             Spacer(Modifier.height(6.dp))
