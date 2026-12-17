@@ -138,10 +138,13 @@ class E2bServer(private val guide:Boolean=false) {
     @Volatile var created=0
     @Volatile var killed=0
     @Volatile var executed=0
+    @Volatile var cleared=0
     @Volatile var listed=0
     @Volatile var fetched=0
     @Volatile var uploaded=""
     @Volatile var ran=""
+    // /home/user/out: a run of the drafted script saves chart.png there, and Run again empties it first.
+    @Volatile var charted=false
     val id="iwfixture7sandbox2b4q"
     val chart:ByteArray by lazy{
         val bmp=if(guide)guideChart() else Bitmap.createBitmap(64,48,Bitmap.Config.ARGB_8888)
@@ -199,9 +202,16 @@ class E2bServer(private val guide:Boolean=false) {
                         check(port=="49999" && r.method=="POST")
                         val o=Json.parseToJsonElement(text(r)).jsonObject
                         check(o["context_id"]==JsonNull && o["language"]==JsonNull && o["env_vars"]==JsonNull)
-                        ran=o.word("code");executed++;type=null
+                        type=null
+                        val code=o.word("code")
                         val figure=java.util.Base64.getEncoder().encodeToString(chart)
-                        if(guide)listOf("""{"type": "number_of_executions", "execution_count": $executed}""",
+                        // Run again first empties the input and output folders in a separate small run.
+                        val clearing="rmtree('/home/user/out'" in code
+                        if(clearing){check("rmtree('/home/user/input'" in code);cleared++;charted=false}
+                        else{ran=code;executed++;if("/home/user/out/chart.png" in code)charted=true}
+                        if(clearing)listOf("""{"type": "number_of_executions", "execution_count": ${executed+cleared}}""",
+                            """{"type": "end_of_execution"}""").joinToString("\n")+"\n"
+                        else if(guide)listOf("""{"type": "number_of_executions", "execution_count": $executed}""",
                             """{"type": "stdout", "text": "Fastest day: Tue (29 min)\nSlowest day: Fri (34 min)\n", "timestamp": "2026-12-17T06:52:52.518461+00:00"}""",
                             """{"type": "result", "text": "<Figure size 640x480 with 1 Axes>", "png": "$figure", "extra": {}, "is_main_result": false}""",
                             """{"type": "end_of_execution"}""").joinToString("\n")+"\n"
@@ -217,7 +227,9 @@ class E2bServer(private val guide:Boolean=false) {
                         check(port=="49983" && r.method=="POST" && r.header("Connect-Protocol-Version")=="1" && r.header("Authorization")=="Basic dXNlcjo=")
                         check(Json.parseToJsonElement(text(r)).jsonObject.word("path")=="/home/user/out")
                         listed++
-                        """{"entries":[{"name":"chart.png","type":"FILE_TYPE_FILE","path":"/home/user/out/chart.png","size":"${chart.size}","mode":420,"permissions":"-rw-r--r--","owner":"root","group":"root","modifiedTime":"2026-12-17T06:52:52.528553155Z"},{"name":"cache","type":"FILE_TYPE_DIRECTORY","path":"/home/user/out/cache","permissions":"drwxr-xr-x"}]}"""
+                        // Nothing saved yet, or emptied by Run again: the folder is missing, as observed live.
+                        if(!charted){status=404;"""{"code":"not_found","message":"path not found"}"""}
+                        else """{"entries":[{"name":"chart.png","type":"FILE_TYPE_FILE","path":"/home/user/out/chart.png","size":"${chart.size}","mode":420,"permissions":"-rw-r--r--","owner":"root","group":"root","modifiedTime":"2026-12-17T06:52:52.528553155Z"},{"name":"cache","type":"FILE_TYPE_DIRECTORY","path":"/home/user/out/cache","permissions":"drwxr-xr-x"}]}"""
                     }
                     else->error("Unexpected sandbox path "+r.url.encodedPath)
                 }

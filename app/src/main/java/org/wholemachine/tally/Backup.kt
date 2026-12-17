@@ -47,6 +47,7 @@ import java.util.concurrent.TimeUnit
 // Runs first in TallyApp.onCreate, before anything opens the tape. Never throws.
 fun applyPendingRestore(app:TallyApp){
     try{
+        val started=System.currentTimeMillis()
         val keeper=CopyKeeper(app.copyPlaces())
         val outcome=try{keeper.applyPending()}catch(_:Throwable){"stuck"}
         Thread({
@@ -62,6 +63,21 @@ fun applyPendingRestore(app:TallyApp){
                 runCatching{
                     for(book in app.getSharedPreferences("browser-cleanup",Context.MODE_PRIVATE).all.keys)
                         app.browsers.pending(book)?.let{app.browsers.enqueue(it,true)}
+                }
+                // An E2B session whose closure wasn't confirmed, like a Kernel session: this phone's own.
+                runCatching{
+                    val desk=WorkshopSessions(app)
+                    for(book in app.getSharedPreferences("workshop-cleanup",Context.MODE_PRIVATE).all.keys)
+                        desk.pending(book)?.let{desk.enqueue(it,true)}
+                }
+                // A reply that was waiting to come back lost its work with the restart and doesn't return
+                // by itself. It pauses, so its letter says so and Answer now still works.
+                runCatching{
+                    for(e in app.tape.library())runCatching{
+                        app.tape.load(e.id).cancelledReturn(started)?.let{turn->
+                            if(app.tape.pauseReturn(e.id,turn))Unattended.forget(app,"post/$turn")
+                        }
+                    }
                 }
                 runCatching{app.changed()}
             }
@@ -79,6 +95,9 @@ fun applyPendingRestore(app:TallyApp){
         },1200)
     }catch(_:Throwable){}
 }
+
+// The letter whose return the restart cancelled: still waiting on a live pause from before this process began.
+fun LetterBook.cancelledReturn(since:Long):String?=resting?.takeIf{e->e.pause?.let{it.live && it.at<since}==true}?.id
 
 // The Settings row: when this phone last saved a verified copy.
 @Composable fun lastCopyNote(app:TallyApp):String{

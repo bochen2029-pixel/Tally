@@ -2,9 +2,9 @@
 
 **Write to an AI today, pick up the conversation tomorrow, and see which earlier letters came back.** Tally keeps each correspondence in SQLite on your Android phone. You choose the voice, decide what stays in context and can look at the exact text before you send it.
 
-**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.12.1/Tally-0.12.1.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.12.1/Tally-0.12.1.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.12.1)
+**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.12.2/Tally-0.12.2.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.12.2/Tally-0.12.2.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.12.2)
 
-Android 8 or newer · Version 0.12.1 · MIT-licensed source
+Android 8 or newer · Version 0.12.2 · MIT-licensed source
 
 | A voice of your own | A remembered detail | Room for quiet |
 | :---: | :---: | :---: |
@@ -20,6 +20,10 @@ Android 8 or newer · Version 0.12.1 · MIT-licensed source
 </details>
 
 *Screenshots from the Android emulator use fictional conversations and simulated provider replies.*
+
+## New in 0.12.2
+
+**Twenty fixes from a functional review of the 0.11 features.** A short note is never answered hours later, and a held letter by post comes in the morning. The tally reads bets and their dates better, a restore pauses a waiting letter instead of leaving it stuck, the bound volume keeps each letter’s lines and dates, the Lit window shows smoke while a reply is written, and the workshop’s Run again starts clean. The [release notes](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.12.2) list every fix.
 
 ## New in 0.12.1
 
@@ -116,7 +120,7 @@ The [illustrated phone guide](docs/Tally-Phone-Guide.pdf) covers providers and w
 
 ## Start on your phone
 
-1. Download **Tally-0.12.1.apk** or extract it from **Tally-0.12.1.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
+1. Download **Tally-0.12.2.apk** or extract it from **Tally-0.12.2.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
 2. Open the APK in Downloads. If Android asks, allow installation from that source and turn the permission off again afterward.
 3. Bring your own AI provider key. [Refuseless](https://docs.refuseless.com/quickstart) is the default. Tally connects directly from the phone using your account and credit. No personal VM, VPN or relay is required.
 

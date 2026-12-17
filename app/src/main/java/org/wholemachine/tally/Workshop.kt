@@ -73,6 +73,8 @@ class OutputFile(val name:String,val size:Long,val data:ByteArray?,val note:Stri
     val text get()=data?.takeIf{ext in setOf("csv","txt","md","json","svg")}?.let(::utf8)
 }
 fun sizeLabel(n:Long)=when{n<=0->"";n<1024->"$n bytes";n<1048576->"${n/1024} KB";else->String.format(Locale.US,"%.1f MB",n/1048576.0)}
+// The Output panel keeps about 200,000 characters. One chunk, such as a printed table, can be megabytes.
+fun fitOutput(text:String,logged:Int)=text.take((200_001-logged).coerceAtLeast(0))
 
 class WorkshopModel(application:Application):AndroidViewModel(application){
     private val app=application as TallyApp
@@ -252,9 +254,9 @@ class WorkshopModel(application:Application):AndroidViewModel(application){
     fun rerun(){
         val l=lease?:return
         if(!idle || box==null || code.isBlank() || code.length>MAX_CODE || !app.allows(Module.WORKSHOP))return
-        work=viewModelScope.launch{perform(l)}
+        work=viewModelScope.launch{perform(l,again=true)}
     }
-    private suspend fun perform(l:WorkshopLease){
+    private suspend fun perform(l:WorkshopLease,again:Boolean=false){
         val e2b=api?:return
         val b=box?:return
         val script=code
@@ -265,6 +267,8 @@ class WorkshopModel(application:Application):AndroidViewModel(application){
         val facts=RunFacts(l.id,task.trim(),script,origin?.ran(script),inputName,text,sessionMinutes,opened,System.currentTimeMillis(),from)
         ran=facts
         try{
+            // Run again starts from empty input and output folders, as a new computer would.
+            if(again){busy="Clearing the last run’s files…";withContext(Dispatchers.IO){e2b.clear(b,(l.until-System.currentTimeMillis())/1000)}}
             if(data.isNotEmpty()){busy="Sending your input…";withContext(Dispatchers.IO){e2b.upload(b,target,data)}}
             busy="Running…"
             channelFlow<RunLine>{e2b.execute(b,script,(l.until-System.currentTimeMillis())/1000){trySend(it)}}
@@ -293,7 +297,7 @@ class WorkshopModel(application:Application):AndroidViewModel(application){
             return
         }
         if(logged>200_000)return
-        val text=hide(line.text,b)
+        val text=fitOutput(hide(line.text,b),logged)
         val last=lines.lastOrNull()
         if(last!=null && last.kind==line.kind && (line.kind=="out" || line.kind=="err"))lines[lines.lastIndex]=RunLine(last.kind,last.text+text)
         else lines.add(RunLine(line.kind,text))
@@ -488,6 +492,14 @@ private class SaveOutput:ActivityResultContract<OutputFile,Uri?>(){
     var shown by remember{mutableStateOf<OutputFile?>(null)}
     val session=model.lease
     val idle=model.idle
+    // Locking the phone ends the session and stops a draft, so the screen stays on while the workshop is busy.
+    // Otherwise the screen's own timeout would end a long run or draft that the owner is waiting for.
+    val view=LocalView.current
+    DisposableEffect(view,idle){
+        val before=view.keepScreenOn
+        if(!idle)view.keepScreenOn=true
+        onDispose{view.keepScreenOn=before}
+    }
     LaunchedEffect(id){
         val invite=vm.workshopInvite
         vm.workshopInvite=null

@@ -78,7 +78,8 @@ class MainActivity:ComponentActivity() {
         if(vm.app.meeting.value.session?.brief?.plan?.maySpeak==true)MeetingService.send(vm.app,MeetingService.MUTE)
         super.onPause()
     }
-    override fun onStop() { vm.stopReading();vm.flush(); super.onStop() }
+    // Leaving from any page, not just chat, brings the lit window up to date (an Agenda change, a removed key).
+    override fun onStop() { vm.stopReading();vm.flush();refreshWidgets(vm.app); super.onStop() }
 }
 
 val Ink @Composable get() = MaterialTheme.colorScheme.onBackground

@@ -32,13 +32,15 @@ fun Exchange.volumeTime(zone:ZoneId=ZoneId.systemDefault()):ZonedDateTime? {
 // Completed letters only. Waiting, unanswered, failed and set-aside turns stay out,
 // and so do exchanges marked Exclude in Memory unless the writer asks for them.
 fun LetterBook.volumeLetters(o:VolumeOptions,now:Long=System.currentTimeMillis(),zone:ZoneId=ZoneId.systemDefault()):List<Exchange> {
-    val from=when(o.range){
-        VolumeRange.ALL -> Long.MIN_VALUE
-        VolumeRange.YEAR -> Instant.ofEpochMilli(now).atZone(zone).toLocalDate().withDayOfYear(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        VolumeRange.RECENT -> now-30L*86_400_000L
-        VolumeRange.SINCE -> LocalDate.ofEpochDay(o.sinceDay).atStartOfDay(zone).toInstant().toEpochMilli()
+    val from=if(o.range==VolumeRange.RECENT)now-30L*86_400_000L else Long.MIN_VALUE
+    // This year and From a date go by the day a letter is dated on its own clock, the day its heading prints.
+    val first=when(o.range){
+        VolumeRange.YEAR -> Instant.ofEpochMilli(now).atZone(zone).toLocalDate().withDayOfYear(1)
+        VolumeRange.SINCE -> LocalDate.ofEpochDay(o.sinceDay)
+        else -> null
     }
     return letters.filter{ it.answer!=null && !it.abandoned && it.posted>=from &&
+        (first==null || it.volumeTime(zone)?.toLocalDate()?.let{day->day>=first}==true) &&
         (o.excluded || memory.marks[it.id]!=Marking.EXCLUDE) }
 }
 
@@ -68,6 +70,20 @@ fun volumeFileName(name:String,now:Long,zone:ZoneId=ZoneId.systemDefault()):Stri
 
 internal fun volumeText(s:String)=s.replace("\r\n","\n").replace('\r','\n').replace(Regex("\n{3,}"),"\n\n").trimStart('\n').trimEnd()
 
+// A letter's lines in Markdown read as they do in chat: every line break is kept, and a mark that would
+// start a heading, a quote or a code block, or make a heading of the line above, is escaped.
+private val markdownOpening=Regex("""^( {0,3})(#{1,6}(?=[ \t]|$)|>|`{3,}|~{3,}|=+[ \t]*$|-+[ \t]*$)""")
+internal fun volumeMarkdownLines(text:String):List<String> {
+    val lines=text.split('\n')
+    return lines.mapIndexed{i,line->
+        val kept=markdownOpening.replace(line){m->
+            val (indent,mark)=m.destructured
+            indent+if(mark[0]=='`' || mark[0]=='~')mark.map{"\\$it"}.joinToString("") else "\\"+mark
+        }
+        if(line.isNotBlank() && lines.getOrNull(i+1)?.isNotBlank()==true)"$kept  " else kept
+    }
+}
+
 // The same letters as the PDF, as plain Markdown. Replies read as they do in chat.
 fun writeVolumeMarkdown(book:LetterBook,o:VolumeOptions,version:String,now:Long,out:Appendable,zone:ZoneId=ZoneId.systemDefault()){
     val letters=book.volumeLetters(o,now,zone)
@@ -87,7 +103,7 @@ fun writeVolumeMarkdown(book:LetterBook,o:VolumeOptions,version:String,now:Long,
             val lines=buildList{
                 if(e.photo!=null)add("(Photo)")
                 if(e.photo!=null && words.isNotEmpty())add("")
-                if(words.isNotEmpty())addAll(words.split('\n'))
+                if(words.isNotEmpty())addAll(volumeMarkdownLines(words))
             }
             out.append('\n')
             for(line in lines)out.append(if(line.isBlank())">" else "> $line").append('\n')
@@ -95,7 +111,7 @@ fun writeVolumeMarkdown(book:LetterBook,o:VolumeOptions,version:String,now:Long,
         out.append("\n**").append(name).append("**")
         if(at!=null)out.append(" · ").append(at.format(volumeClock))
         if(e.outgoing)out.append(if(isErrand(e.id))" · Errand" else " · Revisited")
-        out.append("\n\n").append(book.replies.forReader(volumeText(e.answer.orEmpty()))).append('\n')
+        out.append("\n\n").append(volumeMarkdownLines(book.replies.forReader(volumeText(e.answer.orEmpty()))).joinToString("\n")).append('\n')
     }
     out.append("\n---\n\n*").append(volumeColophon(version,now,letters,zone)).append("*\n")
 }

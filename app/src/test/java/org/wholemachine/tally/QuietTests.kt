@@ -122,6 +122,22 @@ class QuietTests {
         assertEquals(0,none.used(at(2027,1,5,9),zone))
     }
 
+    // A spent budget holds work to midnight, but a letter by post keeps its night rule and comes at 8 AM;
+    // the held list then shows that time.
+    @Test fun aLetterByPostHeldToMidnightComesInTheMorning(){
+        val b=book()
+        b.configure(QuietPlan(limit=1))
+        assertTrue(b.ask("first","",at(2027,1,5,14),zone).ok)
+        val held=b.ask("post","post/t1",at(2027,1,5,15),zone)
+        assertEquals(at(2027,1,6,0),held.at)
+        val morning=morningAfter(held.at,zone)
+        assertEquals(at(2027,1,6,8),morning)
+        b.retime("post/t1",morning)
+        assertEquals(morning,b.held().single().at)
+        // A time already outside the night stays as it is.
+        assertEquals(at(2027,1,6,9),morningAfter(at(2027,1,6,9),zone))
+    }
+
     @Test fun heldListKeepsTheLastSix(){
         val b=book()
         b.configure(QuietPlan(limit=0))

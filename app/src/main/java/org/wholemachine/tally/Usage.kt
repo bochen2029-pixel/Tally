@@ -36,6 +36,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 fun usageMeter(app:TallyApp):Interceptor=Interceptor{chain->
     val request=chain.request()
     val call=try{UsageMeter.open(request)}catch(_:Throwable){null}
+    // A reply that starts writing sends up the lit window's smoke now, not at the next refresh.
+    if(call?.kind=="letters")refreshWidgets(app)
     val response=try{chain.proceed(request)}catch(e:Throwable){
         if(call!=null)try{UsageMeter.settle(app,call,!chain.call().isCanceled())}catch(_:Throwable){}
         throw e

@@ -81,17 +81,41 @@ fun wagerTell(w:Wager,s:WagerScore):String{
 
 private val betInDraft=Regex("""\b(?:i bet|i'll bet|i will bet|i'd bet|bet you|wanna bet|want to bet|my money's on|my money is on)\b""",RegexOption.IGNORE_CASE)
 private val betInReply=Regex("""\b(?:(?:i'll bet|i will bet|i'd bet|i bet|bet you|my money's on|my money is on)\b|wager)""",RegexOption.IGNORE_CASE)
-private val betSentenceEnd=Regex("""(?<=[.!?…])\s+|\s*\n\s*""")
+private val betSentenceEnd=Regex("""(?<=[.!?…])\s+|(?<=[.!?…]["”')])\s+|\s*\n\s*""")
 private fun betQuotes(s:String)=s.replace('’','\'').replace('‘','\'')
-private fun betSentence(text:String,bets:Regex):String?=
-    betQuotes(text).split(betSentenceEnd).map{it.trim()}.firstOrNull{it.length in 6..WAGER_CLAIM && bets.containsMatchIn(it)}
+private val betQuoted=Regex("“[^”]*”|\"[^\"]*\"")
+// "I bet!" agrees and "I bet you're tired" sympathizes. Neither is a wager unless it names a later day or what will happen.
+private const val BET_STATE="""(?:you(?:'re| are| were| must|'ve| have been|'d| had)|(?:that|it)(?:'s| is| was| must))\b"""
+private val betAgree=Regex("""^(?:(?:oh|ha|haha|well|yes|yeah|right)\b[,.!]*\s+)*i(?:'ll|'d| would)? bet(?:\s+you)?[\s.!?…]*$""",RegexOption.IGNORE_CASE)
+private val betState=Regex("""\bbet\s+(?:that\s+)?$BET_STATE|^$BET_STATE[^.!?…]*\bi(?:'ll|'d| would)? bet[\s.!?…]*$""",RegexOption.IGNORE_CASE)
+private val betAhead=Regex("""\b(?:will|won't|going to|gonna|can't|cannot|shall)\b|'ll\b(?!\s+bet)""",RegexOption.IGNORE_CASE)
+private val betWord=Regex("""\bbet\b|wager""",RegexOption.IGNORE_CASE)
+private fun betIdle(s:String)=betAgree.matches(s) || (betState.containsMatchIn(s) && !betAhead.containsMatchIn(s) &&
+    betWord.findAll(s).count()==1 && LocalDate.now().let{today->wagerDate(s,today).let{it==null || !it.isAfter(today)}})
+private fun betSentence(text:String,bets:Regex):String?{
+    val t=betQuotes(text)
+    // A bet in double quotation marks is someone else's words, even when the quotation runs over several sentences.
+    val own=betQuoted.replace(t){" ".repeat(it.value.length)}
+    var from=0
+    for(cut in betSentenceEnd.findAll(t).map{it.range}+sequenceOf(t.length..t.length)){
+        val s=t.substring(from,cut.first).trim()
+        val mine=own.substring(from,cut.first).trim()
+        if(s.length in 6..WAGER_CLAIM && bets.containsMatchIn(mine) && !betIdle(mine))return s
+        from=cut.last+1
+    }
+    return null
+}
 // The sentence of a draft that makes a bet, or null.
 fun draftBet(text:String)=if(text.isBlank() || text.length>4000)null else betSentence(text,betInDraft)
 // The sentence of a reply that makes or mentions a bet, or null.
 fun replyBet(text:String)=if(text.isBlank() || text.length>40000)null else betSentence(text,betInReply)
 
+// "You" after the bet is the other party only before a stake or the claim's own subject: "I bet you a coffee it
+// rains", "I bet you the ice holds". In "I bet you can't" it is the claim's subject and stays with the claim.
+private val betYou="""(?:\s+you(?=\s*[,:]|\s+(?:(?:the|a|an|it|that|this|these|those|there|he|she|they|we|i|you|my|your|his|her|its|our|their|"""+
+    """someone|somebody|nobody|no|every|everyone|some|anything|good|money|one|two|five|ten|twenty)\b|(?-i:[A-Z])|[\d${'$'}£€])))?"""
 private val betLead=Regex("""^(?:(?:oh|ha|haha|well|ok|okay|look|honestly|fine|alright|so|and|but|then|still|anyway|right|yes|no)\b[,.!]*\s+)*"""+
-    """(?:(?:i(?:'ll| will|'d| would)?\s+)?(?:bet|wager)|wanna bet|want to bet|my money(?:'s| is) on)(?:\s+you)?"""+
+    """(?:(?:i(?:'ll| will|'d| would)?\s+)?(?:bet|wager)|wanna bet|want to bet|my money(?:'s| is) on)"""+betYou+
     """(?:\s+(?:anything|good money|money|(?:a|an|one|two|five|ten|twenty|\d+)\s+(?:coffees?|beers?|pints?|drinks?|dinner|lunch|poem|sonnet|limerick|haiku|letter|fiver|tenner|quid|pounds?|dollars?|euros?|bucks?|cookies?)|[${'$'}£€]\d+))?"""+
     """(?:\s+on\s+it)?[,:]?\s+""",RegexOption.IGNORE_CASE)
 private val betThat=Regex("""^[Tt]hat\s+(?=(?:(?:the|it|a|an|we|you|i|my|your|our|there|they|he|she|his|her|their|this|someone|somebody|nobody|no|every|everyone|all|some)\b|[A-Z]))""")
@@ -115,7 +139,7 @@ private val dueEndOf=Regex("""\bend\s+of\s+(?:the\s+|this\s+)?(next\s+)?(week|mo
 private val dueHoliday=Regex("""\b(?:(by|before|on|for|until|till|at|over)\s+)?(christmas eve|christmas|xmas|new year'?s eve|new year'?s day|new year'?s|new year|halloween|valentine'?s(?:\s+day)?)\b""")
 private val dueMonth=Regex("""\b(by|before|in|during|until|till|(?:the\s+)?end\s+of|(?:the\s+)?(?:start|beginning)\s+of)\s+$DUE_MONTH\b""")
 private val dueWeekday=Regex("""\b(?:(by|before|on|until|till|this|next|coming)\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?\b""")
-private val dueWeekend=Regex("""\bweekend\b""")
+private val dueWeekend=Regex("""\b(next\s+)?weekend\b""")
 private val dueDayAfter=Regex("""\bday\s+after\s+tomorrow\b""")
 private val dueTomorrow=Regex("""\btomorrow\b""")
 private val dueToday=Regex("""\b(?:today|tonight|this\s+(?:morning|afternoon|evening)|end\s+of\s+(?:the\s+)?day)\b""")
@@ -176,10 +200,19 @@ fun wagerDate(text:String,today:LocalDate):LocalDate?{
         ?: (if(dueDayAfter.containsMatchIn(t))today.plusDays(2) else null)
         ?: (if(dueTomorrow.containsMatchIn(t))today.plusDays(1) else null)
         ?: dueWeekday.find(t)?.let{m->
-            val day=today.with(TemporalAdjusters.next(DayOfWeek.valueOf(m.groupValues[2].uppercase(Locale.ROOT))))
+            val named=DayOfWeek.valueOf(m.groupValues[2].uppercase(Locale.ROOT))
+            // "Next Friday" is the Friday of next week, never tomorrow. "This Friday" said on a Friday is today.
+            val day=when(m.groupValues[1]){
+                "next"->today.with(TemporalAdjusters.next(DayOfWeek.MONDAY)).with(TemporalAdjusters.nextOrSame(named))
+                "this"->today.with(TemporalAdjusters.nextOrSame(named))
+                else->today.with(TemporalAdjusters.next(named))
+            }
             if(m.groupValues[1]=="before")day.minusDays(1) else day
         }
-        ?: (if(dueWeekend.containsMatchIn(t))today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)) else null)
+        ?: dueWeekend.find(t)?.let{m->
+            (if(m.groupValues[1].isEmpty())today else today.with(TemporalAdjusters.next(DayOfWeek.MONDAY)))
+                .with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+        }
         ?: (if(dueToday.containsMatchIn(t))today else null)
         ?: dueNextSpan.find(t)?.let{m->
             val ahead=m.groupValues[1]=="next"

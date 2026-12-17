@@ -16,7 +16,8 @@ class TurnTaking(private val app:TallyApp) {
     private val pilot=Transport(app.client.newBuilder().callTimeout(10,TimeUnit.SECONDS).build())
     fun cancel(){stopped=true;pilot.stop();reader?.cancel()}
 
-    fun choose(book:LetterBook,text:String,secret:ChatAccount,later:Boolean=book.replies.later && app.allows(Module.LATER)):Pause? {
+    // Later is offered only for a letter the local gate admits (considered, ByPost.kt): long or reflective, no urgent words.
+    fun choose(book:LetterBook,text:String,secret:ChatAccount,later:Boolean=app.allows(Module.LATER) && book.considered(text)):Pause? {
         if(stopped || !app.allows(Module.TURNS))return null
         val evidence=timingEvidence(book,text)
         val response=runCatching{pilot.receive(timingFrame(book,evidence,later),secret){}}.getOrNull() ?:return null
@@ -104,8 +105,12 @@ object Delayed {
             if(post){
                 val allowance=Unattended.askFor(app,"post","post/$turn",now)
                 if(!allowance.ok){
-                    if(Unattended.plan(app).limit!=0 && db.moveReturn(id,turn,allowance.at))
-                        schedule(app,id,turn,allowance.at,later=true,replace=true)
+                    // A letter by post keeps its own night rule: held to midnight by the budget, or to quiet
+                    // hours that end before 8 AM, it comes in the morning, not with a sound in the night.
+                    val at=morningAfter(allowance.at)
+                    if(at!=allowance.at)Unattended.retime(app,"post/$turn",at)
+                    if(Unattended.plan(app).limit!=0 && db.moveReturn(id,turn,at))
+                        schedule(app,id,turn,at,later=true,replace=true)
                     else{
                         db.pauseReturn(id,turn)
                         // Paused, it has no new time on the Quiet hours page.

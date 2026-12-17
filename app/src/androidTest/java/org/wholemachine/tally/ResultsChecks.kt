@@ -168,6 +168,49 @@ class ResultsChecks {
         assertEquals(1,server.created)
     }
 
+    // Run again in the same session empties /home/user/input and /home/user/out first, so the first run's
+    // chart and input can't pass for the second run's, on the page or in a kept result.
+    @Test fun runAgainKeepsOnlyItsOwnFiles(){
+        val model=vm
+        val id=prepare(model)
+        val server=E2bServer()
+        app.e2bServer=server
+        WorkshopSessions(app).change(id,"e2b_fixture")
+        ui.runOnIdle{model.openWorkshop(null)}
+        visible("E2B · Key saved")
+        val desk=bench
+        ui.onNodeWithTag("workshop-task").performTextReplacement("chart my running times")
+        ui.onNodeWithTag("workshop-input").performTextReplacement("day,minutes\nMon,31\nTue,29")
+        tap("Draft code")
+        await{desk.code.contains("plt.savefig") && desk.idle}
+        tap("Review and run")
+        tap("Run")
+        await{desk.finished && desk.idle}
+        assertEquals(listOf("chart.png"),desk.files.map{it.name})
+        val before=app.callsByDestination.size
+        // The second run has no input and saves nothing.
+        ui.onNodeWithTag("workshop-input").performTextReplacement("")
+        ui.onNodeWithTag("workshop-code").performTextReplacement("print('Second look')")
+        tap("Run again")
+        await{server.executed==2 && desk.finished && desk.idle}
+        assertEquals(1,server.cleared)
+        assertEquals("print('Second look')",server.ran)
+        // Cleared first, then the run and the listing. No upload, and no chart to fetch again.
+        assertEquals(listOf("sandbox.e2b.app/execute","sandbox.e2b.app/execute","sandbox.e2b.app/filesystem.Filesystem/ListDir"),
+            app.callsByDestination.drop(before).filter{"e2b.app" in it})
+        assertEquals(1,server.fetched)
+        assertFalse(desk.files.any{it.name=="chart.png"})
+        tap("Keep this result")
+        await{desk.kept.isNotEmpty()}
+        val prov=Json.parseToJsonElement(File(app.filesDir,"$RESULTS_DIR/${desk.kept}/provenance.json").readText()).jsonObject
+        assertFalse(prov["files"]!!.jsonArray.any{it.jsonObject.text("name")=="chart.png"})
+        assertEquals(JsonNull,prov["input"])
+        assertEquals(sha256Hex("print('Second look')".toByteArray()),prov.text("code","sha256"))
+        tap("End session")
+        await{server.killed==1 && desk.lease==null && desk.idle}
+        assertEquals(1,server.created)
+    }
+
     @Test fun monthlyLimitRefusesARun(){
         val model=vm
         val id=prepare(model)

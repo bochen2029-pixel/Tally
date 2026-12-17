@@ -110,6 +110,22 @@ class LaterTests {
         assertEquals(TurnPath.NORMAL,turnPath(held,invited,later=true))
     }
 
+    @Test fun aShortOrUrgentLetterIsNeverOfferedLater(){
+        // These reach the timing decision by the ordinary rules (no question, no request), but the local gate turns
+        // them away, so TurnTaking.choose doesn't offer a later reply and a "later" answer falls back to a reply.
+        val evening=at(2027,1,5,21)
+        for(text in listOf("Not urgent at all, but I finished the quilt for my sister’s baby. Forty squares, every one a different blue.",
+            "Right now the snow is coming down over the harbor, and I wanted you to know.",
+            "I keep thinking about the lake.")){
+            assertEquals(text,TurnPath.ASK,turnPath(profile,text,later=true))
+            val offered=profile.considered(text)
+            assertFalse(text,offered)
+            assertFalse(timingFrame(profile,timingEvidence(profile,text),later=offered).prompt.contains("\"later\""))
+            assertNull(parsePause("""{"action":"later","hours":3}""",evening,later=offered,zone=zone))
+        }
+        assertTrue(profile.considered("What do you make of it? Take your time."))
+    }
+
     @Test fun theTimingRequestOffersLaterOnlyWhenOn(){
         val state=timingEvidence(profile,"A long letter.")
         val plain=timingFrame(profile,state)

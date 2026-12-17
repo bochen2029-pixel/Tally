@@ -21,7 +21,7 @@ import kotlin.math.*
 // Lane: the lit window. Home-screen widget. Called from TallyApp.changed(); must be cheap.
 // The cabin window is lit when the newest letter in the current profile arrived after its
 // owner last looked at the chat. Smoke rises while something is on its way: a reply being
-// written or waiting out a pause, a sealed Go move, or a planned return in the agenda.
+// written or waiting out a pause, a sealed Go move, a planned return in the agenda or an errand.
 // Requests coalesce on one background thread, at most once every two seconds.
 fun refreshWidgets(app:TallyApp){
     try{ LitLamp.request(app) }catch(_:Throwable){}
@@ -56,7 +56,10 @@ fun windowState(app:TallyApp,now:Long=System.currentTimeMillis()):WindowState{
     // is never sent automatically, and a letter by post waits only while Letters by post is on.
     val resting=pause!=null && pause.live && app.allows(Module.TURNS) && now<=pause.due+pause.grace &&
         (pause.move!=Move.LATER || app.allows(Module.LATER))
-    val writing=resting || app.delayedTurn.value!=null || lettersInFlight(now)
+    // A letter request is this reply only while an exchange is open here: another profile's errand,
+    // a specialist's answer or a meeting call is not. Usage.kt asks for a refresh as one starts.
+    val writing=resting || app.delayedTurn.value!=null ||
+        ((tail?.second=="ask" || tail?.second=="retry") && lettersInFlight(now))
     val game=if(!app.allows(Module.GO))null else runCatching{
         db.rawQuery("SELECT id,revision,body FROM go_games WHERE book=? AND active=1 LIMIT 1",arrayOf(book)).use{c->
             if(c.moveToFirst())GoGame.read(book,c.getString(0),c.getInt(1),c.getString(2)) else null
@@ -66,15 +69,19 @@ fun windowState(app:TallyApp,now:Long=System.currentTimeMillis()):WindowState{
     val moving=when(game?.phase){GoPhase.SEALED,GoPhase.ASKING,GoPhase.READY->true;else->false}
     val planned=app.allows(Module.SCHEDULE) && app.allows(Module.FIRST) &&
         text("SELECT 1 FROM agenda WHERE book=? AND mode='wake' AND state='open' LIMIT 1",book)!=null
+    // An errand writes back like a Write first letter, while errands are on for this profile (ErrandWork.kt).
+    val errand=app.allows(Module.ERRANDS) && text("SELECT v FROM local WHERE k=?","option/errands/$book")=="1" &&
+        runCatching{text("SELECT 1 FROM errands WHERE book=? AND state IN ('planned','running','ready') LIMIT 1",book)}.getOrNull()!=null
     val line=when{
         letter->"A letter is waiting"
         yourMove->"Your move"
         writing->"$name is writing"
         moving->"A move is on its way"
-        planned->"$name plans to write"
+        planned || errand->"$name plans to write"
         else->"All quiet"
     }
-    return WindowState(letter,writing || moving || planned,line,name,if(yourMove)book else null)
+    // The tap opens the Go board only when the line reads Your move. A waiting letter opens Tally.
+    return WindowState(letter,writing || moving || planned || errand,line,name,if(yourMove && !letter)book else null)
 }
 
 // One widget, resizable from 2×2 to 4×2 and beyond. The scene is drawn for the size the launcher reports.

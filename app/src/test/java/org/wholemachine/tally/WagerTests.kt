@@ -48,6 +48,20 @@ class WagerTests {
         assertEquals(LocalDate.of(2027,12,24),wagerDue("before Christmas",LocalDate.of(2026,12,25)))
     }
 
+    @Test fun nextFridayIsNotTomorrow(){
+        // On a Thursday, "next Friday" is the Friday of next week; "this Friday" and "by Friday" are tomorrow.
+        assertEquals(LocalDate.of(2026,12,25),due("I bet he answers next Friday"))
+        assertEquals(LocalDate.of(2026,12,18),due("I bet he answers this Friday"))
+        assertEquals(LocalDate.of(2026,12,21),due("by next Monday"))
+        assertEquals(LocalDate.of(2026,12,26),due("I bet it snows next weekend"))
+        assertEquals(LocalDate.of(2026,12,19),due("this weekend"))
+        // "This Friday" said on a Friday is today. "By Friday" still means the next one.
+        val friday=LocalDate.of(2026,12,18)
+        assertEquals(friday,wagerDue("I bet he calls this Friday",friday))
+        assertEquals(LocalDate.of(2026,12,25),wagerDue("by Friday",friday))
+        assertEquals(LocalDate.of(2026,12,26),wagerDue("next weekend",LocalDate.of(2026,12,19)))
+    }
+
     @Test fun betsInWords(){
         assertEquals("I bet it snows before Christmas.",draftBet("Ha. I bet it snows before Christmas."))
         assertEquals("Wanna bet it rains tomorrow?",draftBet("Wanna bet it rains tomorrow?"))
@@ -73,6 +87,41 @@ class WagerTests {
         assertEquals("It'll snow before Friday",wagerClaim("It'll snow before Friday, I bet."))
         assertEquals("the ice holding",wagerClaim("My money's on the ice holding."))
         assertEquals("That's a wager I'd take",wagerClaim("That's a wager I'd take."))
+    }
+
+    @Test fun youStaysWithTheClaim(){
+        assertEquals("you can't finish the book by Friday",wagerClaim("I bet you can't finish the book by Friday."))
+        assertEquals("you won't call him",wagerClaim("I’ll bet you won’t call him."))
+        assertEquals("you finishing first",wagerClaim("My money’s on you finishing first."))
+        // Before a stake or the claim's own subject, "you" is who the bet is with.
+        assertEquals("you can't finish it",wagerClaim("I bet you a coffee you can't finish it."))
+        assertEquals("the ice holds",wagerClaim("I bet you the ice holds."))
+        assertEquals("Paris wins",wagerClaim("I bet you Paris wins."))
+        assertEquals("it will snow",wagerClaim("I bet you, it will snow."))
+        assertEquals("it rains",wagerClaim("I bet you £5 it rains."))
+    }
+
+    @Test fun notEveryIBetIsAWager(){
+        assertNull(replyBet("That was a long drive. I bet you’re tired."))
+        assertNull(replyBet("I bet that was a long day."))
+        assertNull(replyBet("I’ll bet you’re right."))
+        assertNull(draftBet("Oh, I bet!"))
+        assertNull(draftBet("You must be exhausted, I bet."))
+        // A stake, a later day or what will happen still makes one.
+        assertEquals("I bet you a coffee you're wrong.",draftBet("I bet you a coffee you’re wrong."))
+        assertEquals("I bet you're going to love it by Christmas.",replyBet("I bet you’re going to love it by Christmas."))
+        assertEquals("I bet it's going to snow.",replyBet("I bet it’s going to snow."))
+    }
+
+    @Test fun quotedBetsAreSomeoneElses(){
+        assertNull(replyBet("You wrote “I bet it snows before Christmas.” We shall see."))
+        assertNull(replyBet("You wrote: “It was cold. I bet it snows before Christmas.” I hope so."))
+        assertNull(draftBet("My sister texted \"I bet you can't finish the book by Friday.\" Ha."))
+        // A closing quotation mark ends the sentence before the bet.
+        val own=draftBet("He said “no.” I bet it snows before Christmas.")
+        assertEquals("I bet it snows before Christmas.",own)
+        assertEquals("it snows before Christmas",wagerClaim(own!!))
+        assertEquals("I bet “Dune” wins the prize by March.",replyBet("I bet “Dune” wins the prize by March."))
     }
 
     private fun w(id:String,backer:String,state:String,settled:Long)=

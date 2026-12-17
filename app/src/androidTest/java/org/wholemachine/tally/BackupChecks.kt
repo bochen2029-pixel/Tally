@@ -120,7 +120,7 @@ class BackupChecks {
         val target=CopyKeeper(other)
         val refused=assertThrows(CopyProblem::class.java){bad.inputStream().use{target.stage(it,bad.length(),emptyMap()){_,_->}}}
         assertTrue(refused.human,refused.human.contains("tally.db"))
-        assertTrue(other.cache.listFiles().orEmpty().isEmpty())
+        assertTrue(other.cache.listFiles().orEmpty().isEmpty() && other.files.listFiles().orEmpty().isEmpty())
 
         // The other phone already has a profile, a photo and a preference.
         val earlier=Tape(app,File(other.databases,"tally.db").path)

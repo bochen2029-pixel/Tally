@@ -102,20 +102,22 @@ class QuietChecks {
         val calls=app.chatCalls
         assertTrue(Delayed.attempt(app,d.id,posted.id,due,Transport(app.client)){false})
         assertEquals(calls,app.chatCalls)
-        // The pause stays open with its time moved to the end of quiet hours, and its return is scheduled again.
+        // The pause stays open with its time moved to the end of quiet hours (kept out of the night like any
+        // letter by post), and its return is scheduled again.
+        val moved=morningAfter(end)
         val last=db.load(d.id).letters.last()
         assertEquals(posted.id,last.id)
         assertNull(last.answer)
         assertTrue(last.pause!!.live)
-        assertEquals(end,last.pause.due)
+        assertEquals(moved,last.pause.due)
         assertEquals(posted.pause.at,last.pause.at)
         waitFor{work(posted.id).any{it.state==WorkInfo.State.ENQUEUED}}
         val held=Unattended.held(app).first()
         assertEquals("post",held.kind)
-        assertEquals(end,held.at)
+        assertEquals(moved,held.at)
         assertTrue(held.why.startsWith("Quiet hours until"))
         // The chat line shows the new time, and Answer now still answers at once.
-        shows("Writing back · around "+aroundTime(end,System.currentTimeMillis()))
+        shows("Writing back · around "+aroundTime(moved,System.currentTimeMillis()))
         tap("Answer now")
         waitFor{free(d) && d.vm.book!!.letters.last().answer!=null}
         assertEquals(calls+1,app.chatCalls)

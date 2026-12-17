@@ -137,6 +137,11 @@ class QuietBook(private val get:(String)->String?,private val put:(String,String
         }
         a
     }
+    // A held request whose caller moved it later still (a letter by post kept out of the night) shows its real time.
+    fun retime(ref:String,at:Long)=synchronized(lock){
+        if(ref.isNotEmpty())held().takeIf{list->list.any{it.ref==ref}}?.let{list->
+            put(HELD,packHeld(list.map{if(it.ref==ref)it.copy(at=at) else it}))}
+    }
     // A request that went ahead after all (a Go move at its deadline) leaves the held list.
     fun forget(ref:String)=synchronized(lock){
         if(ref.isNotEmpty())held().takeIf{list->list.any{it.ref==ref}}?.let{list->put(HELD,packHeld(list.filterNot{it.ref==ref}))}
@@ -175,6 +180,7 @@ object Unattended {
     fun used(app:TallyApp,now:Long=System.currentTimeMillis())=QuietBook(app).used(now)
     fun held(app:TallyApp)=QuietBook(app).held()
     fun forget(app:TallyApp,ref:String){runCatching{QuietBook(app).forget(ref)}}
+    fun retime(app:TallyApp,ref:String,at:Long){runCatching{QuietBook(app).retime(ref,at)}}
     fun giveBack(app:TallyApp,now:Long){runCatching{QuietBook(app).giveBack(now)}}
     // Tally is on screen. A Go move asked for now answers a stone the owner just played, like the reply to a
     // letter they send, so it never asks.

@@ -1,8 +1,40 @@
 package org.wholemachine.tally
+import kotlinx.serialization.json.*
+import okhttp3.*
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.Base64
 class WorkshopTests {
+    // Run again's first call: one small run in the same interpreter empties both folders, or stops Run again.
+    @Test fun runAgainClearsTheFolders(){
+        val box=E2bBox("iwfixture7sandbox2b4q","envd-token",null)
+        val sent=mutableListOf<String>()
+        fun api(vararg reply:String)=E2bApi(OkHttpClient.Builder().addInterceptor{chain->
+            val r=chain.request()
+            assertEquals("https://sandbox.e2b.app/execute",r.url.toString())
+            assertEquals("49999",r.header("E2b-Sandbox-Port"))
+            sent+=Json.parseToJsonElement(Buffer().also{r.body!!.writeTo(it)}.readUtf8()).jsonObject["code"]!!.jsonPrimitive.content
+            Response.Builder().request(r).protocol(Protocol.HTTP_1_1).code(200).message("fixture")
+                .body(reply.joinToString("\n",postfix="\n").toResponseBody(null)).build()
+        }.build(),"e2b_fixture")
+        api("""{"type": "number_of_executions", "execution_count": 2}""","""{"type": "end_of_execution"}""").clear(box,60)
+        val code=sent.single()
+        assertTrue(code,code.contains("rmtree('/home/user/out',ignore_errors=True)") && code.contains("rmtree('/home/user/input',ignore_errors=True)"))
+        assertTrue(code,code.contains("raise OSError('not cleared')"))
+        // A folder that is still there, or a run cut short, stops Run again before the code runs.
+        assertThrows(RequestIssue::class.java){api("""{"type": "error", "name": "OSError", "value": "not cleared", "traceback": ""}""",
+            """{"type": "end_of_execution"}""").clear(box,60)}
+        assertThrows(RequestIssue::class.java){api("""{"type": "number_of_executions", "execution_count": 2}""").clear(box,60)}
+        assertEquals(3,sent.size)
+    }
+    // One stdout chunk can be megabytes (a printed table or the input echoed back). The panel keeps only the room left.
+    @Test fun oneLongChunkStaysWithinTheOutputLimit(){
+        assertEquals(200_001,fitOutput("x".repeat(5_000_000),0).length)
+        assertEquals(11,fitOutput("x".repeat(100),199_990).length)
+        assertEquals("Fastest day: Tue\n",fitOutput("Fastest day: Tue\n",1_000))
+    }
     @Test fun invitations(){
         assertEquals("",workshopInvitation("Open the workshop")?.task)
         assertEquals("chart my running times",workshopInvitation("Use the workshop to chart my running times.")?.task)

@@ -280,7 +280,7 @@ class CopyKeeper(val places:CopyPlaces){
 
     // ---- Restore ----
 
-    // Unpacks a copy into the cache and checks all of it: entry names, every hash,
+    // Unpacks a copy into a staging directory and checks all of it: entry names, every hash,
     // both databases, the tape chain and the schema. Nothing outside the staging
     // directory changes. Keys sealed on another phone are settled here.
     fun stage(input:InputStream,length:Long,phone:Map<String,String>,step:(String,Float)->Unit):CopyStaged{
@@ -522,14 +522,17 @@ class CopyKeeper(val places:CopyPlaces){
     fun sweep(){
         if(marker.exists())return
         ready.deleteRecursively()
-        places.cache.listFiles()?.filter{it.name.startsWith("copy-out-") || it.name.startsWith("restore-in-")}?.forEach{it.deleteRecursively()}
+        for(d in listOf(places.files,places.cache))
+            d.listFiles()?.filter{it.name.startsWith("copy-out-") || it.name.startsWith("restore-in-")}?.forEach{it.deleteRecursively()}
         old.deleteRecursively()
     }
     fun undoInfo():CopyUndo?{
         if(!File(before,"tally.db").isFile)return null
         val a=about(before) ?:return null
-        return CopyUndo(a.op,a.at,before.walkTopDown().filter{it.isFile}.sumOf{it.length()})
+        // A recording a copy without audio linked into the data in place stays when this goes, so it frees nothing.
+        return CopyUndo(a.op,a.at,before.walkTopDown().filter{it.isFile && !shared(it)}.sumOf{it.length()})
     }
+    private fun shared(f:File)=runCatching{android.system.Os.stat(f.path).st_nlink>1L}.getOrDefault(false)
     fun dropUndo(){if(!marker.exists())before.deleteRecursively()}
     fun lastStatus():Pair<String,Long>?=runCatching{
         val w=status.readText().trim().split(' ')
@@ -579,9 +582,11 @@ class CopyKeeper(val places:CopyPlaces){
 
     // ---- Helpers ----
 
+    // In app files, not the cache: Android deletes cache files when the phone runs low on space, and a
+    // checked copy waits here for Replace. sweep() clears what an interrupted run leaves behind.
     private fun fresh(prefix:String):File{
-        places.cache.listFiles()?.filter{it.name.startsWith("$prefix-")}?.forEach{it.deleteRecursively()}
-        return File(places.cache,prefix+"-"+UUID.randomUUID()).also{if(!it.mkdirs())throw CopyProblem("Tally couldn’t use its temporary storage.")}
+        places.files.listFiles()?.filter{it.name.startsWith("$prefix-")}?.forEach{it.deleteRecursively()}
+        return File(places.files,prefix+"-"+UUID.randomUUID()).also{if(!it.mkdirs())throw CopyProblem("Tally couldn’t use its temporary storage.")}
     }
     private fun entries(m:JsonObject):List<Listed> = try{
         m["entries"]!!.jsonArray.map{

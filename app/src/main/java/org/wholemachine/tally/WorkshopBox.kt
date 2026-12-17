@@ -32,6 +32,11 @@ private const val ENVD_PORT=49983
 private const val CODE_PORT=49999
 private const val LINE_LIMIT=16L*1024*1024
 private const val STREAM_LIMIT=48L*1024*1024
+// Run again empties both folders first (E2bApi.clear). The interpreter runs as root, like the code that wrote
+// the files, and nothing is assigned in the code's namespace. The last line reports a folder that is still there.
+private const val CLEAR_FOLDERS="__import__('shutil').rmtree('/home/user/out',ignore_errors=True)\n"+
+    "__import__('shutil').rmtree('/home/user/input',ignore_errors=True)\n"+
+    "if __import__('os').path.lexists('/home/user/out') or __import__('os').path.lexists('/home/user/input'):raise OSError('not cleared')"
 private val e2bJson="application/json".toMediaType()
 private val e2bOctet="application/octet-stream".toMediaType()
 private val envdUser="Basic "+Base64.getEncoder().encodeToString("user:".toByteArray())
@@ -240,6 +245,13 @@ class E2bApi(private val client:OkHttpClient,private val key:String){
             }
             if(!ended && !stopped)throw RequestIssue("The run ended before the temporary computer reported a finish.")
         }
+    }
+    // Before Run again: a separate small run removes the input and files an earlier run left, so the files
+    // that come back, and a kept result's provenance, belong to this run alone. E2B bills time, not calls.
+    fun clear(box:E2bBox,seconds:Long){
+        var failed=false
+        execute(box,CLEAR_FOLDERS,seconds){if(it.kind=="error")failed=true}
+        if(failed)throw RequestIssue("The last run’s files couldn’t be cleared. End the session and start a new one.")
     }
     fun list(box:E2bBox,dir:String):List<BoxEntry>{
         val body=buildJsonObject{put("path",dir);put("depth",1)}

@@ -53,6 +53,35 @@ class VolumeTests {
         assertTrue(all.contains("\n## Tuesday, December 15, 2026\n"))
     }
 
+    @Test fun dayRangesGoByTheDayEachLetterIsDated(){
+        // Home is Chicago. Tokyo at 8 AM on the 10th is 5 PM on the 9th there; Honolulu at 10 PM on the 9th is 2 AM on the 10th.
+        fun away(id:String,t:ZonedDateTime)=Exchange(id,"From the road.","Safe travels.",posted=t.toInstant().toEpochMilli(),offset=t.offset.id)
+        val tokyo=ZoneId.of("Asia/Tokyo")
+        val honolulu=ZoneId.of("Pacific/Honolulu")
+        val trip=book.copy(letters=listOf(away("tokyo",ZonedDateTime.of(2026,12,10,8,0,0,0,tokyo)),
+            away("honolulu",ZonedDateTime.of(2026,12,9,22,0,0,0,honolulu))))
+        val since=trip.volumeLetters(VolumeOptions(VolumeRange.SINCE,LocalDate.of(2026,12,10).toEpochDay()),now,zone)
+        assertEquals(listOf("tokyo"),since.map{it.id})
+        assertEquals("December 10, 2026",volumeSpan(since,zone))
+        val turn=book.copy(letters=listOf(away("tokyo",ZonedDateTime.of(2027,1,1,8,0,0,0,tokyo)),
+            away("honolulu",ZonedDateTime.of(2026,12,31,22,0,0,0,honolulu))))
+        val year=turn.volumeLetters(VolumeOptions(VolumeRange.YEAR),ZonedDateTime.of(2027,1,5,12,0,0,0,zone).toInstant().toEpochMilli(),zone)
+        assertEquals(listOf("tokyo"),year.map{it.id})
+        assertEquals("January 1, 2027",volumeSpan(year,zone))
+    }
+
+    @Test fun markdownKeepsEachLineAndLetterMarksStayText(){
+        val marked=book.copy(letters=listOf(Exchange("m","# Not a heading\n> Quoting you\nLine one\nLine two",
+            "## Notes from the dock\n> You said the lake froze.\nIt did.\n---\n* First\n* Second\n```",posted=at(14,21,4),offset="-06:00")))
+        val md=StringBuilder().also{writeVolumeMarkdown(marked,VolumeOptions(),"",now,it,zone)}.toString()
+        assertTrue(md.contains("\n> \\# Not a heading  \n> \\> Quoting you  \n> Line one  \n> Line two\n\n**Juniper** · 9:04 PM\n\n"))
+        assertTrue(md.contains("· 9:04 PM\n\n\\## Notes from the dock  \n\\> You said the lake froze.  \nIt did.  \n\\---  \n• First  \n• Second  \n\\`\\`\\`\n"))
+        assertFalse(md.lines().any{it.startsWith("## Notes") || it.startsWith("> You said") || it.startsWith("```")})
+        assertTrue(md.endsWith("\n\n---\n\n*Made on this phone with Tally on December 17, 2026. 2 letters.*\n"))
+        assertEquals(listOf("#hashtag  ","- a list stays a list"),volumeMarkdownLines("#hashtag\n- a list stays a list"))
+        assertEquals(listOf("Dear Tally,","","Yours,  ","B"),volumeMarkdownLines("Dear Tally,\n\nYours,\nB"))
+    }
+
     @Test fun fileNamesAndColophon(){
         assertEquals("Tally-2026-12-17",volumeFileName("Tally",now,zone))
         assertEquals("Tally-2026-12-17",volumeFileName("",now,zone))
