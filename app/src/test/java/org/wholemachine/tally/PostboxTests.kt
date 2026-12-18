@@ -220,22 +220,64 @@ class PostboxTests {
     }
 
     @Test fun onlyAPlainTextLetterCanWait(){
-        val all:(Module)->Boolean={true}
-        assertNull(postLaterBlock("Dear Tally, the frost came early this year.",false,false,allows=all))
-        assertTrue(postLaterBlock("Dear Tally",true,false,allows=all)!!.contains("photo"))
-        assertTrue(postLaterBlock("Dear Tally",false,true,allows=all)!!.contains("parts"))
-        assertNotNull(postLaterBlock("  ",false,false,allows=all))
+        assertNull(postLaterBlock("Dear Tally, the frost came early this year.",false,false))
+        assertTrue(postLaterBlock("Dear Tally",true,false)!!.contains("photo"))
+        assertTrue(postLaterBlock("Dear Tally",false,true)!!.contains("parts"))
+        assertNotNull(postLaterBlock("  ",false,false))
         // An enclosure waiting with the draft (lane enclose) makes it no plain text letter, like a photo.
-        assertTrue(postLaterBlock("Dear Tally, the notes are enclosed.",false,false,true,all)!!.contains("enclosure"))
-        // A draft that Send would open something else for says what.
-        for((draft,word) in listOf("Open example.org in Kernel" to "Kernel browser","Use the workshop to chart my running times" to "workshop",
-                "Ask a specialist: is this clause standard?" to "specialist","let’s play Go" to "Go board",
-                "What is on my calendar tomorrow?" to "records","Search the web for night trains in Austria" to "web search",
+        assertTrue(postLaterBlock("Dear Tally, the notes are enclosed.",false,false,true)!!.contains("enclosure"))
+        // A draft that Send would open something else for says what: the claim's own words (Features.claim), or a web
+        // request. A feature that is off claims nothing, so its phrase is a letter that can wait.
+        assertEquals("This draft would open the board, so it can’t be posted later.",
+            postLaterBlock("Let’s play on the board",false,false,claimed="open the board"))
+        assertNull(postLaterBlock("Let’s play on the board",false,false,claimed=null))
+        for((draft,word) in listOf("Search the web for night trains in Austria" to "web search",
                 "Read https://example.org/hours and summarize the page." to "web page"))
-            assertTrue(draft,postLaterBlock(draft,false,false,allows=all)?.contains(word)==true)
-        // With a feature switched off, Send treats its phrase as a letter, and so does Post it later.
-        assertNull(postLaterBlock("let’s play Go",false,false){it!=Module.GO})
-        assertNull(postLaterBlock("Open example.org in Kernel",false,false){it!=Module.BROWSER})
-        assertNull(postLaterBlock("What is on my calendar tomorrow?",false,false){it!=Module.RECORDS})
+            assertTrue(draft,postLaterBlock(draft,false,false)?.contains(word)==true)
+        // Photos, enclosures and parts come first, as before.
+        assertTrue(postLaterBlock("Let’s play on the board",true,false,claimed="open the board")!!.contains("photo"))
+    }
+
+    // Post now (PostStore.postNow) made the letter's time now and nothing more. A letter due earlier and held while
+    // its owner writes went first, so the one they asked for waited behind it, and the next try forgot the ask and
+    // waited for the writing too. Now the letter is marked asked: it goes first and keeps the mark until it posts.
+    @Test fun postNowGoesFirst(){
+        val t=at(2026,12,18,9)
+        val a=letter("a",t-hour,1)
+        val b=letter("b",t-30*minute,2)
+        val c=letter("c",t+24*hour,3)
+        assertEquals("a",nextToPost(listOf(c,b,a),t)?.id)
+        // Post now on b, as postNow does it.
+        val asked=b.copy(due=t,asked=true)
+        val list=listOf(a,asked,c)
+        assertEquals(listOf("b","a","c"),list.inPostOrder().map{it.id})
+        assertEquals("b",nextToPost(list,t)?.id)
+        assertNull(postHold(asked,list,t,true,true,null))
+        assertEquals(PostHold(POST_AFTER,t+10*minute),postHold(a,list,t,true,true,null))
+        assertNull(claimWaiting(list,"a",t))
+        val claimed=claimWaiting(list,"b",t)!!
+        assertTrue(claimed.first{it.id=="b"}.asked)
+        // Given back (an exchange opened just then) or left behind by a crash, it is still asked and still first.
+        val released=releaseWaiting(claimed,"b","Waiting.",t+5*minute)
+        assertTrue(released.first{it.id=="b"}.asked)
+        assertEquals("b",nextToPost(released,t+5*minute)?.id)
+        assertTrue(settleWaiting(claimed,emptySet()){false}.first{it.id=="b"}.asked)
+        // Post now on a letter whose time hasn't come puts it first too.
+        assertEquals("c",nextToPost(listOf(a,b,c.copy(due=t,asked=true)),t)?.id)
+        // The mark is stored, and a letter stored without it reads as before.
+        assertEquals(list,decodeOutbox(encodeOutbox(list)))
+        assertFalse(decodeOutbox("""[{"id":"a","text":"Hello","due":5,"created":1}]""").single().asked)
+    }
+
+    // SQLite joins half of an emoji to the next character (tapeText, Tape.kt). In the stored list that is the quote
+    // that ends the letter's words, so one draft with a broken emoji left every waiting letter in the profile unreadable.
+    @Test fun aBrokenEmojiCantSpoilTheStoredList(){
+        val high=Char(0xD83D).toString()
+        val face=high+Char(0xDE00)
+        val gap=Char(0xFFFD).toString()
+        val stored=encodeOutbox(listOf(Waiting("a","The lamp "+high,5L,1L),Waiting("b","Hi "+face,6L,2L)))
+        // Every surrogate left in the stored form is half of a whole pair, which SQLite keeps as it is.
+        assertEquals(stored,tapeText(stored))
+        assertEquals(listOf(Waiting("a","The lamp "+gap,5L,1L),Waiting("b","Hi "+face,6L,2L)),decodeOutbox(stored))
     }
 }

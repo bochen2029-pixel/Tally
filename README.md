@@ -2,9 +2,9 @@
 
 **Write to an AI today, pick up the conversation tomorrow, and see which earlier letters came back.** Tally keeps each correspondence in SQLite on your Android phone. You choose the voice, decide what stays in context and can look at the exact text before you send it.
 
-**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.13.0/Tally-0.13.0.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.13.0/Tally-0.13.0.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.13.0)
+**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.14.0/Tally-0.14.0.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.14.0/Tally-0.14.0.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.14.0)
 
-Android 8 or newer · Version 0.13.0 · MIT-licensed source
+Android 8 or newer · Version 0.14.0 · MIT-licensed source
 
 | A voice of your own | A remembered detail | Room for quiet |
 | :---: | :---: | :---: |
@@ -20,6 +20,17 @@ Android 8 or newer · Version 0.13.0 · MIT-licensed source
 </details>
 
 *Screenshots from the Android emulator use fictional conversations and simulated provider replies.*
+
+## New in 0.14.0
+
+**Tally’s world.** Tally only knows what reaches her in your letters, so each letter now carries a short note from the app about what is going on in this correspondence: the open Go game, bets due or settled, errands under way or delivered, a specialist being asked, the chapter you are in, On this day, a book you saved, letters waiting to be posted, how this letter came, the Write first letters she plans and quiet hours. News goes once, and what still stands goes with every letter. **Settings → Tally’s world** (the row takes the profile’s name) has a switch for each source and shows the note your next letter would carry.
+
+| Tally’s world | Around this letter |
+| :---: | :---: |
+| ![Settings → Tally’s world with a switch for each source and the note the next letter would carry](docs/screenshots/tallys-world.png) | ![View context with the note from the app around the letter in the message box](docs/screenshots/world-note.png) |
+| A switch for each source, and the note your next letter would carry. | View context shows the note around the letter. |
+
+**Every feature in its own files.** Go, the tally, errands, chapters, Post it later and the other optional features each say in their own files what they add to chat, Library and Settings, what they keep in a copy and what they tell Tally, and a test keeps each one out of the others’ files. **Keep a copy** restores a copy that holds a folder this version doesn’t know. On Android 12 and later, letters by post, letters posted later, Write first letters, Tally’s Go moves, errands and reminders arrive on time while the phone sleeps. Thirteen fixes from a functional review of the 0.13 features come with them. The [release notes](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.14.0) list every change. See the [phone guide](docs/Tally-Phone-Guide.pdf) on pages 107–110.
 
 ## New in 0.13.0
 
@@ -147,7 +158,7 @@ The [illustrated phone guide](docs/Tally-Phone-Guide.pdf) covers providers and w
 
 ## Start on your phone
 
-1. Download **Tally-0.13.0.apk** or extract it from **Tally-0.13.0.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
+1. Download **Tally-0.14.0.apk** or extract it from **Tally-0.14.0.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
 2. Open the APK in Downloads. If Android asks, allow installation from that source and turn the permission off again afterward.
 3. Bring your own AI provider key. [Refuseless](https://docs.refuseless.com/quickstart) is the default. Tally connects directly from the phone using your account and credit. No personal VM, VPN or relay is required.
 
@@ -197,7 +208,7 @@ Type **let’s play Go** in chat or say **Hey Tally, let’s play Go** in hands-
 - **Tally sees the board.** When the position has changed since she last saw it, the letter also carries a small picture of the board, drawn on the phone from the game record, never a screenshot: at the start, then at most once per position. Nothing appears in your message box and nothing asks to be confirmed. A photo of your own goes first, and the board waits for your next letter. Your letter then shows **Tally saw the board · move 12**. Tap it to see that position again. Earlier letters never send their picture again. If your provider or model refuses pictures, Tally sends that letter once more without it, shows no error, and sends no more pictures on that connection. Switch **Show Tally the board** off and on to let it try again.
 - **Switches.** The new-game screen and the sliders above the letters on the board hold **Tally follows the game in chat** and **Show Tally the board** for this profile. Both start on. While a game is open they add the note and, now and then, the picture to the input your provider bills for each letter. The only extra request is that single retry when a picture is refused.
 - For her moves, Tally gets the active profile prompt, board, move history, recent game notes and your last three exchanges through the selected chat provider. The phone supplies legal points and group liberties. The model chooses its own move, note and delay in one call. It can play immediately or choose any time up to **72 hours** from the start of its turn. Pending replies stay out of replay and SGF, and the board says about when one arrives. The app can request a move in the background. Each request can cost credit. Quiet hours and the daily budget can hold a move requested while Tally isn’t on screen, but never within 6 hours of the deadline.
-- Allow notifications for your turn. Android can delay work or alerts. With the board open, Tally is asked within seconds unless the move is held or the phone is offline. Check the board for a retry if a request failed or the provider changed. A retry costs another call and keeps the original deadline. If no valid reply is ready by the deadline, Tally loses on time. Your turns are untimed. Turning off **Correspondence Go** in Circuit breakers stops new requests and leaves the clock running.
+- Allow notifications for your turn. On Android 12 and later a move Tally sealed is played at its time, even while the phone sleeps. Battery saver can still delay it, and other Go alerts can come late. With the board open, Tally is asked within seconds unless the move is held or the phone is offline. Check the board for a retry if a request failed or the provider changed. A retry costs another call and keeps the original deadline. If no valid reply is ready by the deadline, Tally loses on time. Your turns are untimed. Turning off **Correspondence Go** in Circuit breakers stops new requests and leaves the clock running.
 - Surround opposing groups to capture them. No suicide or repeated board positions. After two passes, mark dead groups and choose **Accept count** or **Resume play**. Chinese area counts live stones and surrounded empty points. White adds 6.5. The app leaves disputed groups to you. The three dots let you take back a turn, including its reply, or resign.
 - Tap **#** for numbers or the curved arrow for replay. The history clock lists earlier games. Use **Save SGF** to export moves and public move notes, or **Open SGF for review** to replay locally. The reader accepts one UTF-8 line of play, up to 300 KB and 1,200 moves, on one of the three board sizes with 6.5 komi. It rejects handicaps, setup stones and branches. Imported games never initiate a model call. Export is a simplified game record, so keep your original file.
 
@@ -346,7 +357,7 @@ To see recall at work, select **Last 4**, mention a lantern garden, exchange fou
 | Dictation and audio replies | [Deepgram](https://developers.deepgram.com/) receives audio for Nova-3 transcription and text for Aura-2 Thalia speech. |
 | Optional checks | [TypeSafe JEV](https://docs.typesafe.ai/) receives inputs for the checks you enable. These can include transcripts, draft replies and relevant excerpts. Image lookup sends a JPEG and description when requested or for named shots with automatic lookup enabled. |
 | Local recording | **Meetings → MP3** saves a private recording on the device. Captions send room audio to Deepgram. Prompter adds a brief and selected transcript passages for your AI provider, with optional text checks by JEV. |
-| Agenda | Ordinary to-dos and dated reminders are local. **Write first** permits additional paid planning and check-in requests. Android may delay scheduled work. |
+| Agenda | Ordinary to-dos and dated reminders are local. **Write first** permits additional paid planning and check-in requests. On Android 12 and later, reminders and Write first letters come on time while the phone sleeps. |
 | Meeting invitations and Join | Your AI provider interprets a spoken or typed brief. For an authorized room, JEV checks a proposed sentence against recent lines and Deepgram synthesizes speech. |
 | Correspondence Go | For Tally’s moves, the active provider receives the profile prompt, board, moves, recent notes and your last three exchanges. Each turn can trigger a paid request. While a game is open, each letter also carries a short note on the game and, at most once per position, a small picture of the board. |
 | Kernel | Optional cloud browser sessions use your own API key. The site name and the passage you review can go to your chat provider after approval. |
@@ -363,7 +374,8 @@ To see recall at work, select **Last 4**, mention a lantern garden, exchange fou
 | Year in letters | Counted on the phone. **Ask Tally to look back** is one paid request to your AI provider with the profile prompt, the year’s numbers and the excerpts you leave ticked. |
 | Post it later | Posting is one ordinary paid request to your AI provider with the usual chat context, made at the time you chose, also while Tally is closed. |
 | Chapters | Splitting by pauses stays on the phone. **Let Tally name them** is one paid request to your AI provider with the date and the first 160 characters of each letter and reply, at most 48,000 characters in all, and your chapter breaks and titles. Not your prompt, memory, photos or chapter notes. |
-| Keep a copy, Bound volume, The tally, Lit window, Usage, Quiet hours and Workshop results | Stay on the phone. A saved copy, book or result is not encrypted, so keep the file private. |
+| Tally’s world | With each letter, your AI provider receives a short note from the app inside that letter’s request: the open game, bets and the score, errands, that a specialist is being asked (the service and model, never the question), the current chapter, the opening words of the On this day letter, a book you saved, the times of letters waiting to be posted, the Write first letters Tally plans, quiet hours and, if you switch it on, the titles of recorded meetings. At most 2,400 characters, never saved on the tape and never sent again. Switch each source off in **Settings → Tally’s world**. |
+| Keep a copy, Bound volume, The tally, Lit window, Usage, Quiet hours and Workshop results | Stay on the phone, apart from the lines Tally’s world adds to your letters about bets, a book you saved and quiet hours. A saved copy, book or result is not encrypted, so keep the file private. |
 
 Hands-free listening starts when you enable it. “Hey Tally” and “Hi Tally” are detected locally. After a match, a short audio lead-in and your next utterance go to Deepgram. **Conversation mode** also streams during spoken replies and briefly afterward to let you interrupt. False wakes, echo and nearby voices can all affect the result. Get permission before recording people or sharing room audio.
 
@@ -445,6 +457,8 @@ The [app sources](app/src/main/java/org/wholemachine/tally) are Kotlin and Jetpa
 - `Quiet` gates every paid request Tally starts on her own (letters by post, Write first, Go moves while you’re away, errands) with quiet hours and a daily budget. `Consult` sends one scoped question and the chosen evidence to a second model under a neutral instruction, then hands an edited excerpt to Tally as untrusted evidence. `Errands`, `ErrandWork` and `ErrandText` run Look into it and Check again with WorkManager and check citations, duplicates and staleness before the letter. `Results` and `ResultStore` keep workshop runs with a provenance.json and SHA-256 hashes and count minutes for the monthly limit. Schema 6 adds the errands, results and workshop_time tables.
 
 - `Trial` answers one letter with a draft prompt in one request and keeps the reply in memory only. `Enclosures` reads, reviews and keeps a text file or a passage sent with one letter as quoted, untrusted material, and later requests carry only its name. `Lookback` and `LookbackText` count a year on the phone, find On this day and build the one look-back request. `Postbox` and `PostLater` keep waiting letters in the tape’s local keys and post each one once with a WorkManager worker, after any open exchange. `Chapters` and `ChapterText` keep a profile’s chapters, propose breaks after 14 quiet days, build the naming request and read its answer defensively, and `VolumePress` adds a contents page and chapter openers. 0.13 changes no schema: each feature keeps its data in local keys or app files.
+
+- `Features` is the registry of the optional features. Each one’s `<Name>Feature` file declares its page, Library and Settings rows, chat hooks, start and restore work, the folders it keeps in a copy, its Lit window signal and its lines for Tally’s world, and the core loops over `Features.all`. `ModuleFenceTests` keeps each feature’s words in its own files. `World` puts the note around each letter together from the `<Name>World` sources and `GoTalk`, within 2,400 characters, keeps a receipt so news goes once and lowers the note onto every wire; `WorldPage` shows it with a switch per source. `Schema` creates every table. `OnTime` pairs each timed WorkManager request with an exact allow-while-idle alarm on Android 12 and later, which runs the waiting work at its time, and sets the alarms again after a restart or an update. 0.14 changes no schema.
 
 ## License and dependencies
 

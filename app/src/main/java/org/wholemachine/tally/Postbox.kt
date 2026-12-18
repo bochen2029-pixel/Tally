@@ -44,16 +44,20 @@ const val POST_REPLYING="Waiting for a reply that is being written."
 private const val POST_OPENED="Waiting for the exchange in progress to finish."
 
 // claimed: when a runner took this letter to post it, or 0. why and next: the reason it is still waiting after
-// its time, and the next try.
+// its time, and the next try. asked: its owner tapped Post now. It goes ahead of the others and doesn't wait while
+// they write, on every try until it posts.
 data class Waiting(val id:String,val text:String,val due:Long,val created:Long,
-                   val claimed:Long=0L,val why:String="",val next:Long=0L)
+                   val claimed:Long=0L,val why:String="",val next:Long=0L,val asked:Boolean=false)
 
+// The words are kept as the tape keeps them (tapeText): SQLite joins half of an emoji to the next character, here
+// the quote that ends the words, and the whole list would no longer read.
 fun encodeOutbox(list:List<Waiting>):String=buildJsonArray{
     for(w in list)addJsonObject{
-        put("id",w.id);put("text",w.text);put("due",w.due);put("created",w.created)
+        put("id",w.id);put("text",tapeText(w.text));put("due",w.due);put("created",w.created)
         if(w.claimed>0L)put("claimed",w.claimed)
         if(w.why.isNotEmpty())put("why",w.why)
         if(w.next>0L)put("next",w.next)
+        if(w.asked)put("asked",true)
     }
 }.toString()
 // A value that isn't a list throws, so a change never writes over letters it couldn't read.
@@ -65,7 +69,8 @@ fun decodeOutbox(raw:String?):List<Waiting>{
         val id=o.stringAt("id").orEmpty()
         val text=o.stringAt("text").orEmpty()
         if(id.isEmpty() || text.isBlank() || number("due")<=0L)null
-        else Waiting(id,text,number("due"),number("created"),number("claimed"),o.stringAt("why").orEmpty(),number("next"))
+        else Waiting(id,text,number("due"),number("created"),number("claimed"),o.stringAt("why").orEmpty(),number("next"),
+            (o["asked"] as? JsonPrimitive)?.booleanOrNull==true)
     }
 }
 
@@ -107,8 +112,9 @@ fun postStatus(w:Waiting,now:Long,zone:ZoneId=ZoneId.systemDefault(),locale:Loca
     else -> "Waiting to be posted · "+postWhen(w.due,now,zone,locale)
 }
 
-// Letters post in the order of their times. Two with one time go in the order they were written.
-fun List<Waiting>.inPostOrder():List<Waiting> = sortedWith(compareBy<Waiting>({it.due},{it.created},{it.id}))
+// Letters post in the order of their times. Two with one time go in the order they were written. A letter its
+// owner tapped Post now for goes first.
+fun List<Waiting>.inPostOrder():List<Waiting> = sortedWith(compareBy<Waiting>({!it.asked},{it.due},{it.created},{it.id}))
 fun Waiting.tooLate(now:Long)=now-due>POST_LATE
 // The letter whose turn it is at now: the earliest one that is due and still posts by itself.
 fun nextToPost(list:List<Waiting>,now:Long):Waiting? = list.inPostOrder().firstOrNull{it.due<=now && !it.tooLate(now)}
@@ -156,18 +162,15 @@ fun settleWaiting(list:List<Waiting>,held:Set<String>,posted:(String)->Boolean):
 
 // Post it later is for a plain text letter. Null when this draft can wait, or the reason it can't: Send would
 // open something else for it, as HomeModel.submitText and send decide. enclosed: an enclosure (lane enclose)
-// waits in the composer with this draft, which makes it no plain text letter either.
-fun postLaterBlock(draft:String,photo:Boolean,parts:Boolean,enclosed:Boolean=false,allows:(Module)->Boolean):String?=when{
+// waits in the composer with this draft, which makes it no plain text letter either. claimed: what Send would do
+// instead (Features.claim's what, "open the Go board"), or null.
+fun postLaterBlock(draft:String,photo:Boolean,parts:Boolean,enclosed:Boolean=false,claimed:String?=null):String?=when{
     photo -> "Post it later is for text letters. Remove the photo to use it."
     enclosed -> "Post it later is for text letters. Remove the enclosure to use it."
     parts -> "Send or edit the waiting parts first. Then the whole letter can be posted later."
     draft.isBlank() -> "Write the letter first."
     draft.length>MAX_LETTER -> "A complete letter can be up to 100,000 characters."
-    allows(Module.BROWSER) && browserInvitation(draft)!=null -> "This draft opens the Kernel browser, so it can’t be posted later."
-    allows(Module.WORKSHOP) && workshopInvitation(draft)!=null -> "This draft opens the workshop, so it can’t be posted later."
-    allows(Module.CONSULT) && consultInvitation(draft)!=null -> "This draft asks a specialist, so it can’t be posted later."
-    allows(Module.GO) && wantsGo(draft) -> "This draft opens the Go board, so it can’t be posted later."
-    allows(Module.RECORDS) && recordQuestion(draft) -> "This draft searches your records, so it can’t be posted later."
+    claimed!=null -> "This draft would $claimed, so it can’t be posted later."
     else -> when(requestedWeb(draft)?.fetch){
         true -> "This draft asks to read a web page, so it can’t be posted later."
         false -> "This draft asks for a web search, so it can’t be posted later."
@@ -254,10 +257,10 @@ class PostStore(private val app:TallyApp){
         app.changed()
         return text
     }
-    // Post now: its time is now. The worker posts it as it does any letter whose time has come.
+    // Post now: its time is now and it goes first. The worker posts it as it does any letter whose time has come.
     fun postNow(book:String,id:String,now:Long=System.currentTimeMillis()):Boolean{
         val w=change(book){list->
-            val w=list.firstOrNull{it.id==id && it.claimed==0L}?.copy(due=now,why="",next=0L)
+            val w=list.firstOrNull{it.id==id && it.claimed==0L}?.copy(due=now,why="",next=0L,asked=true)
             if(w==null)null to null else list.map{if(it.id==id)w else it} to w
         } ?:return false
         arm(book,w,now,owner=true)
@@ -289,6 +292,8 @@ class PostStore(private val app:TallyApp){
             if(list.none{it.id==w.id && it.claimed>0L} || postBlocked(before,now)!=null)return false
             tape.begin(book,w.id,w.text,false,keepDraft=before.draft)
             write(db,book,list.filterNot{it.id==w.id})
+            // Tally's world says when the writer wrote it and when they set it to post (PostboxWorld.kt).
+            tape.configure(POSTED_RECEIPT+w.id,postedReceipt(w))
             db.setTransactionSuccessful()
         }finally{db.endTransaction()}
         held.remove(w.id)
@@ -317,15 +322,11 @@ class PostStore(private val app:TallyApp){
     // runs still finishes what it began (PostWorker), and the work that replaced it finds the letter gone.
     fun arm(book:String,w:Waiting,at:Long=w.due,keep:Boolean=false,owner:Boolean=false){
         runCatching{
-            val work=OneTimeWorkRequestBuilder<PostWorker>().addTag(TAG)
-                .setInitialDelay((at-System.currentTimeMillis()).coerceAtLeast(0),TimeUnit.MILLISECONDS)
-                .setInputData(workDataOf("book" to book,"letter" to w.id,"owner" to owner))
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            WorkManager.getInstance(app).enqueueUniqueWork(Postbox.work(w.id),
-                if(keep)ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE,work.build())
+            OnTime.enqueue(app,Timed(Postbox.work(w.id),PostWorker::class.java,workDataOf("book" to book,"letter" to w.id,"owner" to owner),
+                at,network=true,tags=setOf(TAG)),if(keep)ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE)
         }
     }
-    fun disarm(id:String){runCatching{WorkManager.getInstance(app).cancelUniqueWork(Postbox.work(id))}}
+    fun disarm(id:String){runCatching{OnTime.cancel(app,Postbox.work(id))}}
     // After a letter is posted, the next one that is due follows without waiting out its retry.
     fun follow(book:String,now:Long){
         nextToPost(list(book),now)?.takeIf{it.claimed==0L}?.let{arm(book,it,now)}
@@ -368,7 +369,7 @@ object Postbox{
         val before=runCatching{db.load(book)}.getOrNull()
         val queue=store.list(book)
         val hold=if(before==null)PostHold("Couldn’t read this profile’s letters. It will be tried again.",now+HOUR)
-            else postHold(w,queue,now,app.allows(Module.POSTBOX),key!=null,postBusy(app,before,now,owner))
+            else postHold(w,queue,now,app.allows(Module.POSTBOX),key!=null,postBusy(app,before,now,owner || w.asked))
         if(hold!=null){
             // The letter ahead of this one always has work of its own.
             if(hold.why==POST_AFTER)nextToPost(queue,now)?.let{store.arm(book,it,maxOf(it.due,it.next),keep=true)}
@@ -471,13 +472,13 @@ class PostWorker(ctx:Context,params:WorkerParameters):Worker(ctx,params){
 }
 
 // "A letter from Tally", as for a letter by post: silent during quiet hours, and none while that chat is on screen.
-// The tap opens the letter's own profile (openErrand reads that extra for any profile's chat).
+// The tap opens the letter's own profile (core openBook, MainActivity.kt, reads that extra for any profile's chat).
 fun notifyPosted(app:TallyApp,book:String,turn:String,name:String){
     runCatching{
         val m=app.getSystemService(NotificationManager::class.java)
         m.createNotificationChannel(NotificationChannel("letters","Agenda and letters",NotificationManager.IMPORTANCE_DEFAULT))
         if(!m.areNotificationsEnabled())return
-        val open=Intent(app,MainActivity::class.java).putExtra("errand_book",book)
+        val open=Intent(app,MainActivity::class.java).putExtra(OPEN_BOOK,book)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val tap=PendingIntent.getActivity(app,turn.hashCode(),open,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val message=Notification.Builder(app,"letters").setSmallIcon(R.drawable.notification)

@@ -47,6 +47,8 @@ fun browserInvitation(raw:String):BrowserInvite?{
 }
 open class BrowserQuote(val book:String,val provider:ModelRoute,val host:String,val passage:String){
     open val module:Module get()=Module.BROWSER
+    // True for a letter that only carries the quote and is otherwise ordinary: Write first still plans after it.
+    open val ordinary:Boolean get()=false
     open fun attach(frame:Frame):Frame{
         val h=kernelSite(host)
         require(h!=null && h.host==host && canSharePassage(passage) && frame.jpeg==null)

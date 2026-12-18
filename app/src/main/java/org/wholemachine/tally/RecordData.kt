@@ -42,6 +42,9 @@ data class RecordItem(
             MessageDigest.getInstance("SHA-256").digest(value.toByteArray()))
     }
 }
+// The saved record a reply cited, by the fingerprint it had then. A mail read or unread since is still that record.
+fun citedRecord(rows:List<RecordItem>,print:String):RecordItem? = rows.firstOrNull{it.fingerprint==print}
+    ?: rows.firstOrNull{it.kind==RecordSource.MAIL && it.copy(state=if(it.state=="Unread")"Message" else "Unread").fingerprint==print}
 data class RecordBatch(val items:List<RecordItem>,val cursor:String?,val anchor:Long,val pages:Int=1)
 
 internal fun JsonObject.word(vararg keys:String):String {

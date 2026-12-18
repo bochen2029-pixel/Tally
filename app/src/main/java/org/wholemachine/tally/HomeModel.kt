@@ -14,7 +14,7 @@ import java.io.IOException
 import java.util.UUID
 
 enum class Page { START, CHAT, SETTINGS, PROMPT, LIBRARY, AGENDA, ADD, INSPECT, NEW, VOICE, CONTROLS, MEET, MEMORY, REPLIES, PHOTO_SETUP, MEETING_OPTIONS, GO, BROWSER,
-    BACKUP, USAGE, TALLY, BOOK, WORKSHOP, QUIET, CONSULT, ERRANDS, RESULTS, CHAPTERS, YEAR, TRIAL, OUTBOX }
+    BACKUP, USAGE, TALLY, BOOK, WORKSHOP, QUIET, CONSULT, ERRANDS, RESULTS, CHAPTERS, YEAR, TRIAL, OUTBOX, WORLD }
 data class Snapshot(val book: LetterBook?,val editions:List<Edition>,val plans:List<Plan>,
                     val initiative:Boolean,val status:String?,val keySet:Boolean,
                     val deepgram:Boolean,val jev:Boolean,val speak:Boolean,val pause:String,val typed:Boolean,val interrupt:Boolean,
@@ -122,65 +122,17 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     var memoryTarget by mutableStateOf<String?>(null)
     var invitation by mutableStateOf<MemoryItem?>(null)
     var previewReasons by mutableStateOf(emptyList<Recall>())
-    var browserAddress=""
-    fun openBrowser(raw:String="",fromChat:Boolean=false){
-        if(!app.allows(Module.BROWSER) || sending || busy || book==null || app.meeting.value.active)return
-        if(fromChat)changeDraft("")
-        pauseDispatch();stopReading();stopPhotoListening()
-        browserAddress=raw
-        page=Page.BROWSER
-    }
-    fun askFromBrowser(question:String,clip:BrowserQuote){
-        if(page!=Page.BROWSER || busy || sending || clip.book!=book?.id || !app.allows(Module.BROWSER) ||
-            latest?.routes?.active!=clip.provider || photo!=null || book?.pending!=null || book?.queued?.isNotEmpty()==true ||
-            question.isBlank() || !canSharePassage(clip.passage))return
-        page=Page.CHAT
-        browserAddress=""
-        changeDraft(question)
-        send(clip=clip)
-    }
-    var workshopInvite:WorkshopInvite?=null
-    fun openWorkshop(invite:WorkshopInvite?){
-        if(!app.allows(Module.WORKSHOP) || sending || busy || book==null || app.meeting.value.active)return
-        if(invite!=null)changeDraft("")
-        pauseDispatch();stopReading();stopPhotoListening()
-        workshopInvite=invite
-        page=Page.WORKSHOP
-    }
-    fun askFromWorkshop(question:String,clip:WorkshopQuote){
-        if(page!=Page.WORKSHOP || busy || sending || clip.book!=book?.id || !app.allows(Module.WORKSHOP) ||
-            latest?.routes?.active!=clip.provider || photo!=null || book?.pending!=null || book?.queued?.isNotEmpty()==true ||
-            question.isBlank() || !canShareOutput(clip.passage))return
-        page=Page.CHAT
-        changeDraft(question)
-        send(clip=clip)
-    }
-    var openGoBook:String?=null
-    fun openGo(id:String?=book?.id,consume:Boolean=false){
-        if(id==null || !app.allows(Module.GO))return
-        if(book==null){openGoBook=id;return}
-        if(id!=book?.id){info="A Go game is waiting in another profile.";return}
-        // A reply being written no longer keeps the board shut: letters are written on the board too (GoTalkUi.kt).
-        if(busy || app.meeting.value.active)return
-        if(consume)changeDraft("")
-        pauseDispatch()
-        stopPhotoListening()
-        stopReading()
-        page=Page.GO
-    }
+    // The features open their pages through extensions in their own files (openGo in GoFeature.kt and so on).
+    // A page to open once its profile has loaded, for a notification tapped while Tally was closed: profile and page.
+    var openOnLoad:Pair<String,Page>?=null
+    // A meeting holds the microphone and the room, so features don't open their pages meanwhile.
+    val onAir get()=app.meeting.value.active
     var openAgenda by mutableStateOf(false)
     var openMeeting by mutableStateOf(false)
     var meetingSeed by mutableStateOf("")
     var meetingInvite by mutableStateOf<Invitation?>(null)
     var archiveRefs by mutableStateOf<String?>(null)
     var recordsWindow by mutableStateOf<RecordWindow?>(null)
-    fun openRecords(setup:Boolean=false,refs:String=""){
-        val b=book ?:return
-        if(!app.allows(Module.RECORDS) || sending || busy)return
-        pauseDispatch()
-        stopPhotoListening()
-        recordsWindow=RecordWindow(b.id,setup,refs)
-    }
     fun askRecords(question:String,selection:RecordSelection){
         if(page !in listOf(Page.CHAT,Page.AGENDA,Page.LIBRARY,Page.SETTINGS))return
         if(book?.id!=selection.book || latest?.routes?.active!=selection.provider || !app.allows(Module.RECORDS) ||
@@ -241,10 +193,11 @@ class HomeModel(application:Application):AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            if(app.allows(Module.GO))launch(io){runCatching{app.go.recover()}}
+            // Each feature puts back what it keeps scheduled, where that is missing. Each checks its own breaker.
+            Features.all.forEach{f->launch(Dispatchers.IO){runCatching{f.recover(app)}}}
             // WorkManager starts on demand in this app. Starting it when Tally opens puts back the reminders, the
-            // sweep and the returns Android cancelled with a force stop.
-            if(!app.switches.plain)launch(Dispatchers.IO){runCatching{WorkManager.getInstance(app)}}
+            // sweep and the returns Android cancelled with a force stop, and OnTime their alarms, which it clears too.
+            if(!app.switches.plain)launch(Dispatchers.IO){runCatching{WorkManager.getInstance(app)};runCatching{OnTime.rearm(app)}}
             app.revision.collect {
                 if (!busy && !sending) runCatching { refresh() }.onFailure { fatal=true }
             }
@@ -253,7 +206,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     fun resume(agenda:Boolean) {
         openAgenda=agenda && app.allows(Module.SCHEDULE)
         if (openAgenda && book!=null && !busy) page=Page.AGENDA
-        if(app.allows(Module.GO))viewModelScope.launch(io){runCatching{app.go.recover()}}
+        Features.on(app).forEach{f->viewModelScope.launch(io){runCatching{f.resumed(app)}}}
         if (latest!=null && !busy && !sending) viewModelScope.launch {
             runCatching { refresh() }.onFailure { problem="Couldn’t read the tape. Reopen Tally to try again." }
         }
@@ -277,13 +230,14 @@ class HomeModel(application:Application):AndroidViewModel(application) {
             meetingInvite=null;meetingSeed="";quietCamera=false
             photo=null
             prompt=next.book.prompt
+            val opening=openOnLoad?.takeIf{it.first==next.book.id}?.second
             page=when {
                 app.allows(Module.MEETING) && (app.meeting.value.active || openMeeting) -> Page.MEET
-                openGoBook==next.book.id && app.allows(Module.GO) ->Page.GO
+                opening!=null -> opening
                 openAgenda -> Page.AGENDA
                 else -> Page.CHAT
             }
-            openGoBook=null
+            openOnLoad=null
             openMeeting=false
             openAgenda=false
             jump++
@@ -336,10 +290,12 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     }
     fun setSwitches(disabled:Set<String>) {
         pauseDispatch()
-        val previous=app.switches.off
+        val before=Features.on(app)
         app.switches.save(disabled)
-        if(!app.allows(Module.GO))WorkManager.getInstance(app).cancelAllWorkByTag("go-turns")
-        else if(Module.GO.name in previous)viewModelScope.launch(io){runCatching{app.go.recover()}}
+        val after=Features.on(app)
+        // A feature switched off stops its background work; one switched back on puts it back.
+        (before-after.toSet()).forEach{runCatching{it.disarm(app)}}
+        (after-before.toSet()).forEach{f->viewModelScope.launch(io){runCatching{f.recover(app)}}}
         if(!app.allows(Module.TURNS)){
             chooser?.cancel()
             stopWaiting()
@@ -360,14 +316,6 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         if(!app.allows(Module.PHOTO))photo=null
         if(app.voice.value.mode.isNotEmpty())app.stopService(android.content.Intent(app,VoiceService::class.java))
         if(app.switches.plain) info="Text only. Your history and settings are preserved."
-        if(Module.SCHEDULE.name in previous && app.allows(Module.SCHEDULE)) {
-            viewModelScope.launch(io) {
-                runCatching {
-                    Wakes.install(app)
-                    db.agenda().filter{it.state=="open" && it.due!=null}.forEach{Wakes.schedule(app,it)}
-                }
-            }
-        }
         app.changed()
     }
     fun saveVoice(dg:String,jev:String,spoken:Boolean,removeD:Boolean,removeJ:Boolean,pause:String,typed:Boolean,interrupt:Boolean) {
@@ -428,13 +376,10 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         problem=null
         if(recordsWindow!=null){recordsWindow=null;return}
         if(webSettings){webSettings=false;return}
-        if(page==Page.BROWSER)browserAddress=""
+        Features.page(page)?.let{page=it.back;return}
         when(page) {
             Page.REPLIES -> page=Page.SETTINGS
-            Page.BACKUP, Page.USAGE, Page.QUIET -> page=Page.SETTINGS
-            Page.TALLY, Page.BOOK, Page.WORKSHOP, Page.CONSULT, Page.ERRANDS, Page.RESULTS -> page=Page.CHAT
-            Page.CHAPTERS, Page.YEAR, Page.OUTBOX -> page=Page.CHAT
-            Page.TRIAL -> page=Page.PROMPT
+            Page.BACKUP, Page.USAGE, Page.WORLD -> page=Page.SETTINGS
             Page.PHOTO_SETUP -> page=Page.SETTINGS
             Page.MEETING_OPTIONS -> page=Page.SETTINGS
             Page.CONTROLS -> page=if(app.meeting.value.active && app.allows(Module.MEETING)) Page.MEET else Page.CHAT
@@ -511,7 +456,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         try {photo=withContext(io){pictures.add(uri)}}
         catch (_:Exception){problem="Couldn’t read that image. Try another photo."}
     }
-    private fun canDispatch()=(page==Page.CHAT || page==Page.GO) && !busy && !sending && playing==null && app.delayedTurn.value==null &&
+    private fun canDispatch()=(page==Page.CHAT || Features.page(page)?.sends==true) && !busy && !sending && playing==null && app.delayedTurn.value==null &&
         !app.voice.value.busy() &&
         !app.meeting.value.active && book?.pending==null
 
@@ -519,23 +464,8 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         if(!canDispatch())return
         val b=book ?:return
         if(enclosing!=null){send();return}
-        if(photo==null && b.queued.isEmpty() && app.allows(Module.BROWSER)){
-            browserInvitation(draft)?.let{openBrowser(it.url,true);return}
-        }
-        if(photo==null && b.queued.isEmpty() && app.allows(Module.WORKSHOP)){
-            workshopInvitation(draft)?.let{openWorkshop(it);return}
-        }
-        if(photo==null && b.queued.isEmpty() && app.allows(Module.CONSULT)){
-            consultInvitation(draft)?.let{openConsult(it);return}
-        }
-        // A Go phrase opens the board and still goes to Tally as an ordinary letter. When it can't go now
-        // (no key, parts waiting) the board opens and the words stay in the composer.
-        if(photo==null && app.allows(Module.GO) && wantsGo(draft)){
-            openGo(b.id);if(page==Page.GO && b.queued.isEmpty() && latest?.keySet==true)send();return
-        }
-        if(photo==null && b.queued.isEmpty() && app.allows(Module.RECORDS) && recordQuestion(draft)){
-            openRecords();return
-        }
+        // A draft that Send opens something else for (Features.claim, in the registry's order).
+        Features.claim(this,b,draft)?.let{it.open(this);return}
         val mode=timing
         if(photo!=null || mode==MessageTiming.INSTANT || (b.queued.isEmpty() && requestedWeb(draft)!=null)){
             send()
@@ -740,7 +670,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                     db.finish(b.id,id,true,result.text,result.frame.recalled,result.note,result.frame.recordingRefs,result.frame.webRefs)
                     finished=true
                     result.observe?.invoke()
-                    if(clip==null && selection==null && app.allows(Module.FIRST) && db.awake(b.id)) runCatching { Wakes.consider(app,b.id,db.latest(b.id),System.currentTimeMillis()) }
+                    if((clip==null || clip.ordinary) && selection==null && app.allows(Module.FIRST) && db.awake(b.id)) runCatching { Wakes.consider(app,b.id,db.latest(b.id),System.currentTimeMillis()) }
                 }
                 if(speaker!=null)viewModelScope.launch {
                     val heard=withContext(Dispatchers.IO){speaker.waitForAudio()}
@@ -802,7 +732,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                 db.setAwake(id,on)
                 if(on) Wakes.install(app)
                 else {
-                    WorkManager.getInstance(app).cancelUniqueWork("plan-$id")
+                    OnTime.cancel(app,"plan-$id")
                     db.agenda(id).filter{it.state=="paused"}.forEach { Wakes.cancel(app,it.id) }
                 }
             }
@@ -872,7 +802,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                 if(next.isNotBlank() && f.withCue(decision.pace.cue)!=f)append("\n\nOne-turn cue\n\n").append(decision.pace.cue)
                 val stamp=f.dated(b,b.replies.dateline && app.allows(Module.DATELINE)).dateline
                 if(next.isNotBlank() && stamp.isNotEmpty())append("\n\nDate line\n\n").append(stamp)
-                if(next.isNotBlank())app.boardPreview(b,f).let{if(it.isNotEmpty())append("\n\nGo board\n\n").append(it)}
+                if(next.isNotBlank())app.worldPreview(b,f).let{if(it.isNotEmpty())append("\n\nAround this letter\n\n").append(it)}
                 if(f.archiveNote.isNotEmpty())append("\n\nFrom your recordings\n\n").append(f.archiveNote)
                 if(next.isNotBlank())append("\n\nYour next message\n\n").append(f.fresh)
                 else if(b.resting!=null && f.fresh.endsWith("\n\n…"))append("\n\nUnanswered text for your next message\n\n").append(f.fresh.removeSuffix("\n\n…"))

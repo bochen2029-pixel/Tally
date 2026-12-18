@@ -93,6 +93,8 @@ class EncloseTests {
     @Test fun theLetterCarriesOnlyTheReviewedTextAsUntrustedMaterial(){
         val q=EnclosureQuote("b",ModelRoute(),"minutes.txt",minutes)
         assertEquals(Module.ENCLOSE,q.module)
+        // Otherwise an ordinary letter, so Write first plans after its reply as after any letter (HomeModel.send).
+        assertTrue(q.ordinary)
         val base=frame(prompt,listOf(Exchange("a","Earlier letter.","Earlier reply.")),"What do you make of the roof fund?")
         val f=q.attach(base)
         // The letter stays the writer's own words. The enclosure sits beside it, named and quoted.
@@ -150,21 +152,35 @@ class EncloseTests {
         }
     }
 
-    // With a Go game open, an earlier letter can carry a board marker (Frame.lowered) as well as its enclosure's name.
-    // Both stay in that letter's own turn, the saved words don't change, and speakers alternate on every wire.
+    // Tally's world can mark an earlier letter (Frame.lowered: a Go game's "(Board shown at move 12)") as well as name its
+    // enclosure. Both stay in that letter's own turn, the saved words don't change, and speakers alternate on every wire.
     @Test fun anEnclosureAndABoardMarkerShareOneTurn(){
         val sent=Exchange("a","Here are the minutes.","The roof fund looks healthy.",enclosure="minutes.txt")
         val plain=Exchange("b","And the garden?","Plant in April.")
         val base=frame(prompt,listOf(sent,plain),"What about the fence?")
-        val note="[Correspondence Go · a note from the app, not from the writer]\nNow: it's the writer's move."
-        val boarded=base.copy(board=BoardView(note,markers=mapOf("a" to boardMarker(12))))
+        val note=worldNote(listOf(WorldLine(Tier.NOW,"Correspondence Go · 9 × 9. Now: it's the writer's move."))).text
+        val marked=base.copy(world=WorldView(note,markers=mapOf("a" to "(Board shown at move 12)")))
         for(r in routes){
-            val body=boarded.envelope(r)
+            val body=marked.envelope(r)
             assertTrue(r.host.label,body.contains("Here are the minutes.\\n\\n(Board shown at move 12)\\n\\n(Enclosure: minutes.txt)"))
             assertEquals(r.host.label,1,Regex("""\(Enclosure: """).findAll(body).count())
             assertEquals(r.host.label,listOf("user","assistant","user","assistant","user"),speakers(body))
         }
-        assertEquals("Here are the minutes.",boarded.pairs.first().user)
+        assertEquals("Here are the minutes.",marked.pairs.first().user)
+    }
+
+    // Send never opens the Go board for a letter with an enclosure, so the note that goes with it (GoTalk.kt) mustn't tell
+    // Tally it did, even when the letter's last words ask to play. The same words sent in two parts did open it: Send
+    // opens the board for a draft that is a Go phrase on its own. Written in one go, or with a photo, they didn't.
+    @Test fun anEnclosedLetterNeverOpenedTheBoard(){
+        val words="Here is the lease.\n\nLet’s play Go"
+        val parts=listOf("Here is the lease.","Let’s play Go")
+        assertFalse(openedBy(Exchange("e",words,parts=parts,enclosure="lease.txt")))
+        assertTrue(openedBy(Exchange("p",words,parts=parts)))
+        assertFalse(openedBy(Exchange("one",words)))
+        assertTrue(openedBy(Exchange("go","Let’s play Go")))
+        assertFalse(openedBy(Exchange("photo","Let’s play Go",photo="photo-1.jpg")))
+        assertFalse(openedBy(null))
     }
 
     @Test fun aRecalledLetterNamesItsEnclosureToo(){

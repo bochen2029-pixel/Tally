@@ -132,6 +132,9 @@ class ChaptersModel(application:Application):AndroidViewModel(application){
         private set
     var running by mutableStateOf(false)
         private set
+    // The profile a running request belongs to. One runs at a time, also when the page is opened from another profile.
+    var runningFor by mutableStateOf("")
+        private set
     var asking by mutableStateOf<ChapterPending?>(null)
     var failure by mutableStateOf("")
         private set
@@ -234,12 +237,29 @@ class ChaptersModel(application:Application):AndroidViewModel(application){
         asking=null
         start(p)
     }
-    fun retry(){last?.let(::start)}
+    // The same request goes again only while nothing it was built from has changed (chapterAskSame): otherwise, or with
+    // another provider, the dialog shows the request as it stands now.
+    fun retry(b:LetterBook,route:ModelRoute){
+        val p=last ?:return
+        val stored=kept ?:return
+        if(busy || b.id!=book || b.id!=p.book)return
+        viewModelScope.launch{
+            val now=withContext(Dispatchers.Default){runCatching{
+                chapterAsk(b,stored)?.let{ChapterPending(b.id,it,route,chapterSpans(b.letters,stored,b.chapterLetters()))}
+            }.getOrNull()}
+            if(book!=b.id || busy || last!==p)return@launch
+            when{
+                now==null -> {last=null;retryable=false}
+                route==p.route && chapterAskSame(p.ask,now.ask) -> start(now)
+                else -> asking=now
+            }
+        }
+    }
     fun stop(){transport?.stop()}
     private fun start(p:ChapterPending){
         if(busy || !app.allows(Module.CHAPTERS))return
         val t=Transport(app.client)
-        transport=t;running=true;failure="";note="";last=p;retryable=false
+        transport=t;running=true;runningFor=p.book;failure="";note="";last=p;retryable=false
         viewModelScope.launch{
             try{
                 val found=withContext(Dispatchers.IO){
@@ -247,10 +267,10 @@ class ChaptersModel(application:Application):AndroidViewModel(application){
                     if(account.route!=p.route)throw ChapterStale("Your AI provider changed after you read what would be sent, so nothing was sent. Start again.")
                     nameOffers(p.spans,parseChapterNames(t.receive(p.ask.frame,account){},p.ask.ids))
                 }
-                if(!app.allows(Module.CHAPTERS))return@launch
                 last=null
+                // Paid for, so it waits for review even when the breaker (or Text only) went off meanwhile.
                 withContext(io){runCatching{ChapterStore(app.tape).wait(p.book,found)}}
-                if(book!=p.book)return@launch
+                if(book!=p.book || !app.allows(Module.CHAPTERS))return@launch
                 if(found.isEmpty())note="The answer keeps every title as it is and suggests no new chapter." else review(found,false)
             }catch(e:CancellationException){throw e}
             catch(e:Exception){
@@ -367,14 +387,17 @@ private fun chapterFacts(s:ChapterSpan)=listOf(s.dates,volumeLettersLabel(s.coun
                     if(desk.note.isNotEmpty())Minor(desk.note,Modifier.padding(top=8.dp),Leaf)
                     if(desk.unsaved)Minor(CHAPTERS_UNSAVED,Modifier.padding(top=8.dp),Clay)
                     if(desk.running)Column(Modifier.fillMaxWidth().padding(top=10.dp).clip(fieldShape).background(Tint).padding(horizontal=15.dp,vertical=9.dp)){
-                        ReplyActivity("$name is reading the first lines",book.id)
+                        // A request made in another profile is that profile's, and says so.
+                        val other=vm.latest?.editions?.firstOrNull{it.id==desk.runningFor}?.name.orEmpty().ifBlank{"Tally"}
+                        ReplyActivity(if(desk.runningFor==book.id)"$name is reading the first lines" else "$other is reading the first lines of another correspondence",desk.runningFor)
                         TextButton(onClick={desk.stop()},contentPadding=PaddingValues(0.dp)){Text("Stop")}
                     }
                     if(desk.failure.isNotEmpty()){
                         Minor(if(desk.retryable)desk.failure+" Nothing was changed." else desk.failure,Modifier.padding(top=10.dp),Clay)
                         if(desk.retryable){
-                            TextButton(onClick={desk.retry()},enabled=!desk.busy,contentPadding=PaddingValues(0.dp)){Text("Retry")}
-                            Minor("Retry sends the same request again, as one more paid request.")
+                            TextButton(onClick={if(route==null)vm.info="Add an AI provider key in Settings first." else desk.retry(book,route)},
+                                enabled=!desk.busy,contentPadding=PaddingValues(0.dp)){Text("Retry")}
+                            Minor("Retry sends the same request again, as one more paid request. If your letters, chapters or provider changed since, you read the new request first.")
                         }
                     }
                     if(stored.isNotEmpty()){
@@ -512,10 +535,10 @@ private fun chapterFacts(s:ChapterSpan)=listOf(s.dates,volumeLettersLabel(s.coun
     AlertDialog(onDismissRequest=close,containerColor=Paper,title={Text("Chapter",fontFamily=Serif)},text={
         Column(Modifier.verticalScroll(rememberScrollState())){
             Minor(chapterFacts(span))
-            OutlinedTextField(title,{title=it.replace('\n',' ').take(CHAPTER_TITLE)},Modifier.fillMaxWidth().padding(top=10.dp).testTag("chapter-title"),
+            OutlinedTextField(title,{title=chapterField(it,CHAPTER_TITLE)},Modifier.fillMaxWidth().padding(top=10.dp).testTag("chapter-title"),
                 singleLine=true,shape=fieldShape,colors=lineColors(),label={Text("Title")})
             Minor("Up to "+CHAPTER_TITLE+" characters. Leave it empty to name the chapter by its dates.",Modifier.padding(top=4.dp))
-            OutlinedTextField(words,{words=it.replace('\n',' ').take(CHAPTER_NOTE)},Modifier.fillMaxWidth().padding(top=10.dp).testTag("chapter-note"),
+            OutlinedTextField(words,{words=chapterField(it,CHAPTER_NOTE)},Modifier.fillMaxWidth().padding(top=10.dp).testTag("chapter-note"),
                 singleLine=true,shape=fieldShape,colors=lineColors(),label={Text("Note · optional")})
             TextButton(onClick=merge,enabled=free,contentPadding=PaddingValues(0.dp)){
                 Text(if(first)"Remove this chapter" else "Merge into the previous chapter",color=Clay)
@@ -531,10 +554,10 @@ private fun chapterFacts(s:ChapterSpan)=listOf(s.dates,volumeLettersLabel(s.coun
     AlertDialog(onDismissRequest=close,containerColor=Paper,title={Text("Start a chapter here?",fontFamily=Serif)},text={
         Column(Modifier.verticalScroll(rememberScrollState())){
             Minor(chapterDay(e)+" · "+(if(e.outgoing)book.displayName+" wrote first" else e.user.take(480).plain(90).ifBlank{"Photo"}))
-            OutlinedTextField(title,{title=it.replace('\n',' ').take(CHAPTER_TITLE)},Modifier.fillMaxWidth().padding(top=10.dp).testTag("chapter-title"),
+            OutlinedTextField(title,{title=chapterField(it,CHAPTER_TITLE)},Modifier.fillMaxWidth().padding(top=10.dp).testTag("chapter-title"),
                 singleLine=true,shape=fieldShape,colors=lineColors(),label={Text("Title")})
             Minor("Up to "+CHAPTER_TITLE+" characters. Leave it empty to name the chapter by its dates.",Modifier.padding(top=4.dp))
-            OutlinedTextField(words,{words=it.replace('\n',' ').take(CHAPTER_NOTE)},Modifier.fillMaxWidth().padding(top=10.dp).testTag("chapter-note"),
+            OutlinedTextField(words,{words=chapterField(it,CHAPTER_NOTE)},Modifier.fillMaxWidth().padding(top=10.dp).testTag("chapter-note"),
                 singleLine=true,shape=fieldShape,colors=lineColors(),label={Text("Note · optional")})
             Minor("This letter and those after it, up to the next chapter, become the new chapter.",Modifier.padding(top=8.dp))
         }

@@ -21,7 +21,8 @@ import kotlin.math.*
 // Lane: the lit window. Home-screen widget. Called from TallyApp.changed(); must be cheap.
 // The cabin window is lit when the newest letter in the current profile arrived after its
 // owner last looked at the chat. Smoke rises while something is on its way: a reply being
-// written or waiting out a pause, a sealed Go move, a planned return in the agenda or an errand.
+// written or waiting out a pause, or what a feature signals (Feature.window): a Go move on
+// its way, a Write first letter or an errand planned.
 // Requests coalesce on one background thread, at most once every two seconds.
 fun refreshWidgets(app:TallyApp){
     try{ LitLamp.request(app) }catch(_:Throwable){}
@@ -35,9 +36,10 @@ fun lookedAt(app:TallyApp,book:String){
     }catch(_:Throwable){}
 }
 
-data class WindowState(val letter:Boolean,val smoke:Boolean,val line:String,val name:String="Tally",val goBook:String?=null)
+// opens: what a tap opens, an intent extra and this profile's ID (Go's board), or null for Tally itself.
+data class WindowState(val letter:Boolean,val smoke:Boolean,val line:String,val name:String="Tally",val opens:Pair<String,String>?=null)
 
-// Reads only small indexed rows. Never loads a whole book.
+// Reads only small indexed rows, and each feature's signal reads its own. Never loads a whole book.
 fun windowState(app:TallyApp,now:Long=System.currentTimeMillis()):WindowState{
     val tape=app.tape
     val book=tape.currentId() ?:return WindowState(false,false,"Open Tally to begin")
@@ -60,29 +62,26 @@ fun windowState(app:TallyApp,now:Long=System.currentTimeMillis()):WindowState{
     // a specialist's answer or a meeting call is not. Usage.kt asks for a refresh as one starts.
     val writing=resting || app.delayedTurn.value!=null ||
         ((tail?.second=="ask" || tail?.second=="retry") && lettersInFlight(now))
-    val game=if(!app.allows(Module.GO))null else runCatching{
-        db.rawQuery("SELECT id,revision,body FROM go_games WHERE book=? AND active=1 LIMIT 1",arrayOf(book)).use{c->
-            if(c.moveToFirst())GoGame.read(book,c.getString(0),c.getInt(1),c.getString(2)) else null
-        }?.let{g->runCatching{g.tick(now)}.getOrDefault(g)}
-    }.getOrNull()
-    // A paused reply waits for your Retry on the board, so it reads Your move too, not All quiet.
-    val yourMove=when(game?.phase){GoPhase.YOURS,GoPhase.COUNT,GoPhase.FAILED->true;else->false}
-    val moving=when(game?.phase){GoPhase.SEALED,GoPhase.ASKING,GoPhase.READY->true;else->false}
-    val planned=app.allows(Module.SCHEDULE) && app.allows(Module.FIRST) &&
-        text("SELECT 1 FROM agenda WHERE book=? AND mode='wake' AND state='open' LIMIT 1",book)!=null
-    // An errand writes back like a Write first letter, while errands are on for this profile (ErrandWork.kt).
-    val errand=app.allows(Module.ERRANDS) && text("SELECT v FROM local WHERE k=?","option/errands/$book")=="1" &&
-        runCatching{text("SELECT 1 FROM errands WHERE book=? AND state IN ('planned','running','ready') LIMIT 1",book)}.getOrNull()!=null
+    // What the features that are on signal for this profile: the writer's move, a move on its way, a letter planned.
+    return windowOf(letter,writing,Features.on(app).mapNotNull{runCatching{it.window(app,book,now)}.getOrNull()},name,book)
+}
+
+// The window from what core knows (a letter waiting, a reply being written) and the features' signals.
+fun windowOf(letter:Boolean,writing:Boolean,signals:List<WindowSignal>,name:String,book:String):WindowState{
+    val yourMove=signals.any{it.yourMove}
+    val moving=signals.any{it.onItsWay}
+    val planned=signals.any{it.plans}
     val line=when{
         letter->"A letter is waiting"
         yourMove->"Your move"
         writing->"$name is writing"
         moving->"A move is on its way"
-        planned || errand->"$name plans to write"
+        planned->"$name plans to write"
         else->"All quiet"
     }
-    // The tap opens the Go board only when the line reads Your move. A waiting letter opens Tally.
-    return WindowState(letter,writing || moving || planned || errand,line,name,if(yourMove && !letter)book else null)
+    // The tap opens what the signal names only when the line reads Your move. A waiting letter opens Tally.
+    val opens=if(letter)null else signals.firstOrNull{it.yourMove}?.opens?.let{it to book}
+    return WindowState(letter,writing || moving || planned,line,name,opens)
 }
 
 // One widget, resizable from 2×2 to 4×2 and beyond. The scene is drawn for the size the launcher reports.
@@ -96,12 +95,12 @@ fun litWindowViews(app:TallyApp,state:WindowState,widthDp:Int,heightDp:Int,hour:
     views.setContentDescription(R.id.lit_scene,listOfNotNull("Cabin by the lake",
         if(state.letter)"the window is lit" else "the window is dark",if(state.smoke)"smoke from the chimney" else null).joinToString(", "))
     views.setTextViewText(R.id.lit_line,state.line)
-    val go=state.goBook
+    val tap=state.opens
     val open=Intent(app,MainActivity::class.java)
-    if(go!=null)open.putExtra("go_book",go).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    if(tap!=null)open.putExtra(tap.first,tap.second).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
     else open.setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-    views.setOnClickPendingIntent(R.id.lit_root,PendingIntent.getActivity(app,if(go!=null)1 else 0,open,
+    views.setOnClickPendingIntent(R.id.lit_root,PendingIntent.getActivity(app,if(tap!=null)1 else 0,open,
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
     return views
 }

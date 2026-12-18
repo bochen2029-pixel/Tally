@@ -77,7 +77,18 @@ fun linkReturn(plan:Plan?,book:LetterBook,memoryAllowed:Boolean):Plan? {
 // letter is still saved while one is open.
 fun secondFollowUp(p:Plan,agenda:List<Plan>)=p.origin=="model" && p.mode=="wake" && agenda.any{it.state=="open" && it.mode=="wake"}
 
-// A Write first letter goes on the tape between turns only, by the rule an errand's letter follows (errandMayFollow).
+// A letter Tally writes by herself (Write first, an errand's or a year-end letter) goes on the tape between turns only:
+// after a reply, a letter set aside or another letter, and after a letter Tally left unanswered or that a new prompt
+// closed. It waits while a reply is being written, has failed or is still to come by itself, and while a paused return
+// can go along with the next letter. The rule is core (design-014) and keeps its 0.12 name; tail is the kind of the
+// profile's last tape line.
+fun errandMayFollow(tail:String?,pause:Pause?):Boolean = when(tail){
+    null,"aside","reply","outreach" -> true
+    "ask" -> pause!=null && !pause.claimed && !pause.live && pause.state!=PauseState.HELD
+    else -> false
+}
+
+// A Write first letter goes on the tape between turns only, by that rule (errandMayFollow).
 // It waits while a reply is being written, has failed or is still to come, while parts wait to be sent, and while a
 // paused return keeps its Answer now: a letter landing on that one would leave it unanswered for good.
 fun LetterBook.openToALetter()=pending==null && queued.isEmpty() && resting?.let{errandMayFollow("ask",it.pause)}!=false

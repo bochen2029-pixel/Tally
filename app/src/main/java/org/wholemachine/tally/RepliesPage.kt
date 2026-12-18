@@ -215,7 +215,7 @@ private val samples=listOf(
         text={Column(Modifier.verticalScroll(rememberScrollState())){
             Text("For eligible texts, your AI provider can receive a separate paid timing request with your message, part of the saved prompt and up to two earlier exchanges.")
             if(chosen.checkTurn)Text("TypeSafe may also receive the message and those earlier exchanges to check a proposed pause.",Modifier.padding(top=10.dp))
-            Text("A delayed reply can use another paid request while the app is closed. Android may delay it. Answer now skips the timing decision.",Modifier.padding(top=12.dp))
+            Text("A delayed reply can use another paid request while the app is closed. On Android 12 and later it comes on time; battery saver or a restart can still delay it. Answer now skips the timing decision.",Modifier.padding(top=12.dp))
             if(chosen.later)Text("Writing back later means that request can come hours after your letter.",Modifier.padding(top=10.dp))
             Text("You can always send a new message. Turn taking can be disabled at any time.",Modifier.padding(top=10.dp),fontWeight=FontWeight.Medium)
         }},

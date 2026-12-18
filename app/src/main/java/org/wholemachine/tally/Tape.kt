@@ -91,8 +91,10 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
     }
     private fun SQLiteDatabase.getValue(k: String): String? =
         rawQuery("SELECT v FROM local WHERE k=?",arrayOf(k)).use { if (it.moveToFirst()) it.getString(0) else null }
+    // Every local value goes through tapeText as a tape line does: a feature's JSON with a title or a quote cut at its
+    // limit through an emoji would otherwise come back joined to its closing quote, and fail to parse.
     private fun SQLiteDatabase.put(k: String, v: String) {
-        execSQL("INSERT OR REPLACE INTO local(k,v) VALUES(?,?)",arrayOf(k,v))
+        execSQL("INSERT OR REPLACE INTO local(k,v) VALUES(?,?)",arrayOf(k,tapeText(v)))
     }
     private fun SQLiteDatabase.record(book: String, turn: String, kind: String, voice: String, text: String, image: String="") {
         val (seq, previous) = rawQuery("SELECT seq,hash FROM tape ORDER BY seq DESC LIMIT 1",null).use {
@@ -491,7 +493,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
     }
     // Errands: one errands row change and its tape line in one transaction, turn_id = errand id, as the tally does.
     // A letter goes on as 'outreach' only between turns, never inside an exchange that is still open or failed.
-    // A letter Tally left unanswered has ended its exchange (errandMayFollow, ErrandText.kt).
+    // A letter Tally left unanswered has ended its exchange (errandMayFollow, Agenda.kt).
     fun errand(book:String,id:String,kind:String,body:String,write:String,args:Array<out Any?>):Boolean = edit {
         require(write.startsWith("INSERT INTO errands(") || write.startsWith("UPDATE errands SET "))
         require(kind=="plan" || kind=="closed" || kind=="outreach")

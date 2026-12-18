@@ -38,19 +38,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 // Lane results: workshop results kept with provenance, and the phone's monthly workshop limit.
 // ResultStore.kt keeps, exports and counts. This page lists the open profile's kept results.
 
-// Schema 6 is additive. Keep IF NOT EXISTS: resultsReady runs this again on a database made by
-// the 0.12 wiring stub, then adds the columns that stub lacked.
-fun createResults(db:SQLiteDatabase){
-    db.execSQL("""CREATE TABLE IF NOT EXISTS results(
-        id TEXT PRIMARY KEY, book TEXT NOT NULL, created INTEGER NOT NULL,
-        task TEXT NOT NULL DEFAULT '', code TEXT NOT NULL DEFAULT '', input_name TEXT NOT NULL DEFAULT '',
-        input TEXT NOT NULL DEFAULT '', output TEXT NOT NULL DEFAULT '', files INTEGER NOT NULL DEFAULT 0,
-        provenance TEXT NOT NULL DEFAULT '')""")
-    db.execSQL("CREATE INDEX IF NOT EXISTS results_by_book ON results(book,created)")
-    // One row per E2B session for the monthly limit. used_s stays null until its closure is settled.
-    db.execSQL("""CREATE TABLE IF NOT EXISTS workshop_time(
-        lease TEXT PRIMARY KEY, month TEXT NOT NULL, started INTEGER NOT NULL, limit_s INTEGER NOT NULL, used_s INTEGER)""")
-}
+// The tables: createResults, Schema.kt. resultsReady runs it again on a database made by the 0.12 wiring stub,
+// then adds the columns that stub lacked.
 private val resultColumns=listOf("task" to "TEXT NOT NULL DEFAULT ''","code" to "TEXT NOT NULL DEFAULT ''",
     "input_name" to "TEXT NOT NULL DEFAULT ''","input" to "TEXT NOT NULL DEFAULT ''","output" to "TEXT NOT NULL DEFAULT ''",
     "files" to "INTEGER NOT NULL DEFAULT 0","provenance" to "TEXT NOT NULL DEFAULT ''")

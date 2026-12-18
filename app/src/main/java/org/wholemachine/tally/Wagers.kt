@@ -27,9 +27,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewModelScope
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -38,7 +35,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 
 // Lane: the tally. Wagers with a date, settled by the writer, and the score.
 // Rows live in the wagers table. Creation and settlement also go on the tape.
@@ -90,14 +86,10 @@ class WagerStore(private val app:TallyApp){
     }
     private fun schedule(w:Wager){
         if(!app.allows(Module.WAGERS))return
-        runCatching{
-            val work=OneTimeWorkRequestBuilder<WagerWorker>().addTag("wagers").setInputData(workDataOf("wager" to w.id))
-                .setInitialDelay((w.due-System.currentTimeMillis()).coerceAtLeast(0),TimeUnit.MILLISECONDS).build()
-            WorkManager.getInstance(app).enqueueUniqueWork("wager-"+w.id,ExistingWorkPolicy.REPLACE,work)
-        }
+        runCatching{OnTime.enqueue(app,Timed("wager-"+w.id,WagerWorker::class.java,workDataOf("wager" to w.id),w.due,tags=setOf("wagers")))}
     }
     private fun quiet(id:String){
-        runCatching{WorkManager.getInstance(app).cancelUniqueWork("wager-"+id)}
+        runCatching{OnTime.cancel(app,"wager-"+id)}
         runCatching{app.getSystemService(NotificationManager::class.java).cancel("wager",id.hashCode())}
     }
     // After a restore, or with the switch back on. A wager already past due waits on the page without an alert.
@@ -389,7 +381,9 @@ fun openTally(vm:HomeModel,intent:Intent){
                     }
                     item{
                         Spacer(Modifier.height(26.dp))
-                        Minor("Wagers stay on this phone, and each new bet and result is also written to the tape. Reminders are local and Android may deliver them late. Nothing goes to "+name+" unless you send it.")
+                        Minor("Wagers stay on this phone, and each new bet and result is also written to the tape. Reminders are local, and on Android 12 and later they come on time; battery saver or a restart can still delay one. "+
+                            "With your letters, the app tells "+name+" about bets kept or settled since the last reply and those due within a week, "+
+                            "unless you switch off The tally in Settings → "+name+"’s world.")
                     }
                 }
                 Box(Modifier.padding(horizontal=edge,vertical=12.dp)){MainButton("New wager",!working,false){begin(null)}}

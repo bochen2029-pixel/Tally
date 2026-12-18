@@ -221,4 +221,24 @@ class ErrandTests {
         assertEquals("Dec 18",errandDay(times["Tomorrow 8 AM"]!!,morning,utc,java.util.Locale.US))
         assertTrue(isErrand(ERRAND_ID+"x") && !isErrand("b5f0"))
     }
+
+    // An errand's plan line shows the first 199 characters of a long first line. An emoji there is cut in two, and
+    // the half is followed by the ellipsis, which SQLite would swallow into one other character. (From ChatCoreTests,
+    // so the core tests name no errand code.)
+    @Test fun anErrandLineCutInsideAnEmojiStillHashes(){
+        val face=Char(0xD83D).toString()+Char(0xDE82).toString()
+        val shown=("a".repeat(198)+face+" that still runs on Sundays, and whether the sleeper car is open").errandShown()
+        assertTrue(shown[198].isHighSurrogate() && shown[199]=='…')
+        val line=tapeText("Look into it · "+shown+"\nDue 2026-12-18T20:00\nSources Web")
+        assertEquals(line,String(line.toByteArray(),Charsets.UTF_8))
+        assertTrue(line.contains(Char(0xFFFD).toString()+"…\nDue"))
+    }
+
+    // Errand letters carry their own mark (Features.mark): "Errand" beside them, and read aloud without [1].
+    @Test fun anErrandLetterIsMarked(){
+        val m=Features.mark(Exchange(ERRAND_ID+"x","",outgoing=true))
+        assertEquals("Errand",m?.label)
+        assertTrue(m?.cited==true)
+        assertNull(Features.mark(Exchange("b5f0","",outgoing=true)))
+    }
 }

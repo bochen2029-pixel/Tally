@@ -112,7 +112,7 @@ fun notifyLetter(app:TallyApp,turn:String,name:String) {
     Minor(when {
         !allowed -> "Letters by post is off in Circuit breakers."
         !opts.chooseTurn -> "Needs Let "+name+" choose. A long or thoughtful letter can then be answered hours later."
-        else -> "For a long or reflective letter, "+name+" may write back 1 to 12 hours later, moved to 8 AM if it would fall at night. That later reply is a paid request made while the app may be closed, and Android can deliver it late. Answer now always works."
+        else -> "For a long or reflective letter, "+name+" may write back 1 to 12 hours later, moved to 8 AM if it would fall at night. That later reply is a paid request made while the app may be closed. On Android 12 and later it comes on time; battery saver or a restart can still delay it. Answer now always works."
     })
 }
 
@@ -166,7 +166,7 @@ fun notifyLetter(app:TallyApp,turn:String,name:String) {
             Minor(when {
                 moved && carried!=null -> "You wrote again first, so this letter went along with your next one, in its original words. No separate reply is planned."
                 moved -> "The conversation moved on. No reply is queued for this letter."
-                active -> "Around $at, $name writes back with a paid request, even if the app is closed. Android can deliver it late. A reply more than 12 hours late is paused instead. Typing a new message pauses it, and your next text message carries this letter along in its original words. Answer now always works."
+                active -> "Around $at, $name writes back with a paid request, even if the app is closed. On Android 12 and later it comes on time; battery saver or a restart can still delay it. A reply more than 12 hours late is paused instead. Typing a new message pauses it, and your next text message carries this letter along in its original words. Answer now always works."
                 else -> "The return is paused. Nothing will be sent by itself. Answer now still works."
             })
         }

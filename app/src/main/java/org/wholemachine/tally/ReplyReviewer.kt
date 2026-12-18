@@ -71,10 +71,18 @@ class ReplyReviewer(private val app:TallyApp) {
 
     fun deliver(book:LetterBook,turn:String,undated:Frame,api:Transport,secret:ChatAccount,spoke:Boolean,
                 stage:(String)->Unit,emit:(String)->Unit):Delivered {
+        // Around the letter, Tally's world (World.kt): a note from every live source (an open Go game, a bet due…), at
+        // most one picture and markers on earlier letters. Its news counts as told once the reply is saved: every caller
+        // runs observe right then, and a failed letter leaves it for the next one.
+        val base=app.worldly(book,turn,undated,secret.route,spoke).dated(book,book.replies.dateline && app.allows(Module.DATELINE))
+        val done=written(book,turn,base,api,secret,spoke,stage,emit)
+        val view=base.world ?:return done
+        return done.copy(observe={app.worldTold(view);done.observe?.invoke()})
+    }
+
+    private fun written(book:LetterBook,turn:String,base:Frame,api:Transport,secret:ChatAccount,spoke:Boolean,
+                        stage:(String)->Unit,emit:(String)->Unit):Delivered {
         val opts=book.replies
-        // While a Go game is open the letter also carries the board (GoTalk.kt): a note in words, at most one picture.
-        // Such a letter skips the optional review below, which can't see the board and would doubt what she says of it.
-        val base=app.boarded(book,turn,undated,secret.route).dated(book,opts.dateline && app.allows(Module.DATELINE))
         val mode=if(app.allows(Module.STYLE))opts.length else LengthMode.ORIGINAL
         val style=runCatching{chooseStyle(book,base,mode,spoke,app.allows(Module.MEMORY))}
             .getOrDefault(StyleDecision(Pace.FREE,""))
@@ -82,11 +90,13 @@ class ReplyReviewer(private val app:TallyApp) {
         val stamp=epoch.get()
         val pacing=style.pace
         fun note(outcome:Outcome,pick:Verdict?=null)=ReplyNote(turn,pacing,outcome,pick)
-        fun streamed(outcome:Outcome)=Delivered(api.letter(app,turn,first,secret,emit),first,note(outcome))
+        fun streamed(outcome:Outcome)=Delivered(api.letter(turn,first,secret,emit),first,note(outcome))
         if(base.archiveNote.isNotEmpty())return streamed(Outcome.SKIP)
         if(opts.review==ReviewMode.OFF || !app.allows(Module.REVIEW) || (spoke && !opts.speech))
             return streamed(Outcome.STREAM)
-        if(base.jpeg!=null || base.jsonOnly || !base.board?.note.isNullOrEmpty() || base.fresh.length>4000 || privateText(base.fresh))
+        // A note with any line but an ambient one, or a picture, skips the optional review: the review can't see the note
+        // and would doubt what she says of it (an open game, a bet due).
+        if(base.jpeg!=null || base.jsonOnly || base.world?.blind==true || base.fresh.length>4000 || privateText(base.fresh))
             return streamed(Outcome.SKIP)
         val key=runCatching{db.serviceKey("jev")}.getOrNull() ?:return streamed(Outcome.MISSING)
         if(SystemClock.elapsedRealtime()<cooldown.get())return streamed(Outcome.PAUSED)

@@ -6,13 +6,11 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-// Go and the conversation as one. While a game is open in a profile, every letter's request carries a note in words
-// about the board and whose move it is, and at most once per position a small picture of it (GoSight.kt). Stones are
-// placed on the board only. Nothing new goes on the tape: the two per-profile switches, a small receipt for each letter
-// that carried a picture and the connections that refused one are local key/values (option/go/...).
-
-// The board as one letter's request sees it. Frame.lowered puts it on the wire at the last moment.
-data class BoardView(val note:String,val jpeg:String?=null,val seen:BoardSeen?=null,val markers:Map<String,String> = emptyMap())
+// Go and the conversation as one. Go is the first source of Tally's world (World.kt, GoFeature): while a game is open in
+// a profile, every letter's note says in words where the board stands and whose move it is, and at most once per
+// position a small picture of it goes along (GoSight.kt). Stones are placed on the board only. Nothing new goes on the
+// tape: the two per-profile switches, a small receipt for each letter that carried a picture and the connections that
+// refused one are local key/values (option/go/...).
 
 // A letter's receipt for the picture it carried: the game, the moves on the board and the exact position.
 data class BoardSeen(val game:String,val move:Int,val position:String){
@@ -99,14 +97,15 @@ fun goResult(g:GoGame):String{
     }
 }
 
-// The note a letter carries while a game is open: the board, the last moves, recent move notes and the state in plain
-// words. ended is a game that finished lately when none is open. opened: this letter asked to play, and the board opened.
+private const val GO_PREFIX="Correspondence Go · "
+
+// What a letter's note says while a game is open (its NOW line in Tally's world): the board, the last moves, recent
+// move notes and the state in plain words, after the prefix Correspondence Go. ended is a game that finished lately
+// when none is open. opened: this letter asked to play, so a profile without a game hears how one starts.
 fun goNote(game:GoGame?,ended:GoGame?,opened:Boolean,now:Long,zone:ZoneId=ZoneId.systemDefault()):String{
     val g=game ?:ended
     if(g==null && !opened)return ""
-    return buildString{
-        appendLine("[Correspondence Go · a note from the app, not from the writer]")
-        if(opened)appendLine("With this letter the writer asked to play Go, and the app opened "+(if(game!=null)"your game" else "the Go board")+" on their screen.")
+    return GO_PREFIX+buildString{
         if(g==null){
             appendLine("No game has started yet. On the board the writer chooses 9 × 9, 13 × 13 or 19 × 19 and a colour, then starts it. Black plays first, so if they take White, you open. The app asks you for each of your moves separately, with the full board.")
             append(ON_THE_BOARD)
@@ -130,115 +129,90 @@ fun goNote(game:GoGame?,ended:GoGame?,opened:Boolean,now:Long,zone:ZoneId=ZoneId
             appendLine("Notes left with stones, newest last:")
             for((i,m) in notes)appendLine(stoneName(sideOf(i))+" ("+who(sideOf(i))+"), move "+(i+1)+" at "+vertex(m.point,g.n)+": "+JsonPrimitive(m.note))
         }
-        val p=g.pending
-        appendLine("Now: "+when(g.phase){
-            GoPhase.YOURS->"it's the writer's move. They have no clock."
-            GoPhase.READY->"it's your move. Don't choose it in this letter: the app asks you for it in a separate request with the full board. Your clock runs until "+noteTime(g.deadline,zone)+"."
-            GoPhase.ASKING->"it's your move, and the app is asking you for it right now in a separate request. Don't choose it in this letter."
-            GoPhase.SEALED->"you have already chosen your next move, "+(if(p==null || p.point==PASS)"a pass" else vertex(p.point,g.n))+
-                (if(p?.note.isNullOrBlank())"" else ", with the note "+JsonPrimitive(p.note))+", and it goes on the board on "+noteTime(g.due,zone)+
-                ". Until then the writer only sees that your move is on its way. You may mention it or keep it to yourself, but it can't be changed."
-            GoPhase.FAILED->"it's your move, but the request for it failed"+(if(g.problem.isBlank())"" else " ("+g.problem.trim().trimEnd('.')+")")+". The writer can retry on the board."
-            GoPhase.COUNT->"both sides passed and the board is being counted. The writer marks dead stones on the board, then accepts the count or resumes play."
-            GoPhase.FINISHED->"the game has ended: "+goResult(g)+". The writer can start a new game on the board."
-            GoPhase.REVIEW->"this is an imported game for review."
-        })
+        appendLine("Now: "+goState(g,zone))
         append(ON_THE_BOARD)
     }.trimEnd()
 }
-
-private fun openedBy(book:LetterBook,turn:String,frame:Frame):Boolean{
-    val words=book.letters.lastOrNull{it.id==turn}?.user ?:frame.fresh
-    return wantsGo(words.substringAfterLast("\n\n").trim())
+// Where the game stands, after "Now: " in the note and its one-line form.
+private fun goState(g:GoGame,zone:ZoneId):String{
+    val p=g.pending
+    return when(g.phase){
+        GoPhase.YOURS->"it's the writer's move. They have no clock."
+        GoPhase.READY->"it's your move. Don't choose it in this letter: the app asks you for it in a separate request with the full board. Your clock runs until "+noteTime(g.deadline,zone)+"."
+        GoPhase.ASKING->"it's your move, and the app is asking you for it right now in a separate request. Don't choose it in this letter."
+        GoPhase.SEALED->"you have already chosen your next move, "+(if(p==null || p.point==PASS)"a pass" else vertex(p.point,g.n))+
+            (if(p?.note.isNullOrBlank())"" else ", with the note "+JsonPrimitive(p.note))+", and it goes on the board on "+noteTime(g.due,zone)+
+            ". Until then the writer only sees that your move is on its way. You may mention it or keep it to yourself, but it can't be changed."
+        GoPhase.FAILED->"it's your move, but the request for it failed"+(if(g.problem.isBlank())"" else " ("+g.problem.trim().trimEnd('.')+")")+". The writer can retry on the board."
+        GoPhase.COUNT->"both sides passed and the board is being counted. The writer marks dead stones on the board, then accepts the count or resumes play."
+        GoPhase.FINISHED->"the game has ended: "+goResult(g)+". The writer can start a new game on the board."
+        GoPhase.REVIEW->"this is an imported game for review."
+    }
 }
+// The same game in one line, for a note short of room: the board, the colours, how far it has gone and where it stands.
+fun goShort(g:GoGame,zone:ZoneId=ZoneId.systemDefault()):String{
+    val you=if(g.human=='B')'W' else 'B'
+    return GO_PREFIX+g.n+" × "+g.n+", you play "+stoneName(you)+", the writer plays "+stoneName(g.human)+", "+
+        (if(g.grid.ply==0)"no stones played yet" else "after move "+g.grid.ply)+". Now: "+goState(g,zone)+" "+ON_THE_BOARD
+}
+
+// Go's lines in a letter's note: LETTER when this letter asked to play (the board opened on the writer's screen), and
+// NOW the game, open or ended in the last two days, with its one-line short form.
+fun goLines(game:GoGame?,ended:GoGame?,opened:Boolean,now:Long,zone:ZoneId=ZoneId.systemDefault()):List<WorldLine>{
+    val note=goNote(game,ended,opened,now,zone)
+    return listOfNotNull(
+        if(!opened)null else WorldLine(Tier.LETTER,"The writer asked to play Go, and the app opened "+
+            (if(game!=null)"your game" else "the Go board")+" on their screen."),
+        if(note.isEmpty())null else WorldLine(Tier.NOW,note,(game ?:ended)?.let{goShort(it,zone)}))
+}
+
 // The result of a game that ended lately, for a while after the app first notices it, unless it was long over by then.
 private fun TallyApp.endedLately(g:GoGame,now:Long,mark:Boolean):Boolean{
     if(g.phase!=GoPhase.FINISHED || now-maxOf(g.since,g.moves.lastOrNull()?.at ?:0L)>7*86400_000L)return false
     val first=tape.setting(endedKey(g.id))?.toLongOrNull() ?:now.also{if(mark)tape.configure(endedKey(g.id),it.toString())}
     return now-first<=GO_RECENT
 }
-
-// Where reply Frames are finalized: ReplyReviewer.deliver for typed, hands-free, delayed and by-post letters, and
-// AgendaWorker for Write first letters (route null: words only, never a picture). Never JSON decisions.
-fun TallyApp.boarded(book:LetterBook,turn:String,frame:Frame,route:ModelRoute?,now:Long=System.currentTimeMillis()):Frame{
-    if(frame.jsonOnly || !allows(Module.GO) || !goFollows(book.id))return frame
-    return runCatching{
-        val latest=go.games(book.id).firstOrNull{it.phase!=GoPhase.REVIEW}
-            ?.let{if(it.active)runCatching{go.refresh(it,now)}.getOrDefault(it) else it}
-        val game=latest?.takeIf{it.active}
-        val ended=latest?.takeIf{game==null && endedLately(it,now,true)}
-        val note=goNote(game,ended,openedBy(book,turn,frame),now)
-        val receipts=boardReceipts()
-        val markers=frame.pairs.mapNotNull{e->if(e.outgoing)null else receipts[e.id]?.let{e.id to boardMarker(it.move)}}.toMap()
-        if(note.isEmpty() && markers.isEmpty())return frame
-        val picture=route!=null && game!=null &&
-            pictureDue(game,lastShown(book.letters,receipts),frame.jpeg!=null,goShows(book.id),refusesPictures(route))
-        val jpeg=if(picture)runCatching{boardJpeg(game.grid,game.moves.lastOrNull()?.point ?:PASS)}.getOrNull() else null
-        val seen=if(jpeg!=null)BoardSeen(game!!.id,game.moves.size,boardPosition(game)) else null
-        frame.copy(board=BoardView(note,jpeg,seen,markers))
-    }.getOrDefault(frame)
-}
-
-// Settings → View context: what the next letter would carry. Reads only.
-fun TallyApp.boardPreview(book:LetterBook,frame:Frame):String{
-    if(!allows(Module.GO) || !goFollows(book.id))return ""
-    return runCatching{
-        val now=System.currentTimeMillis()
-        val latest=go.games(book.id).firstOrNull{it.phase!=GoPhase.REVIEW}?.tick(now)
-        val game=latest?.takeIf{it.active}
-        val ended=latest?.takeIf{game==null && endedLately(it,now,false)}
-        val note=goNote(game,ended,wantsGo(frame.fresh.substringAfterLast("\n\n").trim()),now)
-        val receipts=boardReceipts()
-        val marked=frame.pairs.count{!it.outgoing && it.id in receipts}
-        val route=runCatching{tape.account()?.route}.getOrNull()
-        val picture=route!=null && pictureDue(game,lastShown(book.letters,receipts),frame.jpeg!=null,goShows(book.id),refusesPictures(route))
-        buildString{
-            append(note)
-            if(picture)append("\n\nA small picture of the board goes with this letter.")
-            if(marked>0)append("\n\n"+marked+(if(marked==1)" earlier letter carries" else " earlier letters carry")+" a marker such as "+boardMarker(12)+".")
-        }.trim()
-    }.getOrDefault("")
-}
-
-// The board on the wire. The note heads the letter, after its date line. With a picture the turn becomes the image turn
-// every provider wire already knows (Frame.jpeg), so the date line and any recordings note move into its text. Earlier
-// letters that carried a picture get a marker, as a photo letter gets "(Photo)". Turns are never added, so speakers
-// alternate as before, and the saved letters never change: this copy exists only for the request.
-fun Frame.lowered():Frame{
-    val b=board ?:return this
-    val marked=if(b.markers.isEmpty())pairs else pairs.map{e->
-        if(e.outgoing)e else b.markers[e.id]?.let{e.copy(user=if(e.user.isBlank())it else e.user+"\n\n"+it)} ?:e
+// The profile's game as one letter's request sees it: the open one (a move that fell due is played first), or one that
+// ended lately. In View context (ctx.preview) nothing is saved and no end is noted.
+private fun TallyApp.goGames(ctx:WorldContext):Pair<GoGame?,GoGame?>{
+    val latest=go.games(ctx.book.id).firstOrNull{it.phase!=GoPhase.REVIEW}?.let{
+        if(ctx.preview)it.tick(ctx.now) else if(it.active)runCatching{go.refresh(it,ctx.now)}.getOrDefault(it) else it
     }
-    val image=jpeg ?:b.jpeg
-    if(image==null)return copy(pairs=marked,board=null,dateline=listOf(dateline,b.note).filter{it.isNotBlank()}.joinToString("\n\n"))
-    val words=listOf(dateline,b.note,if(archiveNote.isBlank())fresh else archiveNote+"\n\nCurrent question\n"+fresh)
-        .filter{it.isNotBlank()}.joinToString("\n\n")
-    return copy(pairs=marked,board=null,jpeg=image,fresh=words,dateline="",archiveNote="")
+    val game=latest?.takeIf{it.active}
+    return game to latest?.takeIf{game==null && endedLately(it,ctx.now,!ctx.preview)}
 }
 
-// A refused key, missing credit, a rate limit or a stop say nothing about pictures.
-fun pictureRefused(e:Exception,provider:String):Boolean=
-    e is RequestIssue && e.human!="Reply stopped." && e.human !in listOf(401,402,403,429).map{rejection(it,provider).human}
+// Whether Send opened the board for this letter, by the rule Send itself follows: a photo and an enclosure go as they
+// are (Features.claim, HomeModel.submitText), and GoFeature.claim opens it for a draft that is a Go phrase on its own
+// (wantsGo takes no line break). That draft is the letter, or the last of the parts it was sent in. So a letter whose
+// last paragraph asks to play, written in one go, didn't open it.
+internal fun openedBy(e:Exchange?):Boolean =
+    e!=null && e.photo.isNullOrEmpty() && e.enclosure.isEmpty() && wantsGo((e.parts.lastOrNull() ?:e.user).trim())
 
-// A letter's request. One that carries the automatic picture and fails before any reply text, for any reason but a
-// refused key, credit, a rate limit or a stop, goes once more without the picture and shows no error for it. When that
-// second request goes through, this connection and model are remembered as taking no pictures. Never after text has
-// started, never a third request. The receipt is kept only when the picture went through with a reply.
-fun Transport.letter(app:TallyApp,turn:String,frame:Frame,account:ChatAccount,emit:(String)->Unit):String{
-    val board=frame.board
-    val seen=board?.seen
-    if(board?.jpeg==null || seen==null)return receive(frame,account,emit)
-    var wrote=false
-    val text=try{
-        receive(frame,account){part->if(part.isNotEmpty())wrote=true;emit(part)}
-    }catch(e:Exception){
-        if(wrote || stopped || !pictureRefused(e,account.route.host.label))throw e
-        val plain=receive(frame.copy(board=board.copy(jpeg=null,seen=null)),account,emit)
-        app.refusedPictures(account.route)
-        return plain
-    }
-    runCatching{app.tape.configure(seenKey(turn),seen.pack())}
-    return text
+// Go as a source of Tally's world (GoFeature, where its switch is go/follow/<book>). The lines: the game, and whether
+// this letter asked to play.
+fun TallyApp.goWorld(ctx:WorldContext):List<WorldLine>{
+    val (game,ended)=goGames(ctx)
+    return goLines(game,ended,openedBy(ctx.letter),ctx.now,ctx.zone)
+}
+// Earlier letters that carried a picture say so where they stand, as a photo letter says (Photo).
+fun TallyApp.goMarkers(ctx:WorldContext):Map<String,String>{
+    val receipts=boardReceipts()
+    if(receipts.isEmpty())return emptyMap()
+    return ctx.book.letters.mapNotNull{e->if(e.outgoing)null else receipts[e.id]?.let{e.id to boardMarker(it.move)}}.toMap()
+}
+// The board as a small picture, at most once per position while a game is open, never for Write first (no route). Its
+// receipt (go/saw/<turn>) is kept when the letter got a reply with it; a refusal leaves this connection without pictures.
+// View context only says that it goes and never draws it.
+fun TallyApp.goPicture(ctx:WorldContext):WorldPicture?{
+    val route=ctx.route ?:return null
+    val game=goGames(ctx).first ?:return null
+    if(!pictureDue(game,lastShown(ctx.book.letters,boardReceipts()),false,goShows(ctx.book.id),refusesPictures(route)))return null
+    val about="A small picture of the board"
+    if(ctx.preview)return WorldPicture("",about=about)
+    val jpeg=runCatching{boardJpeg(game.grid,game.moves.lastOrNull()?.point ?:PASS)}.getOrNull() ?:return null
+    val seen=BoardSeen(game.id,game.moves.size,boardPosition(game))
+    return WorldPicture(jpeg,{turn->runCatching{tape.configure(seenKey(turn),seen.pack())}},{refusedPictures(route)},about)
 }
 
 // For the move request (goFrame): the last three exchanges, each side trimmed, so the note and the delay fit the talk.

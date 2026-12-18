@@ -4,14 +4,9 @@ import android.app.*
 import android.content.*
 import android.database.sqlite.SQLiteDatabase
 import androidx.work.*
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 
-fun createGoGames(db:SQLiteDatabase){
-    db.execSQL("""CREATE TABLE go_games(id TEXT PRIMARY KEY,book TEXT NOT NULL,revision INTEGER NOT NULL,
-        active INTEGER NOT NULL, body TEXT NOT NULL)""")
-    db.execSQL("CREATE UNIQUE INDEX current_go ON go_games(book) WHERE active=1")
-}
+// The go_games table: createGoGames, Schema.kt.
 fun ModelRoute.boardDestination()=host.name+"|"+address()+"|"+model+"|"+protocol.name
 class GoStore(val app:TallyApp){
     private val db get()=app.tape.writableDatabase
@@ -48,14 +43,11 @@ class GoStore(val app:TallyApp){
     }
     private fun schedule(g:GoGame){
         if(!app.allows(Module.GO) || !g.clock)return
-        val manager=WorkManager.getInstance(app)
-        fun plan(whenMs:Long,ask:Boolean){
-            val req=OneTimeWorkRequestBuilder<GoWorker>().addTag("go-turns")
-                .setInputData(workDataOf("game" to g.id,"rev" to g.rev,"ask" to ask))
-                .setInitialDelay((whenMs-System.currentTimeMillis()).coerceAtLeast(0),TimeUnit.MILLISECONDS)
-            if(ask)req.setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            manager.enqueueUniqueWork("go-"+g.id+"-"+g.rev+"-"+ask,ExistingWorkPolicy.KEEP,req.build())
-        }
+        // Her move and her sealed move come at their time. The other ticks are backstops (the deadline, a request cut
+        // off) that an earlier position leaves behind, so they get no alarm to wake the phone for nothing.
+        fun plan(whenMs:Long,ask:Boolean)=OnTime.enqueue(app,Timed("go-"+g.id+"-"+g.rev+"-"+ask,GoWorker::class.java,
+            workDataOf("game" to g.id,"rev" to g.rev,"ask" to ask),whenMs,network=ask,tags=setOf("go-turns")),
+            ExistingWorkPolicy.KEEP,alarm=ask || g.phase==GoPhase.SEALED)
         if(g.phase==GoPhase.READY)plan(0,true)
         plan(when(g.phase){
             GoPhase.SEALED->g.due
@@ -109,11 +101,8 @@ class GoStore(val app:TallyApp){
     }
     // Held: the same request again at [at], under the same unique name. REPLACE ends this run, which is done.
     private fun hold(g:GoGame,at:Long){
-        val req=OneTimeWorkRequestBuilder<GoWorker>().addTag("go-turns")
-            .setInputData(workDataOf("game" to g.id,"rev" to g.rev,"ask" to true))
-            .setInitialDelay((at-System.currentTimeMillis()).coerceAtLeast(0),TimeUnit.MILLISECONDS)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-        WorkManager.getInstance(app).enqueueUniqueWork("go-"+g.id+"-"+g.rev+"-true",ExistingWorkPolicy.REPLACE,req.build())
+        OnTime.enqueue(app,Timed("go-"+g.id+"-"+g.rev+"-true",GoWorker::class.java,
+            workDataOf("game" to g.id,"rev" to g.rev,"ask" to true),at,network=true,tags=setOf("go-turns")))
         revision.value++
     }
     private fun notifyMove(g:GoGame){

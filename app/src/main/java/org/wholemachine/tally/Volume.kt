@@ -116,6 +116,7 @@ private fun Context.volumeActivity():Activity?=when(this){
     val options=VolumeOptions(range,sinceDay,paper,photos && photoOn,excluded,if(chaptered)chapters else emptyList())
     fun saved(uri:Uri,ok:Boolean,what:String){
         if(!ok)scope.launch(Dispatchers.IO){runCatching{DocumentsContract.deleteDocument(context.contentResolver,uri)}}
+        if(ok)(volume.state.value as? VolumeState.Done)?.let{d->scope.launch(Dispatchers.IO){runCatching{vm.app.volumeMade(d)}}}
         vm.info=if(ok)"$what saved." else "Couldn’t save the file. Make the book again, then save."
     }
     val savePdf=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){uri->

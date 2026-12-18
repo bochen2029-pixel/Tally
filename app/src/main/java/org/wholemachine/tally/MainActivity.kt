@@ -31,6 +31,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.lifecycle.viewModelScope
 import android.widget.Toast
 import kotlin.math.*
 
@@ -45,11 +48,11 @@ class MainActivity:ComponentActivity() {
             intent.action=Intent.ACTION_MAIN
         }
         enableEdgeToEdge()
-        if((application as TallyApp).allows(Module.GO))vm.openGoBook=intent.getStringExtra("go_book")
         if (intent.getBooleanExtra("agenda",false) && (application as TallyApp).allows(Module.SCHEDULE)) vm.openAgenda=true
         if (intent.getBooleanExtra("meeting",false) && (application as TallyApp).allows(Module.MEETING)) vm.openMeeting=true
-        if (savedInstanceState==null) openTally(vm,intent)
-        if (savedInstanceState==null) openErrand(vm,intent)
+        // A feature's notification opens its page (the tally, the Go board), once the tape has loaded.
+        if (savedInstanceState==null) Features.all.forEach{runCatching{it.opened(vm,intent)}}
+        if (savedInstanceState==null) openBook(vm,intent)
         setContent { Home(vm) }
     }
     override fun onNewIntent(intent: Intent) {
@@ -59,9 +62,8 @@ class MainActivity:ComponentActivity() {
             if(vm.book!=null)vm.page=Page.CHAT
         }
         vm.resume(intent.getBooleanExtra("agenda",false))
-        intent.getStringExtra("go_book")?.let{vm.openGo(it)}
-        openTally(vm,intent)
-        openErrand(vm,intent)
+        Features.all.forEach{runCatching{it.opened(vm,intent)}}
+        openBook(vm,intent)
         if(intent.getBooleanExtra("meeting",false) && vm.app.allows(Module.MEETING)) {
             if(vm.book!=null)vm.page=Page.MEET else vm.openMeeting=true
         }
@@ -81,6 +83,24 @@ class MainActivity:ComponentActivity() {
     // Leaving from any page, not just chat, brings the lit window up to date (an Agenda change, a removed key).
     // Turning the phone is not leaving: a reply read aloud keeps playing while the activity is rebuilt around it.
     override fun onStop() { if(!isChangingConfigurations)vm.stopReading();vm.flush();refreshWidgets(vm.app); super.onStop() }
+}
+
+// A notification opens its letter's own profile once the tape has loaded. Errands, Post it later and the year-end letter
+// send this extra, so core handles it. It keeps its 0.12 name: a notification posted before an update still opens.
+const val OPEN_BOOK="errand_book"
+fun openBook(vm:HomeModel,intent:Intent){
+    val book=intent.getStringExtra(OPEN_BOOK) ?:return
+    intent.removeExtra(OPEN_BOOK)
+    if((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)!=0)return
+    vm.viewModelScope.launch{
+        suspend fun ready(test:()->Boolean)=withTimeoutOrNull(15_000L){while(!test())delay(100);true}==true
+        if(!ready{vm.latest!=null && !vm.busy && !vm.sending} || vm.app.meeting.value.active)return@launch
+        if(vm.book?.id!=book){
+            vm.switch(book)
+            if(!ready{vm.book?.id==book && !vm.busy})return@launch
+        }
+        vm.page=Page.CHAT
+    }
 }
 
 val Ink @Composable get() = MaterialTheme.colorScheme.onBackground
@@ -125,21 +145,9 @@ private val nightColors = darkColorScheme(
                     page==Page.CHAT && vm.book!=null -> Chat(vm)
                     page==Page.PROMPT -> EditPrompt(vm)
                     page==Page.AGENDA -> Agenda(vm)
-                    page==Page.GO && vm.book!=null ->GoPage(vm)
-                    page==Page.BROWSER && vm.book!=null ->BrowserPage(vm)
                     page==Page.BACKUP -> BackupPage(vm)
                     page==Page.USAGE -> UsagePage(vm)
-                    page==Page.TALLY && vm.book!=null -> TallyPage(vm)
-                    page==Page.BOOK && vm.book!=null -> BookPage(vm)
-                    page==Page.WORKSHOP && vm.book!=null -> WorkshopPage(vm)
-                    page==Page.QUIET -> QuietPage(vm)
-                    page==Page.CONSULT && vm.book!=null -> ConsultPage(vm)
-                    page==Page.ERRANDS && vm.book!=null -> ErrandsPage(vm)
-                    page==Page.RESULTS && vm.book!=null -> ResultsPage(vm)
-                    page==Page.CHAPTERS && vm.book!=null -> ChaptersPage(vm)
-                    page==Page.YEAR && vm.book!=null -> YearPage(vm)
-                    page==Page.TRIAL && vm.book!=null -> TrialPage(vm)
-                    page==Page.OUTBOX && vm.book!=null -> OutboxPage(vm)
+                    page==Page.WORLD && vm.book!=null -> WorldPage(vm)
                     page==Page.ADD -> AddItem(vm)
                     page==Page.INSPECT -> Preview(vm)
                     page==Page.MEMORY && vm.book!=null -> MemoryPage(vm)
@@ -147,10 +155,10 @@ private val nightColors = darkColorScheme(
                     page==Page.PHOTO_SETUP && vm.book!=null -> PhotoSetup(vm)
                     page==Page.MEETING_OPTIONS && vm.book!=null -> MeetingOptions(vm)
                     page==Page.CONTROLS -> Controls(vm)
-                    page==Page.MEET && vm.book!=null -> MeetingPage(vm)
                     page==Page.VOICE -> VoiceSettings(vm)
                     page==Page.LIBRARY -> Library(vm)
-                    else -> Setup(vm)
+                    // A feature's page (Features.page), or Settings when it needs a profile and none is open.
+                    else -> { val p=Features.page(page); if(p!=null && (vm.book!=null || !p.needsBook)) p.content(vm) else Setup(vm) }
                 }
                 vm.archiveRefs?.let { links -> if(vm.book!=null && vm.app.allows(Module.MEETING))ArchivePage(vm,links){vm.archiveRefs=null} }
                 vm.recordsWindow?.takeIf{it.book==vm.book?.id && vm.app.allows(Module.RECORDS)}?.let{window->

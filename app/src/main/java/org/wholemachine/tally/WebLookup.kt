@@ -1,6 +1,8 @@
 package org.wholemachine.tally
 
 import android.content.Context
+import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.*
 import okhttp3.*
@@ -44,6 +46,12 @@ data class WebIntent(val fetch:Boolean,val term:String){
         if(fetch)publicLink(term)!=null else !privateText(term) && term.length<=600 && !term.contains("://") && '\n' !in term
 }
 data class WebHit(val title:String,val url:String,val words:String="",val date:String="")
+// A short hash of what a source said, kept with a reply's web references (sig), so a later check (an errand's Check
+// again) can tell whether it changed.
+fun evidenceSig(title:String,words:String):String{
+    val text=(title.trim()+"\n"+words.trim()).replace(Regex("""\s+""")," ").lowercase(Locale.ROOT)
+    return MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).take(8).joinToString(""){"%02x".format(it)}
+}
 fun parseWeb(json:String,intent:WebIntent):List<WebHit>{
     val root=Json.parseToJsonElement(json).jsonObject
     val rows=if(intent.fetch)listOf(root) else (root["results"] as? JsonArray).orEmpty().mapNotNull{it as? JsonObject}

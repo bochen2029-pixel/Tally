@@ -895,6 +895,43 @@ class GuideShots {
         Assert.assertTrue(store.list(id).isEmpty())
     }
 
+    // 0.14 · Tally's world. It runs after the 0.13 scenes (the name sorts last). A bet of hers kept since her last letter,
+    // an errand she'll look into tomorrow morning and a letter set to post: Settings → Tally’s world shows a switch per
+    // source and the next note; View context shows the same note around the letter in the message box. Nothing is sent.
+    @Test fun x1_world(){
+        val id=profile()
+        bookshop(id)
+        val today=LocalDate.now()
+        Assert.assertTrue(WagerStore(app).create(Wager(UUID.randomUUID().toString(),id,GUIDE_WORLD_BET,"agent",0,stamp(today.plusDays(3),18,0))))
+        errandsIn=id
+        val errands=ErrandStore(app)
+        errands.enable(id,true)
+        val errand=Errand(ERRAND_ID+UUID.randomUUID(),id,0,"look",GUIDE_WORLD_ERRAND,stamp(today.plusDays(1),9,0),web=1)
+        Assert.assertTrue(errands.create(errand))
+        errands.unschedule(errand.id)
+        postIn=id
+        val w=PostStore(app).add(id,GUIDE_POST_LETTER,stamp(today.plusDays(1),8,0))!!
+        WorkManager.getInstance(app).cancelUniqueWork(Postbox.work(w.id))
+        val model=show(id)
+        ui.onNodeWithTag("letter").performTextReplacement(GUIDE_WORLD_LETTER)
+        icon("Settings")
+        scroll(hasText("Tally’s world"))
+        tap("Tally’s world")
+        await{model.page==Page.WORLD}
+        shows("SOURCES FOR THIS PROFILE")   // Label() sets its text in capitals
+        shows("Another letter from the writer")
+        shot("320-world-page")
+        icon("Back")
+        await{model.page==Page.SETTINGS}
+        scroll(hasText("View context"))
+        tap("View context")
+        shows("Around this letter")
+        toEnd()
+        shot("321-world-note")
+        icon("Back")
+        await{model.page==Page.SETTINGS}
+    }
+
     @Test fun v5_chapters(){
         val id=profile()
         val today=LocalDate.now()
@@ -1186,6 +1223,10 @@ private const val GUIDE_POST_LETTER="I finished the window display tonight: the 
     "Read this with your coffee and tell me honestly whether it’s too clever."
 private const val GUIDE_POST_REPLY="Not too clever. A departures board tells people the shop keeps the station’s hours, which is the whole idea. "+
     "I’d chalk one more line under the last train: Still open."
+// Tally's world (0.14): a bet of hers, an errand and the letter in the message box.
+private const val GUIDE_WORLD_BET="The sign painter finishes before the first snow"
+private const val GUIDE_WORLD_ERRAND="the station’s rules for a sign above the shop front"
+private const val GUIDE_WORLD_LETTER="The painter came back with the gold leaf. Shall we let him start on the sign this week?"
 // Chapters: four runs of letters with weeks of quiet between them, and the titles Tally gives them.
 private class GuideAgo(val days:Long,val hour:Int,val minute:Int,val me:String,val reply:String)
 private val GUIDE_CHAPTERS=listOf(

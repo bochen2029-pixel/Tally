@@ -81,8 +81,23 @@ fun trialReview(r:ModelRoute,p:TrialPlan):String=specialistName(r)+" · "+r.mode
     (if(p.carried)" An unanswered letter of yours goes with it, as it would in chat." else "")+
     " One paid request. The reply isn’t saved."
 fun trialSent(p:TrialPlan):String="Sent with the draft prompt"+
-    when(p.before){0->" alone";1->" and the exchange before it";else->" and the "+p.before+" exchanges before it"}+"."+
+    when(p.before){0->if(p.carried)"" else " alone";1->" and the exchange before it";else->" and the "+p.before+" exchanges before it"}+"."+
     (if(p.carried)" An unanswered letter of yours went with it." else "")
+// The page's own lines with the switch on, and above Try it. An unanswered letter that rides along is named here as
+// the dialog names it, so the page never says "nothing else" while it goes.
+fun trialSwitch(p:TrialPlan):String=when(p.before){
+    0->if(p.carried)"On: nothing comes before this letter, but an unanswered letter of yours goes with it, as it would in chat."
+        else "On, but nothing comes before this letter. Only the draft prompt and the letter are sent."
+    else->"On: "+(if(p.before==1)"the exchange before this letter goes" else "the "+p.before+" exchanges before this letter go")+
+        " too, built as for a real reply. No recalled letters, web results, records or date line."+
+        (if(p.carried)" An unanswered letter of yours goes with it." else "")
+}
+fun trialAbout(p:TrialPlan):String=when(p.before){
+    0->if(p.carried)"The draft prompt, this letter and an unanswered letter of yours that goes with it will be sent."
+        else "The draft prompt and this letter will be sent, and nothing else."
+    else->"The draft prompt, this letter and "+(if(p.before==1)"the exchange" else "the "+p.before+" exchanges")+" before it will be sent."+
+        (if(p.carried)" An unanswered letter of yours goes with it." else "")
+}
 
 // The wire’s messages speak of a saved letter. A trial saves nothing, so that ending comes off.
 private val savedNote=Regex(""" Your (?:message|letter) is (?:saved|still here)\.$""")
@@ -241,7 +256,6 @@ class TrialModel(application:Application):AndroidViewModel(application){
     val context=desk.context && !unstarted
     val words=if(own)desk.typed else ""
     val plan=remember(book,draft,own,past,words,context){if(own || past!=null)trialPlan(book,draft,past,words,context) else null}
-    val before=plan?.before ?:0
     Column(Modifier.fillMaxSize()){
         Header("Try a voice",vm::closePage)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal=edge,vertical=16.dp)){
@@ -260,9 +274,7 @@ class TrialModel(application:Application):AndroidViewModel(application){
             else ChoiceRow("With the letters before it",when{
                 !context->"Off: only the draft prompt and the letter are sent."
                 plan==null->"On: up to "+TRIAL_BEFORE+" exchanges before the letter go too, built as for a real reply. No recalled letters, web results, records or date line."
-                before==0->"On, but nothing comes before this letter. Only the draft prompt and the letter are sent."
-                else->"On: "+(if(before==1)"the exchange before this letter goes" else "the "+before+" exchanges before this letter go")+
-                    " too, built as for a real reply. No recalled letters, web results, records or date line."
+                else->trialSwitch(plan)
             },context){desk.context=it}
             Spacer(Modifier.height(8.dp))
             Label("The letter")
@@ -288,8 +300,7 @@ class TrialModel(application:Application):AndroidViewModel(application){
                 !on->"Try a voice is off in Circuit breakers."
                 route==null->"Add an AI provider key in Settings first."
                 plan==null->if(letters.isEmpty())"Write a test letter." else if(own)"Write a test letter, or choose one of yours." else "Choose a letter, or write a test letter."
-                before==0->"The draft prompt and this letter will be sent, and nothing else."
-                else->"The draft prompt, this letter and "+(if(before==1)"the exchange" else "the "+before+" exchanges")+" before it will be sent."
+                else->trialAbout(plan)
             },Modifier.padding(bottom=8.dp),if(route==null)Clay else Muted)
             MainButton("Try it",route!=null && plan!=null,false){
                 keyboard?.hide()

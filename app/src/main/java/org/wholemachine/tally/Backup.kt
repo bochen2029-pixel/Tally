@@ -53,24 +53,9 @@ fun applyPendingRestore(app:TallyApp){
         Thread({
             runCatching{keeper.sweep()}
             if(outcome!=null && outcome!="stuck"){
-                // Background work was cancelled before the restart. Schedule it again
-                // from the data now in place.
-                runCatching{
-                    Wakes.install(app)
-                    app.tape.agenda().filter{it.state=="open" && it.due!=null}.forEach{Wakes.schedule(app,it)}
-                }
-                runCatching{app.go.recover()}
-                runCatching{PostStore(app).recover()}
-                runCatching{
-                    for(book in app.getSharedPreferences("browser-cleanup",Context.MODE_PRIVATE).all.keys)
-                        app.browsers.pending(book)?.let{app.browsers.enqueue(it,true)}
-                }
-                // An E2B session whose closure wasn't confirmed, like a Kernel session: this phone's own.
-                runCatching{
-                    val desk=WorkshopSessions(app)
-                    for(book in app.getSharedPreferences("workshop-cleanup",Context.MODE_PRIVATE).all.keys)
-                        desk.pending(book)?.let{desk.enqueue(it,true)}
-                }
+                // Background work was cancelled before the restart. Each feature schedules its own again from the data
+                // now in place (Feature.recover), and closes what its sessions left open.
+                Features.all.forEach{f->runCatching{f.recover(app)}}
                 // A reply that was waiting to come back lost its work with the restart and doesn't return
                 // by itself. It pauses, so its letter says so and Answer now still works.
                 runCatching{

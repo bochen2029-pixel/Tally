@@ -28,13 +28,16 @@ private const val CHAPTER_DAY_MS=86_400_000L
 // dated: the title follows the chapter's dates until the owner or Tally names it.
 data class Chapter(val start:String,val title:String,val note:String="",val dated:Boolean=false)
 
-fun encodeChapters(list:List<Chapter>):String=buildJsonArray{
+// The JSON goes to SQLite as UTF-16, and SQLite joins half of a character (an emoji cut in two) to the quotation
+// mark after it. The JSON would then not read, and every chapter of the profile would be gone. tapeText (Tape.kt)
+// turns such a half into U+FFFD first, as it does for a tape line.
+fun encodeChapters(list:List<Chapter>):String=tapeText(buildJsonArray{
     for(c in list)addJsonObject{
         put("start",c.start);put("title",c.title)
         if(c.note.isNotEmpty())put("note",c.note)
         if(c.dated)put("dated",true)
     }
-}.toString()
+}.toString())
 fun decodeChapters(raw:String?):List<Chapter> = if(raw.isNullOrBlank())emptyList() else runCatching{
     Json.parseToJsonElement(raw).jsonArray.mapNotNull{v->
         val o=v as? JsonObject ?:return@mapNotNull null
@@ -45,6 +48,13 @@ fun decodeChapters(raw:String?):List<Chapter> = if(raw.isNullOrBlank())emptyList
         else Chapter(start,title,o.stringAt("note").orEmpty().plain(CHAPTER_NOTE),dated)
     }.distinctBy{it.start}
 }.getOrDefault(emptyList())
+
+// A title or note as its field keeps it while it is typed: one line, cut at its limit, never through the middle of
+// a character. An emoji typed or pasted at the limit is left out whole rather than kept in half.
+internal fun chapterField(s:String,max:Int):String{
+    val t=s.replace('\n',' ').take(max)
+    return if(t.isNotEmpty() && t.last().isHighSurrogate())t.dropLast(1) else t
+}
 
 // The letters chapters are made of: completed exchanges, without those marked Exclude in Memory and a
 // letter Tally wrote right after one. Unanswered, failed and set-aside turns have no place in a chapter.
@@ -187,6 +197,11 @@ class ChapterAsk(val frame:Frame,val ids:List<String>,val of:Int,val chars:Int,v
     val sent:Int get()=ids.size
 }
 
+// Retry sends the request the owner read once more only while it is still the request the page would build now.
+// An exchange excluded in Memory since must not go, an answer about chapters changed since would rename the wrong
+// ones or none, and a new letter isn't in it: then the new request is read first.
+fun chapterAskSame(read:ChapterAsk,now:ChapterAsk?):Boolean=now!=null && now.frame==read.frame
+
 // The first words on one line, cut at CHAPTER_EXCERPT characters and never through the middle of one.
 internal fun chapterExcerpt(s:String):String{
     val t=s.take(CHAPTER_EXCERPT*4).plain(CHAPTER_EXCERPT)
@@ -317,13 +332,13 @@ fun applyOffers(chapters:List<Chapter>,offers:List<ChapterOffer>):List<Chapter>{
 }
 
 // An answer that was paid for waits in the local key chapters-waiting/<book> until it is kept or discarded.
-fun encodeOffers(list:List<ChapterOffer>):String=buildJsonArray{
+fun encodeOffers(list:List<ChapterOffer>):String=tapeText(buildJsonArray{
     for(o in list)addJsonObject{
         put("start",o.start);put("title",o.title)
         if(o.old!=null)put("old",o.old)
         if(o.target!=null)put("target",o.target)
     }
-}.toString()
+}.toString())
 fun decodeOffers(raw:String?):List<ChapterOffer> = if(raw.isNullOrBlank())emptyList() else runCatching{
     Json.parseToJsonElement(raw).jsonArray.mapNotNull{v->
         val o=v as? JsonObject ?:return@mapNotNull null

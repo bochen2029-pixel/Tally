@@ -112,7 +112,7 @@ import java.time.format.DateTimeFormatter
             }
             item {
                 Spacer(Modifier.height(28.dp))
-                Minor("Android may delay a wakeup. Use the phone’s clock for time-critical alarms.")
+                Minor("On Android 12 and later reminders come on time; battery saver or a restart can still delay one. Use the phone’s clock for time-critical alarms.")
                 if (!vm.app.getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
                     TextButton(onClick={
                         val intent=android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -185,9 +185,9 @@ import java.time.format.DateTimeFormatter
             Spacer(Modifier.height(12.dp))
             Minor(when {
                 what==0 -> "Check it off when you’re done. To-dos live here on your phone."
-                source!=null -> "One paid follow-up may send this topic, the original exchange and recent letters to your AI provider. The profile must be open. Android may delay it."
-                letter -> "At this time Tally can send this topic and recent text to your AI provider for a paid follow-up. Keep this thread active. Android may delay delivery."
-                else -> "A local notification only. Android may delay it during sleep."
+                source!=null -> "One paid follow-up may send this topic, the original exchange and recent letters to your AI provider. The profile must be open. On Android 12 and later it starts on time; battery saver or a restart can still delay it."
+                letter -> "At this time Tally can send this topic and recent text to your AI provider for a paid follow-up. Keep this thread active. On Android 12 and later it starts on time; battery saver or a restart can still delay it."
+                else -> "A local notification only. On Android 12 and later it comes on time, even while the phone sleeps; battery saver can still delay it."
             })
         }
         Box(Modifier.padding(horizontal=edge,vertical=12.dp)){

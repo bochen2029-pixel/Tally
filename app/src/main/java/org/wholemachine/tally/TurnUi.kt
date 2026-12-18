@@ -99,7 +99,7 @@ import kotlinx.coroutines.delay
             Minor(whenText(note.at),Modifier.padding(top=6.dp))
             Spacer(Modifier.height(12.dp))
             Minor(when{
-                active ->"Android can delay the return. If the conversation changes, the timer stops. A return over 15 minutes late is paused."
+                active ->"On Android 12 and later the return comes on time; battery saver can still delay it. If the conversation changes, the timer stops. A return over 15 minutes late is paused."
                 !latest ->"The conversation moved on. No reply is queued for this message."
                 else ->"No automatic reply is queued. You can keep writing."
             })

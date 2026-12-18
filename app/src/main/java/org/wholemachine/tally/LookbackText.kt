@@ -24,8 +24,8 @@ const val LOOK_BUSY="An exchange is in progress in chat, so nothing was sent. Fi
 
 // A year-end letter is an outreach line whose turn starts with this, as an errand's does with its own.
 fun isLookback(id:String)=id.startsWith(LOOKBACK_ID)
-// The mark beside a letter Tally wrote without being written to.
-fun outgoingMark(id:String)=when{isErrand(id)->"Errand";isLookback(id)->"Looking back";else->"Revisited"}
+// The mark beside a letter Tally wrote without being written to: the feature's that wrote it (Features.mark).
+fun outgoingMark(id:String)=Features.mark(Exchange(id,""))?.label ?:"Revisited"
 
 internal val lookDate:DateTimeFormatter=DateTimeFormatter.ofPattern("MMMM d, yyyy",Locale.US)
 internal val lookMonthDay:DateTimeFormatter=DateTimeFormatter.ofPattern("MMMM d",Locale.US)
@@ -105,7 +105,8 @@ fun lookLetters(book:LetterBook,written:Map<String,Long> = emptyMap(),zone:ZoneI
             if(t>0L)out+=LookLetter(e.id,LookKind.MINE,t,local(t),e.user,e.answer!=null,e.photo!=null,quotable=quotable)
         }
         if(e.answer!=null && e.posted>0L){
-            val kind=when{!e.outgoing->LookKind.REPLY;isErrand(e.id)->LookKind.ERRAND;isLookback(e.id)->LookKind.LOOKBACK;else->LookKind.FIRST}
+            // An errand's letter is told by the errands feature's mark, so this file names no errand code.
+            val kind=when{!e.outgoing->LookKind.REPLY;Features.mark(e)?.by=="errands"->LookKind.ERRAND;isLookback(e.id)->LookKind.LOOKBACK;else->LookKind.FIRST}
             val post=!e.outgoing && e.pause?.let{it.state==PauseState.AUTOMATIC && it.move==Move.LATER}==true
             out+=LookLetter(e.id,kind,e.posted,local(e.posted),e.answer,byPost=post,quotable=quotable)
         }

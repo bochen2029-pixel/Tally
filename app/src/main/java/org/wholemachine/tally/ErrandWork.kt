@@ -8,15 +8,10 @@ import android.content.Context
 import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import androidx.core.app.NotificationCompat
-import androidx.lifecycle.viewModelScope
 import androidx.work.*
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.time.LocalDate
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 
 private const val MINUTE=60_000L
 private const val HOUR=3_600_000L
@@ -155,14 +150,11 @@ class ErrandStore(private val app:TallyApp){
 
     fun schedule(e:Errand,owner:Boolean=false,at:Long=e.next,keep:Boolean=false){
         runCatching{
-            val work=OneTimeWorkRequestBuilder<ErrandWorker>().addTag("errands")
-                .setInitialDelay((at-System.currentTimeMillis()).coerceAtLeast(0),TimeUnit.MILLISECONDS)
-                .setInputData(workDataOf("errand" to e.id,"owner" to owner))
-            if(e.state!="ready")work.setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            WorkManager.getInstance(app).enqueueUniqueWork(e.id,if(keep)ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE,work.build())
+            OnTime.enqueue(app,Timed(e.id,ErrandWorker::class.java,workDataOf("errand" to e.id,"owner" to owner),at,
+                network=e.state!="ready",tags=setOf("errands")),if(keep)ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE)
         }
     }
-    fun unschedule(id:String){runCatching{WorkManager.getInstance(app).cancelUniqueWork(id)}}
+    fun unschedule(id:String){runCatching{OnTime.cancel(app,id)}}
     // After a restore, with errands switched back on, or when the page opens.
     fun recover(){
         if(!app.allows(Module.ERRANDS))return
@@ -323,7 +315,7 @@ fun notifyErrand(app:TallyApp,e:Errand){
         m.createNotificationChannel(NotificationChannel("errands","Errands",NotificationManager.IMPORTANCE_DEFAULT))
         if(!m.areNotificationsEnabled())return
         val name=app.tape.library().firstOrNull{it.id==e.book}?.name.orEmpty().ifBlank{"Tally"}
-        val open=Intent(app,MainActivity::class.java).putExtra("errand_book",e.book)
+        val open=Intent(app,MainActivity::class.java).putExtra(OPEN_BOOK,e.book)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val tap=PendingIntent.getActivity(app,e.id.hashCode(),open,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val text=(if(e.check)"Something changed: " else "")+e.question.errandShown()
@@ -332,21 +324,5 @@ fun notifyErrand(app:TallyApp,e:Errand){
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(tap)
             .setSilent(!Unattended.mayNotify(app)).build()
         m.notify("errand",e.id.hashCode(),n)
-    }
-}
-
-// The notification opens the letter's own profile once the tape has loaded.
-fun openErrand(vm:HomeModel,intent:Intent){
-    val book=intent.getStringExtra("errand_book") ?:return
-    intent.removeExtra("errand_book")
-    if((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)!=0)return
-    vm.viewModelScope.launch{
-        suspend fun ready(test:()->Boolean)=withTimeoutOrNull(15_000L){while(!test())delay(100);true}==true
-        if(!ready{vm.latest!=null && !vm.busy && !vm.sending} || vm.app.meeting.value.active)return@launch
-        if(vm.book?.id!=book){
-            vm.switch(book)
-            if(!ready{vm.book?.id==book && !vm.busy})return@launch
-        }
-        vm.page=Page.CHAT
     }
 }

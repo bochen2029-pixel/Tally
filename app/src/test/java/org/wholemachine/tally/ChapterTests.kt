@@ -380,4 +380,58 @@ class ChapterTests {
         // A star in a note stays a star.
         assertTrue(text(VolumeOptions(chapters=listOf(Chapter("a1","One",note="Five * nights"))),book(all)).contains("\n*Five \\* nights*\n"))
     }
+
+    // SQLite takes Android's text as UTF-16 and joins half of a surrogate pair to the character after it (Tape.kt).
+    private fun throughSqlite(s:String)=buildString{
+        var i=0
+        while(i<s.length){
+            val c=s[i].code
+            if(c in 0xD800..0xDFFF && i+1<s.length){
+                val d=s[i+1].code
+                appendCodePoint((d and 0x3FF)+((c and 0x3F) shl 10)+(((c and 0x3C0)+0x40) shl 10))
+                i+=2
+            }else{append(s[i]);i++}
+        }
+    }
+
+    @Test fun halfAnEmojiNeverCostsTheChapters(){
+        val high=Char(0xD83D).toString()
+        val face=high+Char(0xDE00)
+        val gap=Char(0xFFFD).toString()
+        // An emoji typed as the 60th character of a title was kept in half. SQLite joined the half to the quotation mark
+        // after it, the JSON no longer read, and every chapter of the profile was gone, the answer waiting for review too.
+        val cut=listOf(Chapter("a1","t".repeat(59)+high),Chapter("b1","Two",note="n".repeat(119)+high),Chapter("c1","Three "+face,dated=true))
+        val back=decodeChapters(throughSqlite(encodeChapters(cut)))
+        assertEquals(listOf("a1","b1","c1"),back.map{it.start})
+        assertEquals(listOf("t".repeat(59)+gap,"Two","Three "+face),back.map{it.title})
+        assertEquals("n".repeat(119)+gap,back[1].note)
+        assertTrue(back[2].dated)
+        // Whole characters are kept exactly as they were.
+        assertEquals(three,decodeChapters(throughSqlite(encodeChapters(three))))
+        val offers=listOf(ChapterOffer("a1","w".repeat(59)+high),ChapterOffer("b1","Night trains "+face,"Two","b1"))
+        assertEquals(listOf(ChapterOffer("a1","w".repeat(59)+gap),offers[1]),decodeOffers(throughSqlite(encodeOffers(offers))))
+        // The fields leave an emoji out whole at the limit instead of keeping half of it.
+        assertEquals("t".repeat(59),chapterField("t".repeat(59)+face,CHAPTER_TITLE))
+        assertEquals("t".repeat(58)+face,chapterField("t".repeat(58)+face+"t",CHAPTER_TITLE))
+        assertEquals("n".repeat(119),chapterField("n".repeat(119)+face,CHAPTER_NOTE))
+        assertEquals("On one line",chapterField("On one\nline",CHAPTER_TITLE))
+    }
+
+    @Test fun retrySendsTheRequestReadOnlyWhileNothingChanged(){
+        val read=chapterAsk(book(all),three,zone)!!
+        assertTrue(chapterAskSame(read,chapterAsk(book(all),three,zone)))
+        // A note never goes, so a changed note leaves the request as it was.
+        assertTrue(chapterAskSame(read,chapterAsk(book(all),listOf(three[0],three[1].copy(note="Another way round"),three[2]),zone)))
+        // An exchange excluded in Memory after the request failed must not go with the retry.
+        val hidden=chapterAsk(book(all,mapOf("b2" to Marking.EXCLUDE)),three,zone)!!
+        assertFalse(hidden.ids.contains("b2"))
+        assertFalse(chapterAskSame(read,hidden))
+        // A chapter renamed, merged or removed since: an answer to the old request would rename the wrong chapters, or none.
+        assertFalse(chapterAskSame(read,chapterAsk(book(all),listOf(three[0],three[1].copy(title="Night trains"),three[2]),zone)))
+        assertFalse(chapterAskSame(read,chapterAsk(book(all),book(all).mergeChapter(three,"b1"),zone)))
+        assertFalse(chapterAskSame(read,chapterAsk(book(all),emptyList(),zone)))
+        // A letter that arrived since, or nothing left to send.
+        assertFalse(chapterAskSame(read,chapterAsk(book(all+x("d1",12,2)),three,zone)))
+        assertFalse(chapterAskSame(read,null))
+    }
 }

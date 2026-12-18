@@ -333,7 +333,7 @@ private fun tail(s:String):String{
         when{
             e.unanswered->PauseReceipt(vm,e,book.resting?.id==e.id,free,delayed==e.id)
             e.answer!=null || (e.canResume && (vm.sending || voice.mode.isNotEmpty() || delayed==e.id))->{
-                if(e.outgoing)Minor(if(isErrand(e.id))"Errand" else "Revisited",color=Clay)
+                if(e.outgoing)Minor(Features.mark(e)?.label ?:"Revisited",color=Clay)
                 if(body.isEmpty()){
                     if(vm.sending)ReplyActivity(vm.reviewStage,e.id)
                     else if(voice.mode.isNotEmpty())ReplyActivity(voice.status,e.id)

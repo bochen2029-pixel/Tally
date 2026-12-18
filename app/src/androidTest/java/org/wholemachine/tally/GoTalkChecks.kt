@@ -72,7 +72,8 @@ class GoTalkChecks {
         visible("New game")
         await{db.load(id).letters.singleOrNull()?.answer!=null}
         val (asked,firstPicture)=lastTurn(letters(before).single())
-        assertTrue(asked.contains("With this letter the writer asked to play Go, and the app opened the Go board"))
+        // Tally's world (World.kt): the letter asked to play, so its note says so.
+        assertTrue(asked.contains("[Around this letter · a note from the app, not from the writer]\nThis letter: The writer asked to play Go, and the app opened the Go board on their screen."))
         assertTrue(asked.endsWith("Let's play Go!"))
         assertFalse(firstPicture)
         assertEquals("Let's play Go!",db.load(id).letters.single().user)

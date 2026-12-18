@@ -136,7 +136,7 @@ object LookbackDesk{
 }
 
 // Like a Write first letter, Android says it has come, silently during quiet hours. Not while that chat or its Year
-// page is on screen. The tap opens the letter's own profile (openErrand reads the extra once the tape has loaded).
+// page is on screen. The tap opens the letter's own profile (core openBook reads the extra once the tape has loaded).
 private fun notifyLookback(app:TallyApp,book:String,year:Int){
     if(app.visibleChat==book || LookbackDesk.watching==book)return
     runCatching{
@@ -144,7 +144,7 @@ private fun notifyLookback(app:TallyApp,book:String,year:Int){
         m.createNotificationChannel(NotificationChannel("letters","Agenda and letters",NotificationManager.IMPORTANCE_DEFAULT))
         if(!m.areNotificationsEnabled())return
         val name=app.tape.library().firstOrNull{it.id==book}?.name.orEmpty().ifBlank{"Tally"}
-        val open=Intent(app,MainActivity::class.java).putExtra("errand_book",book)
+        val open=Intent(app,MainActivity::class.java).putExtra(OPEN_BOOK,book)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val tap=PendingIntent.getActivity(app,(LOOKBACK_KEY+book).hashCode(),open,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n=NotificationCompat.Builder(app,"letters").setSmallIcon(R.drawable.notification)
@@ -218,7 +218,15 @@ private fun yearView(d:LookData,book:LetterBook,year:Int,today:LocalDate):LookVi
     val scope=rememberCoroutineScope()
     val revision by app.revision.collectAsState()
     val delayed by app.delayedTurn.collectAsState()
-    val today=remember(revision){LocalDate.now()}
+    // The day moves on while the page stays open or waits behind the lock screen, as the chat line's does: On this day,
+    // the year under way and the request's "today" all follow it.
+    var today by remember{mutableStateOf(LocalDate.now())}
+    LaunchedEffect(Unit){
+        while(true){
+            delay(60_000L)
+            LocalDate.now().let{if(it!=today)today=it}
+        }
+    }
     val data by produceState<LookData?>(null,book,revision){
         value=withContext(Dispatchers.IO){
             runCatching{loadLook(app,book)}.getOrElse{LookData(emptyList(),emptyList(),emptyList(),emptyList(),emptyList(),failed=true)}
@@ -239,6 +247,7 @@ private fun yearView(d:LookData,book:LetterBook,year:Int,today:LocalDate):LookVi
     }
     LifecycleResumeEffect(book.id){
         LookbackDesk.watching=book.id
+        LocalDate.now().let{if(it!=today)today=it}
         onPauseOrDispose{if(LookbackDesk.watching==book.id)LookbackDesk.watching=null}
     }
     // The chosen year outlasts a visit to Memory and a turn of the phone, not the page.
@@ -265,6 +274,9 @@ private fun yearView(d:LookData,book:LetterBook,year:Int,today:LocalDate):LookVi
         }
         val chosen=LookbackDesk.picked?.takeIf{it.first==book.id}?.second
         val year=when{chosen!=null && chosen in d.years->chosen;today.year in d.years->today.year;else->d.years.first()}
+        // The year shown stays until another is tapped. A letter that opens a newer year (the look-back itself, after a
+        // quiet spell or early in January) or midnight on New Year's Eve doesn't move the page under the owner.
+        LaunchedEffect(book.id,year){if(chosen==null)LookbackDesk.picked=book.id to year}
         // The year it was counted for, and the count: null when counting failed.
         val view by produceState<Pair<Int,LookView?>?>(null,d,year,today){
             value=year to withContext(Dispatchers.Default){runCatching{yearView(d,book,year,today)}.getOrNull()}

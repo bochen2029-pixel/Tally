@@ -118,7 +118,7 @@ fun writeVolumeMarkdown(book:LetterBook,o:VolumeOptions,version:String,now:Long,
         }
         out.append("\n**").append(name).append("**")
         if(at!=null)out.append(" · ").append(at.format(volumeClock))
-        if(e.outgoing)out.append(" · ").append(outgoingMark(e.id))
+        if(e.outgoing)out.append(" · ").append(Features.mark(e)?.label ?:"Revisited")
         out.append("\n\n").append(volumeMarkdownLines(book.replies.forReader(volumeText(e.answer.orEmpty()))).joinToString("\n")).append('\n')
     }
     out.append("\n---\n\n*").append(volumeColophon(version,now,letters,zone)).append("*\n")

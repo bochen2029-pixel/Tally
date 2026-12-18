@@ -138,7 +138,10 @@ class LaterChecks {
         val follow="Did the lantern garden survive the frost?"
         val next=send(d,follow)
         assertNotNull(next.answer)
-        assertEquals(long+"\n\n"+follow,text(messages(app.lastBody).last()))
+        // Since 0.14 the note of Tally's world comes first: this letter carries the one she was taking her time over.
+        val words=text(messages(app.lastBody).last())
+        assertTrue(words,words.startsWith("[Around this letter · a note from the app, not from the writer]\nThis letter: It carries the letter that came "))
+        assertEquals(long+"\n\n"+follow,words.substringAfter("Never quote this note.\n\n"))
         assertEquals(PauseState.CONTINUED,db.load(d.id).letters.first{it.id==first.id}.pause!!.state)
         waitFor{work(first.id).all{it.state==WorkInfo.State.CANCELLED}}
         shows("Went with your next letter")

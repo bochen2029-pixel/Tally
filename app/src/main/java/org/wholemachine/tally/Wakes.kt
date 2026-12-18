@@ -20,23 +20,15 @@ object Wakes {
     }
     fun schedule(app:Context,p:Plan, at:Long?=p.due) {
         if (at==null) return
-        val w=OneTimeWorkRequestBuilder<AgendaWorker>()
-            .setInitialDelay((at-System.currentTimeMillis()).coerceAtLeast(0),TimeUnit.MILLISECONDS)
-            .setInputData(workDataOf("item" to p.id))
-        if (p.mode=="wake") w.setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-        WorkManager.getInstance(app).enqueueUniqueWork("tally-due-"+p.id,ExistingWorkPolicy.REPLACE,w.build())
+        OnTime.enqueue(app,Timed("tally-due-"+p.id,AgendaWorker::class.java,workDataOf("item" to p.id),at,network=p.mode=="wake"))
     }
     fun cancel(app:Context,id:String) {
-        WorkManager.getInstance(app).cancelUniqueWork("tally-due-"+id)
+        OnTime.cancel(app,"tally-due-"+id)
     }
     // held: the time quiet hours or the daily budget moved this plan to. It runs then, still about the letter at at.
     fun consider(app:Context,book:String,seq:Long,at:Long,held:Long=0L) {
-        val req=OneTimeWorkRequestBuilder<ConsiderWorker>()
-            .setInputData(workDataOf("book" to book,"seq" to seq,"at" to at,"held" to held))
-            .setInitialDelay((held-System.currentTimeMillis()).coerceAtLeast(0),TimeUnit.MILLISECONDS)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .build()
-        WorkManager.getInstance(app).enqueueUniqueWork("plan-$book",ExistingWorkPolicy.REPLACE,req)
+        OnTime.enqueue(app,Timed("plan-$book",ConsiderWorker::class.java,
+            workDataOf("book" to book,"seq" to seq,"at" to at,"held" to held),held,network=true))
     }
     fun notify(app:Context,p:Plan,letter:Boolean) {
         val m=app.getSystemService(NotificationManager::class.java)
@@ -170,13 +162,17 @@ class AgendaWorker(ctx:Context, params:WorkerParameters):Worker(ctx,params) {
                     db.closePlan(p,"superseded")
                     continue
                 }
-                // A Write first letter knows about an open Go game too: the board note in words, never the picture.
-                val request=app.boarded(book,p.id,followUp(book,p,now,app.allows(Module.MEMORY)),null)
+                // A Write first letter knows Tally's world too (World.kt): the note in words, never a picture.
+                val request=app.worldly(book,p.id,followUp(book,p,now,app.allows(Module.MEMORY)),null)
                 val msg=api.receive(request,secret){}.trim()
                 val last = book.visibleHistory().lastOrNull{it.answer!=null}
                 if (msg.startsWith("[PASS]") || !app.allows(Module.FIRST) || (p.source.isNotBlank() && !app.allows(Module.MEMORY))) db.closePlan(p,"quiet")
                 else if (app.allows(Module.NOTE_CHECK) && p.origin=="model" && !SpeechApi(app).worthSending(p.topic,last?.let { it.user+"\n"+it.answer }.orEmpty(),msg)) db.closePlan(p,"held")
-                else if (!isStopped && app.allows(Module.FIRST) && db.closePlan(p,"written",msg,seq,request.recalled)) Wakes.notify(app,p,true)
+                else if (!isStopped && app.allows(Module.FIRST) && db.closePlan(p,"written",msg,seq,request.recalled)) {
+                    // The letter is on the tape, so its note's news has been told.
+                    request.world?.let{app.worldTold(it)}
+                    Wakes.notify(app,p,true)
+                }
             } catch (_:Exception) { db.closePlan(p,"failed") }
             finally { app.changed() }
         }

@@ -3,7 +3,6 @@ package org.wholemachine.tally
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
-import java.net.SocketTimeoutException
 import java.time.Instant
 import java.time.ZoneId
 
@@ -16,8 +15,7 @@ class GoTalkTests {
 
     @Test fun noteNamesEveryPhase(){
         val yours=goNote(start,null,false,at,utc)
-        assertTrue(yours.startsWith("[Correspondence Go · a note from the app, not from the writer]"))
-        assertTrue(yours.contains("9 × 9, Chinese area scoring, komi 6.5 to White. You play White, the writer plays Black."))
+        assertTrue(yours.startsWith("Correspondence Go · 9 × 9, Chinese area scoring, komi 6.5 to White. You play White, the writer plays Black.\n"))
         assertTrue(yours.contains("No stones have been played yet."))
         assertTrue(yours.contains("Now: it's the writer's move."))
         val ready=goNote(opened,null,false,at,utc)
@@ -47,13 +45,41 @@ class GoTalkTests {
         assertTrue(goNote(null,opened.end("B+T"),false,at,utc).contains("you ran out of time"))
         for(n in listOf(yours,ready,chosen))assertTrue(n.endsWith("Stones are placed on the board only. A move named in a letter is talk and places no stone."))
     }
-    @Test fun noteSaysTheBoardJustOpened(){
+    // Go in Tally's world: "this letter asked to play" is a LETTER line, the game a NOW line with a one-line short form.
+    @Test fun aLetterThatAskedToPlayAndTheGame(){
         assertEquals("",goNote(null,null,false,at,utc))
-        val fresh=goNote(null,null,true,at,utc)
-        assertTrue(fresh.contains("With this letter the writer asked to play Go, and the app opened the Go board on their screen."))
-        assertTrue(fresh.contains("No game has started yet."))
-        assertTrue(goNote(opened,null,true,at,utc).contains("the app opened your game on their screen"))
+        assertTrue(goLines(null,null,false,at,utc).isEmpty())
+        val fresh=goLines(null,null,true,at,utc)
+        assertEquals(listOf(Tier.LETTER,Tier.NOW),fresh.map{it.tier})
+        assertEquals("The writer asked to play Go, and the app opened the Go board on their screen.",fresh[0].text)
+        assertTrue(fresh[1].text.startsWith("Correspondence Go · No game has started yet. On the board the writer chooses"))
+        assertTrue(fresh[1].text.endsWith("A move named in a letter is talk and places no stone."))
+        assertNull(fresh[1].short)
+        assertEquals("The writer asked to play Go, and the app opened your game on their screen.",goLines(opened,null,true,at,utc).first().text)
         assertTrue(wantsGo("let's play Go"))
+        val game=goLines(opened,null,false,at,utc).single()
+        assertEquals(Tier.NOW,game.tier)
+        assertEquals(goNote(opened,null,false,at,utc),game.text)
+        assertEquals("Correspondence Go · 9 × 9, you play White, the writer plays Black, after move 1. Now: it's your move. Don't choose it in this letter: "+
+            "the app asks you for it in a separate request with the full board. Your clock runs until Sunday, December 20 at 9:00 AM. "+
+            "Stones are placed on the board only. A move named in a letter is talk and places no stone.",game.short)
+        assertEquals("Correspondence Go · 9 × 9, you play White, the writer plays Black, no stones played yet. Now: it's the writer's move. They have no clock. "+
+            "Stones are placed on the board only. A move named in a letter is talk and places no stone.",goShort(start,utc))
+        // A game that ended lately stays, with its result.
+        val ended=goLines(null,opened.end("W+3.5"),false,at,utc).single()
+        assertTrue(ended.text.contains("Now: the game has ended: you won by 3.5 points."))
+        assertTrue(ended.short!!.contains("Now: the game has ended: you won by 3.5 points."))
+        for(l in listOf(game,ended))assertFalse(l.short!!.contains('\n'))
+    }
+
+    // design-014 §3.6, situation 1 (WorldTests): the design's position as a real game, the line it gives and the note.
+    @Test fun situationOneFromARealGame(){
+        val s=WorldSituations
+        val moves=listOf("E5","C4","G6","G4","F4","F3","E3","G3","D4","C5","D5","C6","H4","H5").map{StoneMove(p(it),"",s.thursday-3600_000L)}
+        val game=GoGame("profile",9,'B',"Tally",moves=moves,phase=GoPhase.YOURS)
+        val line=goLines(game,null,false,s.thursday,s.zone).single()
+        assertEquals(s.oneGame,line.text)
+        assertEquals(s.oneNote,worldNote(s.oneLines(line)).text)
     }
     @Test fun pictureOncePerPositionAndNeverOverThePhoto(){
         val letters=listOf(Exchange("a","What do you think?","Bold."))
@@ -88,12 +114,13 @@ class GoTalkTests {
         }
         return list.map{it.jsonObject}
     }
+    // Go on the wire (World.kt): its line in the note, the board's picture as the image turn and its markers.
     @Test fun markersKeepSpeakersAlternatingOnEveryWire(){
         val history=listOf(Exchange("a","First","One"),Exchange("b","Second","Two"),Exchange("w","",answer="Unprompted",outgoing=true))
         val base=frame("My original voice.",history,"Third").copy(dateline="[Thursday, December 17, 2026, 9:04 PM]")
-        val note="[Correspondence Go · a note from the app, not from the writer]\nNow: it's the writer's move."
+        val note=worldNote(goLines(start,null,false,at,utc)).text
         val marks=mapOf("b" to boardMarker(12),"w" to "(never on a letter from Tally)")
-        val pictured=base.copy(board=BoardView(note,"aGVsbG8=",BoardSeen("g",12,"g|12|0"),marks))
+        val pictured=base.copy(world=WorldView(note,WorldPicture("aGVsbG8=",about="A small picture of the board"),marks,true))
         val routes=ModelHost.entries.map{when(it){
             ModelHost.CUSTOM->ModelRoute(it,"one","https://site.example/v1")
             ModelHost.AZURE->ModelRoute(it,"deployment","https://site.openai.azure.com")
@@ -112,33 +139,26 @@ class GoTalkTests {
             assertEquals(1,Regex("aGVsbG8=").findAll(raw).count())
             assertTrue(t[4].toString().contains("aGVsbG8="))
             val last=t[4].toString()
-            assertTrue(last.contains("Correspondence Go · a note from the app"))
-            assertTrue(last.indexOf("[Thursday, December 17")<last.indexOf("[Correspondence Go"))
-            assertTrue(last.indexOf("[Correspondence Go")<last.indexOf("Third"))
+            assertTrue(last.contains("Now:\\n· Correspondence Go · 9 × 9"))
+            assertTrue(last.indexOf("[Thursday, December 17")<last.indexOf("[Around this letter"))
+            assertTrue(last.indexOf("[Around this letter")<last.indexOf("Correspondence Go"))
+            assertTrue(last.indexOf("Correspondence Go")<last.indexOf("Third"))
             for(i in 0..3)assertFalse(t[i].toString().contains("Correspondence Go"))
         }
         // The saved letters never change, and without a picture the note heads a plain text turn.
         assertEquals("Second",pictured.pairs[1].user)
-        val words=base.copy(board=BoardView(note,markers=marks)).envelope(ModelRoute())
+        val words=base.copy(world=WorldView(note,markers=marks)).envelope(ModelRoute())
         val last=turns(words,ModelRoute()).last().getValue("content").jsonPrimitive.content
         assertEquals("[Thursday, December 17, 2026, 9:04 PM]\n\n"+note+"\n\nThird",last)
+        assertTrue(note.startsWith("[Around this letter · a note from the app, not from the writer]\nNow:\n· Correspondence Go · 9 × 9,"))
         assertFalse(words.contains("image_url"))
         // The owner's photo stays the turn's only image; the note still comes with it.
-        val photo=frame("My original voice.",history,"Look at this",jpeg="b3duZXI=").copy(board=BoardView(note,markers=marks))
+        val photo=frame("My original voice.",history,"Look at this",jpeg="b3duZXI=").copy(world=WorldView(note,markers=marks))
         val sent=photo.envelope(ModelRoute())
         assertTrue(sent.contains("b3duZXI="));assertFalse(sent.contains("aGVsbG8="))
         assertTrue(turns(sent,ModelRoute()).last().toString().contains("Correspondence Go"))
-        // Lowering leaves a frame without a board unchanged.
+        // Lowering leaves a frame without a world unchanged.
         assertEquals(base.body(),base.envelope(ModelRoute()))
-    }
-    @Test fun retryOnlyWhenThePictureMayBeTheReason(){
-        for(code in listOf(400,404,413,422,500,503))assertTrue(code.toString(),pictureRefused(rejection(code,"Refuseless"),"Refuseless"))
-        assertTrue(pictureRefused(RequestIssue("The model returned no text. You can retry."),"Refuseless"))
-        assertTrue(pictureRefused(RequestIssue("The provider interrupted the reply. Try again."),"Refuseless"))
-        for(code in listOf(401,402,403,429))assertFalse(code.toString(),pictureRefused(rejection(code,"OpenAI"),"OpenAI"))
-        assertFalse(pictureRefused(RequestIssue("Reply stopped."),"Refuseless"))
-        assertFalse(pictureRefused(java.io.IOException("Connection reset"),"Refuseless"))
-        assertFalse(pictureRefused(SocketTimeoutException("timeout"),"Refuseless"))
     }
     @Test fun moveRequestHearsTheLatestLetters(){
         val long="x".repeat(500)

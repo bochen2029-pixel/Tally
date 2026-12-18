@@ -150,6 +150,36 @@ class TrialTests {
         assertEquals("user" to test,sent(changed.frame).last())
     }
 
+    // The page's lines before Try it say what goes as the dialog does. A letter left quiet, or one waiting for a
+    // letter by post, rides along with the unchanged voice: the page names it and never says "nothing else".
+    @Test fun thePageNamesAnUnansweredLetter(){
+        val quiet=Exchange("q","One thought before I sleep.",pause=Pause(Move.QUIET,Basis.CLOSING,1))
+        val alone=trialPlan(book.copy(letters=listOf(quiet)),saved,null,test,true)!!
+        assertTrue(alone.carried && alone.before==0)
+        assertEquals("user" to quiet.user+"\n\n"+test,sent(alone.frame).last())
+        assertEquals("The draft prompt, this letter and an unanswered letter of yours that goes with it will be sent.",trialAbout(alone))
+        assertEquals("On: nothing comes before this letter, but an unanswered letter of yours goes with it, as it would in chat.",trialSwitch(alone))
+        assertEquals("Sent with the draft prompt. An unanswered letter of yours went with it.",trialSent(alone))
+        val post=Exchange("l","Take your time with this one.",pause=Pause(Move.LATER,Basis.LETTER,1,due=2))
+        val one=trialPlan(book.copy(letters=listOf(a,post)),saved,null,test,true)!!
+        assertTrue(one.carried && one.before==1)
+        assertEquals("The draft prompt, this letter and the exchange before it will be sent. An unanswered letter of yours goes with it.",trialAbout(one))
+        assertEquals("On: the exchange before this letter goes too, built as for a real reply. No recalled letters, web results, records or date line. "+
+            "An unanswered letter of yours goes with it.",trialSwitch(one))
+        for(p in listOf(alone,one))assertFalse(trialAbout(p).contains("nothing else") || trialSwitch(p).contains("Only the draft prompt and the letter"))
+        // Nothing rides along: the lines are as they were.
+        val bare=trialPlan(book,draft,"b","",false)!!
+        assertEquals("The draft prompt and this letter will be sent, and nothing else.",trialAbout(bare))
+        val first=trialPlan(book,draft,"a","",true)!!
+        assertEquals("On, but nothing comes before this letter. Only the draft prompt and the letter are sent.",trialSwitch(first))
+        assertEquals("The draft prompt and this letter will be sent, and nothing else.",trialAbout(first))
+        val two=trialPlan(book,draft,"c","",true)!!
+        assertEquals("The draft prompt, this letter and the 2 exchanges before it will be sent.",trialAbout(two))
+        assertEquals("On: the 2 exchanges before this letter go too, built as for a real reply. No recalled letters, web results, records or date line.",trialSwitch(two))
+        // A changed draft is a new revision: the letter left quiet under the saved one stays behind, and the page says so.
+        assertEquals("The draft prompt and this letter will be sent, and nothing else.",trialAbout(trialPlan(book.copy(letters=listOf(quiet)),draft,null,test,true)!!))
+    }
+
     @Test fun whatThePageSays(){
         val one=trialPlan(book,draft,"b","",false)!!
         assertEquals("Refuseless · "+MODEL+" receives the draft prompt and this letter. One paid request. The reply isn’t saved.",trialReview(ModelRoute(),one))

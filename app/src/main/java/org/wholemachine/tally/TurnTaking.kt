@@ -69,16 +69,12 @@ internal fun returnFrame(book:LetterBook,text:String,memory:Boolean,lane:History
 object Delayed {
     // replace: a held return reschedules itself from inside its own run, which REPLACE ends.
     fun schedule(app:TallyApp,id:String,turn:String,due:Long,later:Boolean=false,replace:Boolean=false) {
-        val task=OneTimeWorkRequestBuilder<DelayedWorker>()
-            .setInitialDelay((due-System.currentTimeMillis()).coerceAtLeast(0),TimeUnit.MILLISECONDS)
-            .setInputData(workDataOf("book" to id,"turn" to turn))
         // A letter by post waits for a connection and comes back after a busy moment.
-        if(later)task.setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setBackoffCriteria(BackoffPolicy.LINEAR,10,TimeUnit.MINUTES)
-        WorkManager.getInstance(app).enqueueUniqueWork("later-$turn",if(replace)ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,task.build())
+        OnTime.enqueue(app,Timed("later-$turn",DelayedWorker::class.java,workDataOf("book" to id,"turn" to turn),due,
+            network=later,retry=if(later)10*60_000L else 0L),if(replace)ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP)
     }
     fun cancel(app:TallyApp,turn:String){
-        runCatching{WorkManager.getInstance(app).cancelUniqueWork("later-$turn")}
+        runCatching{OnTime.cancel(app,"later-$turn")}
     }
 
     /** The worker's whole attempt at [now]. False asks WorkManager to try again later. */

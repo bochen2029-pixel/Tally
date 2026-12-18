@@ -128,16 +128,14 @@ import kotlinx.coroutines.*
                 if(vm.app.allows(Module.MEMORY))Options("Memory",
                     if(vm.book?.memory?.enabled==true)"Long memory on · inspect earlier letters" else "Choose what this profile can recall",
                     Icons.Outlined.Bookmarks){vm.openMemory()}
-                if(vm.app.allows(Module.BROWSER))Options("Kernel browser","Temporary cloud browser · Your own key",Icons.Outlined.Public){vm.openBrowser()}
-                if(vm.app.allows(Module.RECORDS))Options("Connected records","Gmail, Calendar and Google Tasks · Composio",Icons.Outlined.FolderOpen){vm.openRecords(setup=true)}
+                // The features' own rows, together (Kernel, connected records, meetings).
+                Features.all.forEach{f->key(f.id){f.SettingsRows(vm)}}
                 Options("Keep a copy",lastCopyNote(vm.app),Icons.Outlined.Backup){vm.page=Page.BACKUP}
                 Options("Usage","Calls and data by service on this phone",Icons.Outlined.DataUsage){vm.page=Page.USAGE}
                 Options("Quiet hours and budget",quietNote(vm.app),Icons.Outlined.Bedtime){vm.page=Page.QUIET}
                 Options("Circuit breakers","Text only and individual feature switches",Icons.Outlined.Tune){vm.page=Page.CONTROLS}
-                if(vm.app.allows(Module.MEETING))Options("Meeting preferences","Invitations, participation and initiative",Icons.Outlined.Forum){vm.page=Page.MEETING_OPTIONS}
-                if(vm.app.allows(Module.MEETING))Options("Meetings","Record, transcribe or invite Tally",Icons.Outlined.Groups){vm.page=Page.MEET}
                 if(!vm.app.switches.plain)Options("Voice & JEV","Deepgram, Hey Tally and optional checks",Icons.Outlined.Mic){vm.page=Page.VOICE}
-                if(vm.app.allows(Module.MEETING))Options("Search recordings","Local transcript search and recall in chat",Icons.Outlined.ManageSearch){vm.archiveRefs=""}
+                Options((vm.book?.displayName ?:"Tally")+"’s world","What the app tells "+(vm.book?.displayName ?:"Tally")+" around each letter",Icons.Outlined.Landscape){vm.page=Page.WORLD}
                 Options("View context","See the words selected for the next reply",Icons.Outlined.Notes){vm.preview()}
                 Options("Check tape","Verify the local sequence and hashes",Icons.Outlined.FactCheck){vm.verify()}
                 if(vm.latest?.routes?.saved?.isNotEmpty()==true || vm.latest?.locked==true) Options("Remove all provider keys","Keep your writing and pause automatic letters",Icons.Outlined.KeyOff){forget=true}
@@ -189,7 +187,8 @@ import kotlinx.coroutines.*
             textStyle=TextStyle(fontFamily=Serif,fontSize=18.sp,lineHeight=28.sp,color=Ink),placeholder={Text("Write in your own words…")},
             colors=TextFieldDefaults.colors(focusedContainerColor=Paper,unfocusedContainerColor=Paper,focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent))
         HorizontalDivider(color=Rule)
-        TryVoice(vm)
+        // The features' tools for the prompt being written (Try a voice).
+        Features.all.forEach{f->key(f.id){f.PromptTools(vm)}}
         Row(Modifier.fillMaxWidth().padding(horizontal=12.dp), verticalAlignment=Alignment.CenterVertically) {
             TextButton(onClick={local=""}) { Text("Clear") }
             TextButton(onClick={confirm=true}, enabled=local!=vm.seed) { Text("Restore Tally") }
@@ -218,19 +217,8 @@ import kotlinx.coroutines.*
                 Spacer(Modifier.height(19.dp)); Label("Profiles")
                 Spacer(Modifier.height(9.dp))
                 Minor("Each profile has its own prompt, letters, memory, meetings, Agenda and connected records. Chat and voice keys are shared.")
-                OutboxRow(vm)
-                if(vm.app.allows(Module.BROWSER))Options("Kernel browser","Open a temporary browser",Icons.Outlined.Public){vm.openBrowser()}
-                if(vm.app.allows(Module.WAGERS))Options("The tally","Wagers with a date, and the score",Icons.Outlined.EmojiEvents){vm.page=Page.TALLY}
-                Options("Bound volume","This correspondence as a typeset book",Icons.Outlined.AutoStories){vm.page=Page.BOOK}
-                if(vm.app.allows(Module.CHAPTERS))Options("Chapters","The parts of this correspondence, named",Icons.Outlined.Toc){vm.page=Page.CHAPTERS}
-                Options("Year in letters","A look back at a year of writing",Icons.Outlined.HistoryEdu){vm.page=Page.YEAR}
-                if(vm.app.allows(Module.WORKSHOP))Options("Workshop","A temporary computer for one task",Icons.Outlined.Build){vm.openWorkshop(null)}
-                // Kept results stay readable with the workshop off. Their page disables Run again and Ask.
-                Options("Workshop results","Saved runs and where they came from",Icons.Outlined.Inventory2){vm.page=Page.RESULTS}
-                if(vm.app.allows(Module.CONSULT))Options("Ask a specialist","A second model for one scoped question",Icons.Outlined.Psychology){vm.page=Page.CONSULT}
-                if(vm.app.allows(Module.ERRANDS))Options("Errands","Questions Tally looks into later",Icons.Outlined.TravelExplore){vm.page=Page.ERRANDS}
-                if(vm.app.allows(Module.GO))Options("Correspondence Go","Play, review or open an SGF",Icons.Outlined.GridOn){vm.openGo()}
-                if(vm.app.allows(Module.RECORDS))Options("My records","Search saved sources and Agenda",Icons.Outlined.FolderOpen){vm.openRecords()}
+                // The features' rows, in the registry's order (Features.all).
+                Features.all.forEach{f->key(f.id){f.LibraryRows(vm)}}
                 if(vm.app.allows(Module.MEMORY))Options("Memory","Review the open profile",Icons.Outlined.Bookmarks){vm.openMemory()}
                 Spacer(Modifier.height(15.dp))
             }

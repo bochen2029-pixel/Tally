@@ -226,6 +226,8 @@ class EnclosureQuote(book:String,provider:ModelRoute,val name:String,text:String
     BrowserQuote(book,provider,"enclosure",text){
     @Volatile private var kept:EnclosureKept?=null
     override val module get()=Module.ENCLOSE
+    // Otherwise an ordinary letter: Write first plans after its reply, as after any letter.
+    override val ordinary get()=true
     // A new letter: the text is saved for this turn and its receipt returned for Tape.begin.
     // Retry: nothing is written. The saved text comes back and has to match its receipt.
     fun keep(app:TallyApp,turn:String,retry:Boolean):String{
@@ -289,20 +291,14 @@ internal fun HomeModel.wouldOpen(text:String):String?{
     val b=book ?:return null
     if(text.isBlank() || app.switches.plain)return null
     val webKey=latest?.routes?.saved?.any{it.host==ModelHost.DEEPSEEK}==true
-    return when{
-        app.allows(Module.BROWSER) && browserInvitation(text)!=null->"open the Kernel browser"
-        app.allows(Module.WORKSHOP) && workshopInvitation(text)!=null->"open the workshop"
-        app.allows(Module.CONSULT) && consultInvitation(text)!=null->"ask a specialist"
-        app.allows(Module.GO) && wantsGo(text)->"open the Go board"
-        app.allows(Module.RECORDS) && recordQuestion(text)->"search your records"
-        else->{
-            val web=requestedWeb(text)
-            val access=app.webAccess(b.id)
-            when{
-                web!=null->if(web.blocked(access,webKey)!=null)null else if(web.fetch)"read that page" else "search the web"
-                webKey && canCheckSearch(text,access)->"search the web"
-                else->null
-            }
+    // A feature's claim names what Send would do (Features.claim), as Post it later names it.
+    return Features.claim(this,b,text)?.what ?:run{
+        val web=requestedWeb(text)
+        val access=app.webAccess(b.id)
+        when{
+            web!=null->if(web.blocked(access,webKey)!=null)null else if(web.fetch)"read that page" else "search the web"
+            webKey && canCheckSearch(text,access)->"search the web"
+            else->null
         }
     }
 }
@@ -333,8 +329,9 @@ internal suspend fun HomeModel.previewEnclosed(b:LetterBook,next:String):Boolean
             if(next.isNotBlank() && f.withCue(decision.pace.cue)!=f)append("\n\nOne-turn cue\n\n").append(decision.pace.cue)
             val stamp=f.dated(b,b.replies.dateline && app.allows(Module.DATELINE)).dateline
             if(next.isNotBlank() && stamp.isNotEmpty())append("\n\nDate line\n\n").append(stamp)
-            // A letter with an enclosure carries the Go note too, as any letter does (GoTalk.kt).
-            if(next.isNotBlank())app.boardPreview(b,f).let{if(it.isNotEmpty())append("\n\nGo board\n\n").append(it)}
+            // A letter with an enclosure carries the note around it too, as any letter does (World.kt). It never opens the
+            // Go board, so the note doesn't say it did, whatever the letter's words: no words go to that test.
+            if(next.isNotBlank())app.worldPreview(b,f.copy(fresh="")).let{if(it.isNotEmpty())append("\n\nAround this letter\n\n").append(it)}
             append("\n\nEnclosure · sent with this message only\n\n").append(f.archiveNote)
             if(next.isNotBlank())append("\n\nYour next message\n\n").append(f.fresh)
         }
@@ -365,6 +362,15 @@ fun readStaged(book:String,raw:String?):Enclosure?=if(raw.isNullOrBlank())null e
 class EncloseDesk(private val app:TallyApp?=null,private val scope:CoroutineScope?=null){
     private val writer=Dispatchers.IO.limitedParallelism(1)
     private var held by mutableStateOf<Enclosure?>(null)
+    // Tally can open on the Go board (a notification, the widget), and a letter written there takes the waiting enclosure
+    // too. So the open profile's comes back as Tally starts, not only once chat shows. Anything set meanwhile stays.
+    init{
+        val a=app
+        if(a!=null && a.allows(Module.ENCLOSE))scope?.launch{
+            val saved=withContext(writer){runCatching{a.tape.currentId()?.let{readStaged(it,a.tape.setting(STAGED_ENCLOSURES+it))}}.getOrNull()}
+            if(held==null)held=saved
+        }
+    }
     // What waits for the next letter. Setting it also keeps it for its profile, in order, off the main thread.
     var staged:Enclosure?
         get()=held
@@ -381,6 +387,14 @@ class EncloseDesk(private val app:TallyApp?=null,private val scope:CoroutineScop
         if(held?.book==book)return
         val saved=withContext(writer){runCatching{readStaged(book,a.tape.setting(STAGED_ENCLOSURES+book))}.getOrNull()}
         if(held?.book!=book)held=saved
+    }
+    // The breaker is off: nothing waits any more, in any profile, including a copy kept before Tally last closed.
+    fun drop(){
+        held=null
+        val a=app ?:return
+        scope?.launch(writer){runCatching{
+            for(e in a.tape.library())if(!a.tape.setting(STAGED_ENCLOSURES+e.id).isNullOrEmpty())a.tape.configure(STAGED_ENCLOSURES+e.id,"")
+        }}
     }
     var review by mutableStateOf<EncloseReview?>(null)
     var viewing by mutableStateOf<String?>(null)
@@ -597,8 +611,9 @@ private data class CutMark(val line:Color,val rest:Color):VisualTransformation{
     val desk=vm.enclose
     val on=vm.app.allows(Module.ENCLOSE)
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)vm.openEnclosure(uri)}
-    // This profile's waiting enclosure comes back after a restart. With the breaker off it is dropped, as a photo is.
-    LaunchedEffect(book.id,on){if(on)desk.restore(book.id) else if(desk.staged!=null)desk.staged=null}
+    // This profile's waiting enclosure comes back after a restart. With the breaker off it is dropped, as a photo is:
+    // also the copy kept for a restart, which isn't in memory when Tally opened with the breaker already off.
+    LaunchedEffect(book.id,on){if(on)desk.restore(book.id) else desk.drop()}
     LaunchedEffect(desk.pick){
         if(!desk.pick)return@LaunchedEffect
         desk.pick=false

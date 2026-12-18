@@ -13,6 +13,10 @@ class LookbackTests {
     private fun at(y:Int,mo:Int,d:Int,h:Int,mi:Int=0,zone:ZoneId=chicago)=ZonedDateTime.of(y,mo,d,h,mi,0,0,zone)
     private fun day(y:Int,mo:Int,d:Int)=LocalDate.of(y,mo,d)
     private val written=HashMap<String,Long>()
+    // The letters below include one an errand wrote (its id starts errand-). It counts along the way while this build
+    // has errands, which mark it (Features.mark); in a build without them (the removal drill) nothing marks it, so it is
+    // a letter she wrote first, marked Revisited.
+    private val unmarked=Features.all.none{it.id=="errands"}
     // One exchange: written at that moment on that clock, answered a few minutes later on the same clock.
     private fun pair(id:String,asked:ZonedDateTime,q:String="A letter.",a:String="A reply.",after:Long=4,photo:String?=null,pause:Pause?=null):Exchange{
         written[id]=asked.toInstant().toEpochMilli()
@@ -71,7 +75,7 @@ class LookbackTests {
             pair("b",at(2026,3,4,21,10),"","A photo made it through.",photo="p1"),
             pair("c",at(2026,3,5,7,0),"Take your time with this one.","Here I am, hours later.",after=240,pause=byPost),
             unprompted("first",at(2026,3,5,12,0),"I kept thinking about the ice."),
-            unprompted(ERRAND_ID+"1",at(2026,3,6,8,0),"The ferry still runs [1]."),
+            unprompted("errand-1",at(2026,3,6,8,0),"The ferry still runs [1]."),
             Exchange("aside","A set-aside comet about nothing.",abandoned=true),
             quiet("quiet",at(2026,3,6,23,0),"Good night, Tally."),
             pair("d",at(2026,3,7,9,0),"Answer now, then.","Here.",pause=asked),
@@ -88,8 +92,8 @@ class LookbackTests {
         assertEquals(1,y.photos)
         // Only a reply that came back by itself hours later is by post. One asked for with Answer now is not.
         assertEquals(1,y.byPost)
-        assertEquals(1,y.wroteFirst)
-        assertEquals(1,y.errands)
+        assertEquals(if(unmarked)2 else 1,y.wroteFirst)
+        assertEquals(if(unmarked)0 else 1,y.errands)
         assertEquals(1,y.lookbacks)
         assertEquals(LookQuote("a",day(2026,3,3),"Dear Tally, the ice went out today.",7),y.first)
         assertEquals("d",y.last?.id)
@@ -313,8 +317,8 @@ class LookbackTests {
         // A character made of two halves is never cut in the middle.
         val smile=lookExcerpt("z".repeat(LOOK_EXCERPT-1)+"🙂 and more")
         assertEquals("z".repeat(LOOK_EXCERPT-1)+"…",smile)
-        assertEquals(listOf("Errand","Looking back","Revisited"),listOf(ERRAND_ID+"1",LOOKBACK_ID+"1","plan-1").map(::outgoingMark))
-        assertTrue(isLookback(LOOKBACK_ID+"x") && !isLookback("x") && !isErrand(LOOKBACK_ID+"x"))
+        assertEquals(listOf(if(unmarked)"Revisited" else "Errand","Looking back","Revisited"),listOf("errand-1",LOOKBACK_ID+"1","plan-1").map(::outgoingMark))
+        assertTrue(isLookback(LOOKBACK_ID+"x") && !isLookback("x") && Features.mark(Exchange(LOOKBACK_ID+"x",""))?.by=="lookback")
         assertEquals(listOf("1,204","1 day","12 days","1 letter","3,000 letters","once","twice","5 times"),
             listOf(lookCount(1204),lookDays(1),lookDays(12),lookLettersLabel(1),lookLettersLabel(3000),lookTimes(1),lookTimes(2),lookTimes(5)))
     }

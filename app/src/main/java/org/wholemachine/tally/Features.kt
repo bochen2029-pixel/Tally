@@ -1,0 +1,85 @@
+package org.wholemachine.tally
+
+import android.content.Intent
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+
+// Features (design-014 §2). Each optional part of Tally is one object in its own <Name>Feature.kt that overrides only
+// the hooks it uses, and is listed once in Features.all. Chat, the Library, Settings, routes, restore, Keep a copy, the
+// lit window and Tally's world loop over that list. Every member has a default, so a feature never edits this file.
+// Rules: a feature object holds no state and touches no Android API while loading (JVM tests load the registry). Core
+// runs every hook that isn't composable in runCatching: a broken feature never breaks a letter, a restore or the widget.
+// Pages show their own "off in Circuit breakers" state, so routes use Features.all; the world uses Features.on.
+// ModuleFenceTests keeps each feature's own words in its own files.
+interface Feature {
+    val id:String                                       // stable: keys (world/<id>/<book>), tests, the fence
+    val breaker:Module?                                 // null: always on (Year in letters, the bound volume, quiet hours)
+
+    // Navigation
+    val pages:List<FeaturePage> get()=emptyList()
+    @Composable fun LibraryRows(vm:HomeModel){}        // Options(…) rows, each keeping today's guard
+    @Composable fun SettingsRows(vm:HomeModel){}
+    @Composable fun PromptTools(vm:HomeModel){}        // the prompt editor (Try a voice)
+    fun opened(vm:HomeModel,intent:Intent){}           // a notification tap (tally_book, go_book)
+
+    // Chat
+    fun claim(vm:HomeModel,book:LetterBook,draft:String):DraftClaim?=null      // Send opens something else
+    @Composable fun AboveLetters(vm:HomeModel,book:LetterBook,free:Boolean){}
+    @Composable fun cards(vm:HomeModel,book:LetterBook,free:Boolean):List<ThreadCard> = emptyList()
+    @Composable fun dividers(vm:HomeModel,book:LetterBook,list:LazyListState,lead:Int):Map<String,@Composable ()->Unit> = emptyMap()
+    @Composable fun UnderLetter(vm:HomeModel,book:LetterBook,e:Exchange){}
+    fun mark(e:Exchange):LetterMark?=null              // chat, the book, the year
+    @Composable fun UnderReply(vm:HomeModel,book:LetterBook,e:Exchange,text:String,free:Boolean){}
+    @Composable fun AboveComposer(vm:HomeModel,book:LetterBook,free:Boolean,claim:DraftClaim?){}
+    @Composable fun sendPress(vm:HomeModel,book:LetterBook,ready:Boolean):Modifier = Modifier
+
+    // Tally's world (World.kt, design-014 §3)
+    val worldTitle:String get()=""                     // "" = not a source; else its switch's label on the World page
+    val worldByDefault:Boolean get()=true
+    fun worldOn(app:TallyApp,book:String):Boolean =
+        runCatching{app.tape.setting("world/$id/$book")}.getOrNull()?.let{it=="1"} ?:worldByDefault
+    fun setWorldOn(app:TallyApp,book:String,on:Boolean){app.tape.configure("world/$id/$book",if(on)"1" else "0")}
+    fun world(ctx:WorldContext):List<WorldLine> = emptyList()
+    fun markers(ctx:WorldContext):Map<String,String> = emptyMap()   // earlier letters: "(Board shown at move 12)"
+    fun picture(ctx:WorldContext):WorldPicture?=null                // one per letter at most (Go)
+
+    // Lifecycle: idempotent, never throws, keeps work already queued
+    fun recover(app:TallyApp){}                        // at start, after a restore, breaker back on
+    fun resumed(app:TallyApp){}                        // Tally to the front (Go's clock)
+    fun disarm(app:TallyApp){}                         // breaker off
+    fun chatFree(app:TallyApp,book:String){}           // an exchange ended: deliver what waited
+    fun stopping(app:TallyApp,turn:String){}           // Stop on a reply written in the background
+
+    // Keeping
+    val copyDirs:List<CopyDir> get()=emptyList()       // files/<dir> travels in Keep a copy
+    fun window(app:TallyApp,book:String,now:Long):WindowSignal?=null
+}
+
+// A page of a feature: its route, where Back goes, whether it needs an open profile and whether Send works on it (Go).
+class FeaturePage(val page:Page,val back:Page=Page.CHAT,val needsBook:Boolean=true,val sends:Boolean=false,
+                  val content:@Composable (HomeModel)->Unit)
+// A draft that Send opens something else for. what: "open the Go board", as Post it later and an enclosure name it.
+// exclusive: Send only opens it and the letter doesn't go (Kernel, workshop, specialists, records); Go sends it too.
+class DraftClaim(val what:String,val exclusive:Boolean=false,
+                 val line:@Composable (free:Boolean)->Unit,val open:(HomeModel)->Unit)
+class ThreadCard(val key:String,val content:@Composable ()->Unit)
+class LetterMark(val by:String,val label:String,val cited:Boolean=false)   // cited: read aloud without [1]
+class CopyDir(val dir:String,val names:Regex,val stored:Boolean)
+class WindowSignal(val yourMove:Boolean=false,val onItsWay:Boolean=false,val plans:Boolean=false,val opens:String?=null)
+
+object Features {
+    // THE registry. Its order is the Library's order, the order of lines and the priority of claims.
+    // Removing a feature: delete its files (sources and tests), its line here, its Module entry (and a requires() line)
+    // and its Page entries.
+    val all:List<Feature> = listOf(
+        PostboxFeature, KernelFeature, WagersFeature, VolumeFeature, ChaptersFeature, LookbackFeature,
+        WorkshopFeature, ConsultFeature, ErrandsFeature, GoFeature, RecordsFeature, MeetingsFeature,
+        ByPostFeature, AgendaFeature, QuietFeature, TrialFeature, EncloseFeature,
+    )
+    fun on(app:TallyApp)=all.filter{f->f.breaker?.let(app::allows) ?:true}
+    fun page(p:Page)=all.firstNotNullOfOrNull{f->f.pages.firstOrNull{it.page==p}}
+    fun claim(vm:HomeModel,b:LetterBook,draft:String):DraftClaim? =
+        if(vm.photo!=null)null else on(vm.app).firstNotNullOfOrNull{runCatching{it.claim(vm,b,draft)}.getOrNull()}
+    fun mark(e:Exchange)=all.firstNotNullOfOrNull{runCatching{it.mark(e)}.getOrNull()}
+}

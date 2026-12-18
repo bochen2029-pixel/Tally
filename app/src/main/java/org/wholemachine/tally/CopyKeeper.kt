@@ -14,12 +14,16 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 // Keep a copy. One .zip holds a whole installation: both databases settled into
-// single files, the carried preferences as JSON, letter photos, camera originals and
-// optionally meeting MP3s. manifest.json is written last and lists the size and
-// SHA-256 of every other entry. A restore is staged and checked in full before a
-// marker asks the next process start to swap it in. The data it replaces moves to
-// before-restore, and an undo swaps back by the same mechanism.
+// single files, the carried preferences as JSON, letter photos, camera originals,
+// each feature's folders (copyDirs in Features.all) and optionally meeting MP3s, which
+// stay core because CopyDir can't say "only when the owner includes audio".
+// manifest.json is written last and lists the size and SHA-256 of every other entry.
+// A restore is staged and checked in full before a marker asks the next process start
+// to swap it in. The data it replaces moves to before-restore, and an undo swaps back
+// by the same mechanism.
 const val COPY_FORMAT="tally-backup 1"
+// A turn, meeting or result ID as names in a copy carry it. Features use it in their copyDirs.
+const val COPY_ID="[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 private const val COPY_MEETINGS_SCHEMA=1
 // browser-cleanup stays behind: it tracks this phone's own open Kernel sessions.
 val carriedPrefs=listOf("switches","web-tools","photoChoices","recordingRecall","meeting-preferences")
@@ -43,7 +47,8 @@ fun copySize(n:Long):String=when{
     else->String.format(Locale.US,"%.1f GB",n/1073741824.0)
 }
 
-class CopyKeeper(val places:CopyPlaces){
+// folders: the features' folders this build carries. Tests pass their own.
+class CopyKeeper(val places:CopyPlaces,private val folders:List<CopyDir> =registry()){
     private val ready get()=File(places.files,"restore-ready")
     private val before get()=File(places.files,"before-restore")
     private val keep get()=File(places.files,"restore-keep")
@@ -51,12 +56,12 @@ class CopyKeeper(val places:CopyPlaces){
     private val marker get()=File(places.files,"restore.marker")
     private val status get()=File(places.files,"restore.status")
     // Everything a restore replaces. Side files move with their database, so a
-    // journal can never meet a different main file.
+    // journal can never meet a different main file. A folder this build doesn't know stays put.
     private val parts=listOf("tally.db","tally.db-wal","tally.db-shm","tally.db-journal",
-        "meetings.db","meetings.db-wal","meetings.db-shm","meetings.db-journal","photos","camera","meetings","workshop-results","enclosures")
+        "meetings.db","meetings.db-wal","meetings.db-shm","meetings.db-journal")+coreFolders+folders.map{it.dir}
     private fun live(x:String)=if(".db" in x)File(places.databases,x) else File(places.files,x)
 
-    private class Item(val name:String,val file:File,val stored:Boolean)
+    internal class Item(val name:String,val file:File,val stored:Boolean)
     private class Listed(val name:String,val size:Long,val sha:String)
     private class Letters(val schema:Int,val entries:Int,val head:String,val profiles:Int,val letters:Int,val last:Long)
     private class Rooms(val schema:Int,val ids:List<String>)
@@ -94,10 +99,7 @@ class CopyKeeper(val places:CopyPlaces){
             val rooms=settle(roomCopy,COPY_MEETINGS_SCHEMA,"meetings"){db,v->readRooms(db,v)}
             val prefs=File(work,"prefs.json").apply{writeText(prefsJson().toString())}
             val items=mutableListOf(Item("tally.db",tallyCopy,false),Item("meetings.db",roomCopy,false),Item("prefs.json",prefs,false))
-            items+=pictures()
-            items+=keptResults()
-            items+=enclosures()
-            if(audio)items+=recordings()
+            items+=files(audio)
             val total=items.sumOf{if(it.stored)2*it.file.length() else it.file.length()}.coerceAtLeast(1L)
             var done=0L
             val buffer=ByteArray(1 shl 16)
@@ -190,6 +192,9 @@ class CopyKeeper(val places:CopyPlaces){
         return Rooms(schema,db.rawQuery("SELECT id FROM meetings",null).use{c->buildList{while(c.moveToNext())add(c.getString(0))}})
     }
 
+    // The files a copy carries beside the databases and preferences, in this order: letter photos, camera originals,
+    // each feature's folder in registry order and, when the owner asks for them, meeting MP3s.
+    internal fun files(audio:Boolean):List<Item> = pictures()+folders.flatMap{kept(it)}+(if(audio)recordings() else emptyList())
     private fun pictures():List<Item>{
         val list=mutableListOf<Item>()
         File(places.files,"photos").listFiles()?.sortedBy{it.name}?.forEach{f->
@@ -204,15 +209,12 @@ class CopyKeeper(val places:CopyPlaces){
         }
         return list
     }
-    // Kept workshop results: provenance.json and the returned files. Their rows travel in tally.db.
-    private fun keptResults():List<Item>{
-        val root=File(places.files,"workshop-results")
-        return root.walkTopDown().filter{it.isFile}.map{"workshop-results/"+it.relativeTo(root).invariantSeparatorsPath to it}
-            .filter{resultName.matches(it.first)}.sortedBy{it.first}.map{Item(it.first,it.second,true)}.toList()
+    // A feature's folder: every file whose name it allows, in name order. Its rows travel in tally.db.
+    private fun kept(d:CopyDir):List<Item>{
+        val root=File(places.files,d.dir)
+        return root.walkTopDown().filter{it.isFile}.map{d.dir+"/"+it.relativeTo(root).invariantSeparatorsPath to it}
+            .filter{d.names.matches(it.first)}.sortedBy{it.first}.map{Item(it.first,it.second,d.stored)}.toList()
     }
-    // Enclosures: the reviewed text sent with a letter, one small file per turn. Their receipts travel in tally.db.
-    private fun enclosures()=File(places.files,"enclosures").listFiles()?.sortedBy{it.name}
-        ?.filter{it.isFile && enclosedName.matches("enclosures/"+it.name)}?.map{Item("enclosures/"+it.name,it,false)}.orEmpty()
     private fun recordings()=File(places.files,"meetings").listFiles()?.sortedBy{it.name}
         ?.filter{it.isFile && audioName.matches("meetings/"+it.name)}?.map{Item("meetings/"+it.name,it,true)}.orEmpty()
     fun audioOnPhone():Pair<Int,Long> = recordings().let{list->list.size to list.sumOf{it.file.length()}}
@@ -293,58 +295,8 @@ class CopyKeeper(val places:CopyPlaces){
             val room=(64L shl 20)+length.coerceAtLeast(0L)
             if(length>0 && places.cache.usableSpace<room)
                 throw CopyProblem("Checking this copy needs about "+copySize(room)+" of free space. Free up space and try again.")
-            val got=HashMap<String,Listed>()
-            var raw:ByteArray?=null
-            val buffer=ByteArray(1 shl 16)
-            val counted=CountingIn(input)
-            try{
-                ZipInputStream(BufferedInputStream(counted,1 shl 16)).use{zip->
-                    var since=0L
-                    while(true){
-                        val e=zip.nextEntry ?:break
-                        if(e.isDirectory)continue
-                        val name=e.name
-                        if(name=="manifest.json"){
-                            if(raw!=null)throw CopyProblem("This file isn’t a Tally copy.")
-                            raw=readSmall(zip) ?:throw CopyProblem("This file isn’t a Tally copy.")
-                            continue
-                        }
-                        if(!allowed(name) || name in got)throw CopyProblem("This file isn’t a Tally copy.")
-                        val out=File(dir,name)
-                        out.parentFile!!.mkdirs()
-                        val md=sha256()
-                        var size=0L
-                        FileOutputStream(out).use{o->
-                            while(true){
-                                val n=zip.read(buffer);if(n<0)break
-                                o.write(buffer,0,n);md.update(buffer,0,n);size+=n;since+=n
-                                if(since>(8L shl 20)){
-                                    since=0
-                                    if(dir.usableSpace<(48L shl 20))throw CopyProblem("There isn’t enough free space on this phone to check this copy.")
-                                }
-                                if(length>0)step("Reading the copy…",0.75f*counted.count/length)
-                            }
-                        }
-                        got[name]=Listed(name,size,md.digest().hex())
-                    }
-                }
-            }catch(e:CopyProblem){throw e}
-            catch(_:IOException){
-                throw CopyProblem(if(dir.usableSpace<(48L shl 20))"There isn’t enough free space on this phone to check this copy."
-                    else "This file isn’t a complete Tally copy. Nothing was changed.")
-            }
-            val manifest=raw?.let{runCatching{Json.parseToJsonElement(it.decodeToString()).jsonObject}.getOrNull()}
-                ?:throw CopyProblem("This file isn’t a Tally copy.")
-            if(manifest.text("format")!=COPY_FORMAT)throw CopyProblem("This copy was made in a format this Tally can’t read. Update Tally and try again.")
-            val listed=entries(manifest)
-            if(listed.map{it.name}.toSet().size!=listed.size)throw CopyProblem("This file isn’t a Tally copy.")
-            for(want in listed){
-                val have=got[want.name] ?:throw CopyProblem("This copy is missing "+want.name+". Nothing was changed.")
-                if(have.size!=want.size || have.sha!=want.sha)
-                    throw CopyProblem(want.name+" in this copy doesn’t match its checksum. The file is damaged, so nothing was changed.")
-            }
-            (got.keys-listed.map{it.name}.toSet()).firstOrNull()?.let{throw CopyProblem("This copy holds a file its manifest doesn’t list ($it).")}
-            for(n in listOf("tally.db","meetings.db","prefs.json"))if(n !in got)throw CopyProblem("This copy is missing $n. Nothing was changed.")
+            val copy=unpack(input,length,dir,step)
+            val manifest=copy.manifest
             step("Checking the letters…",0.8f)
             val letters=settle(File(dir,"tally.db"),TAPE_VERSION,"letters"){db,v->readLetters(db,v)}
             val tape=manifest["tape"] as? JsonObject
@@ -361,9 +313,76 @@ class CopyKeeper(val places:CopyPlaces){
             step("Checked",1f)
             return CopyStaged(dir,created,(manifest["app"] as? JsonObject).text("version").orEmpty(),
                 CopyCounts(letters.profiles,letters.letters,letters.last,rooms.ids.size,
-                    listed.count{isPhoto(it.name)},listed.count{it.name.endsWith(".mp3")}),
+                    copy.kept.count{isPhoto(it)},copy.kept.count{it.endsWith(".mp3")}),
                 audio,linked,keys[0],keys[1],keys[2],keys[3])
         }catch(e:Throwable){dir.deleteRecursively();throw e}
+    }
+
+    // What a checked copy brings back (kept) and what it leaves out (left), with its manifest.
+    internal class Unpacked(val manifest:JsonObject,val kept:List<String>,val left:List<String>)
+
+    // Writes a copy's entries into dir and checks each one against the manifest: its name, size and SHA-256, nothing
+    // missing and nothing unlisted. A file in a folder this build doesn't know (a removed feature's) is checked the same
+    // way and then left out, never written, so a copy made with a feature comes back on a build without it.
+    internal fun unpack(input:InputStream,length:Long,dir:File,step:(String,Float)->Unit):Unpacked{
+        val got=HashMap<String,Listed>()
+        val left=mutableListOf<String>()
+        var raw:ByteArray?=null
+        val buffer=ByteArray(1 shl 16)
+        val counted=CountingIn(input)
+        try{
+            ZipInputStream(BufferedInputStream(counted,1 shl 16)).use{zip->
+                var since=0L
+                while(true){
+                    val e=zip.nextEntry ?:break
+                    if(e.isDirectory)continue
+                    val name=e.name
+                    if(name=="manifest.json"){
+                        if(raw!=null)throw CopyProblem("This file isn’t a Tally copy.")
+                        raw=readSmall(zip) ?:throw CopyProblem("This file isn’t a Tally copy.")
+                        continue
+                    }
+                    val known=holds(name,folders)
+                    if((!known && !foreign(name,folders)) || name in got)throw CopyProblem("This file isn’t a Tally copy.")
+                    val out=if(known)File(dir,name).apply{parentFile!!.mkdirs()} else null
+                    val md=sha256()
+                    var size=0L
+                    out?.let{FileOutputStream(it)}.use{o->
+                        while(true){
+                            val n=zip.read(buffer);if(n<0)break
+                            md.update(buffer,0,n);size+=n
+                            if(o!=null){
+                                o.write(buffer,0,n);since+=n
+                                if(since>(8L shl 20)){
+                                    since=0
+                                    if(dir.usableSpace<(48L shl 20))throw CopyProblem("There isn’t enough free space on this phone to check this copy.")
+                                }
+                            }
+                            if(length>0)step("Reading the copy…",0.75f*counted.count/length)
+                        }
+                    }
+                    got[name]=Listed(name,size,md.digest().hex())
+                    if(!known)left+=name
+                }
+            }
+        }catch(e:CopyProblem){throw e}
+        catch(_:IOException){
+            throw CopyProblem(if(dir.usableSpace<(48L shl 20))"There isn’t enough free space on this phone to check this copy."
+                else "This file isn’t a complete Tally copy. Nothing was changed.")
+        }
+        val manifest=raw?.let{runCatching{Json.parseToJsonElement(it.decodeToString()).jsonObject}.getOrNull()}
+            ?:throw CopyProblem("This file isn’t a Tally copy.")
+        if(manifest.text("format")!=COPY_FORMAT)throw CopyProblem("This copy was made in a format this Tally can’t read. Update Tally and try again.")
+        val listed=entries(manifest)
+        if(listed.map{it.name}.toSet().size!=listed.size)throw CopyProblem("This file isn’t a Tally copy.")
+        for(want in listed){
+            val have=got[want.name] ?:throw CopyProblem("This copy is missing "+want.name+". Nothing was changed.")
+            if(have.size!=want.size || have.sha!=want.sha)
+                throw CopyProblem(want.name+" in this copy doesn’t match its checksum. The file is damaged, so nothing was changed.")
+        }
+        (got.keys-listed.map{it.name}.toSet()).firstOrNull()?.let{throw CopyProblem("This copy holds a file its manifest doesn’t list ($it).")}
+        for(n in listOf("tally.db","meetings.db","prefs.json"))if(n !in got)throw CopyProblem("This copy is missing $n. Nothing was changed.")
+        return Unpacked(manifest,listed.map{it.name}-left.toSet(),left)
     }
 
     // Sealed values only open with the Keystore key of the phone that sealed them.
@@ -617,17 +636,28 @@ class CopyKeeper(val places:CopyPlaces){
         rawQuery("SELECT name FROM sqlite_master WHERE type='table'",null).use{c->buildSet{while(c.moveToNext())add(c.getString(0))}}
 
     companion object {
-        private const val ID="[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
         private val photoName=Regex("photos/[A-Za-z0-9_-]{1,128}\\.jpg")
-        private val cameraName=Regex("camera/$ID/[A-Za-z0-9_-]{1,128}\\.jpg(\\.info)?")
-        private val audioName=Regex("meetings/$ID\\.mp3")
-        private val resultName=Regex("workshop-results/$ID/(?:provenance\\.json|files/(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._ -]{0,79})")
-        private val enclosedName=Regex("enclosures/$ID\\.txt")
+        private val cameraName=Regex("camera/$COPY_ID/[A-Za-z0-9_-]{1,128}\\.jpg(\\.info)?")
+        private val audioName=Regex("meetings/$COPY_ID\\.mp3")
         private val fixed=setOf("tally.db","meetings.db","prefs.json")
-        fun allowed(name:String)=name in fixed || photoName.matches(name) || cameraName.matches(name) || audioName.matches(name) ||
-            resultName.matches(name) || enclosedName.matches(name)
-        // The photo count: letter photos and camera originals. A kept workshop result's JPG chart isn't one.
-        fun isPhoto(name:String)=name.endsWith(".jpg") && !name.startsWith("workshop-results/")
+        // Core's own folders: letter photos, camera originals and meeting MP3s. Features add theirs (copyDirs).
+        internal val coreFolders=listOf("photos","camera","meetings")
+        internal fun registry()=Features.all.flatMap{it.copyDirs}
+        // What a copy may hold: the databases, the preferences, core's files and those each folder allows.
+        fun allowed(name:String)=holds(name,registry())
+        internal fun holds(name:String,folders:List<CopyDir>)=name in fixed || photoName.matches(name) ||
+            cameraName.matches(name) || audioName.matches(name) || folders.any{it.names.matches(name)}
+        // A file in a folder this build doesn't know, such as a removed feature's: a plain folder name, then a path of
+        // plain parts. A restore checks it against the manifest and leaves it out.
+        private val folderName=Regex("[a-z0-9][a-z0-9_-]{0,63}")
+        internal fun foreign(name:String,folders:List<CopyDir>):Boolean{
+            val path=name.split('/')
+            return path.size in 2..17 && name.length<=1024 && folderName.matches(path[0]) && path[0] !in coreFolders &&
+                folders.none{it.dir==path[0]} &&
+                path.drop(1).all{p->p.isNotEmpty() && p.length<=255 && p!="." && p!=".." && p.none{it=='\\' || it<' ' || it=='\u007f'}}
+        }
+        // The photo count: letter photos and camera originals, never a JPG in a feature's folder (a kept result's chart).
+        fun isPhoto(name:String)=name.endsWith(".jpg") && (name.startsWith("photos/") || name.startsWith("camera/"))
         private val base64=Regex("[A-Za-z0-9+/]+={0,2}")
         // IV, tag and at least one byte, Base64. Hex digests and plain options never qualify.
         fun looksSealed(v:String)=v.length>=40 && v.length%4==0 && base64.matches(v) && v.any{it !in "0123456789abcdef"}

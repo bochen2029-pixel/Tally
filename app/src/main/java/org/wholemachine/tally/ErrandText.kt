@@ -3,7 +3,6 @@ package org.wholemachine.tally
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -23,15 +22,7 @@ private const val HOUR=3_600_000L
 
 // A letter from an errand is an outreach line whose turn is the errand's id.
 fun isErrand(id:String)=id.startsWith(ERRAND_ID)
-
-// That letter goes on the tape between turns, as a Write first letter does: after a reply, a letter set aside or another
-// letter, and after a letter Tally left unanswered or that a new prompt closed. It waits while a reply is being
-// written, has failed or is still to come by itself, and while a paused return can go along with the next letter.
-fun errandMayFollow(tail:String?,pause:Pause?):Boolean = when(tail){
-    null,"aside","reply","outreach" -> true
-    "ask" -> pause!=null && !pause.claimed && !pause.live && pause.state!=PauseState.HELD
-    else -> false
-}
+// That letter goes on the tape between turns, by the core rule errandMayFollow (Agenda.kt).
 
 private val errandOpen=Regex("""^(?:(?:hey tally|hi tally|tally|ok|okay|so|and|also|actually|oh|well|then)\b[,.!]*\s+)*"""+
     """(?:(?:could|can|would|will) you\s+(?:please\s+)?|please\s+|would you mind\s+|i(?:'d| would) like you to\s+|i (?:want|need) you to\s+|do me a favou?r and\s+)?"""+
@@ -81,12 +72,6 @@ fun pageKey(raw:String):String?{
     return host+port+u.encodedPath.trimEnd('/')+if(query.isEmpty())"" else "?"+query.joinToString("&"){it.first+"="+it.second}
 }
 
-// A short hash of what a source said, so a later check can tell whether it changed.
-fun evidenceSig(title:String,words:String):String{
-    val text=(title.trim()+"\n"+words.trim()).replace(Regex("""\s+""")," ").lowercase(Locale.ROOT)
-    return MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).take(8).joinToString(""){"%02x".format(it)}
-}
-
 // One numbered piece of evidence. A web source carries an https link, a record source its record id.
 data class ErrandSource(val web:Boolean,val key:String,val title:String,val link:String="",val origin:String="",
                         val record:String="",val print:String="",val date:String="",val excerpt:String="",val sig:String="",
@@ -113,9 +98,6 @@ fun recordSig(r:RecordItem)=when{
     r.kind==RecordSource.MAIL -> evidenceSig(r.title,r.people+"\n"+r.detail+"\n"+r.at)
     else -> evidenceSig(r.title,r.state+"\n"+r.detail+"\n"+r.at+"\n"+r.dateOnly)
 }
-// The saved record a reply cited, by the fingerprint it had then. A mail read or unread since is still that record.
-fun citedRecord(rows:List<RecordItem>,print:String):RecordItem? = rows.firstOrNull{it.fingerprint==print}
-    ?: rows.firstOrNull{it.kind==RecordSource.MAIL && it.copy(state=if(it.state=="Unread")"Message" else "Unread").fingerprint==print}
 fun errandRecord(r:RecordItem,question:String,today:LocalDate):ErrandSource{
     val date=if(r.dayOnly)r.dateOnly else if(r.at>0)localDate(r.at).toLocalDate().toString() else ""
     return ErrandSource(false,recordKey(r),r.title,r.link,r.kind.title,recordKey(r),r.fingerprint,date,

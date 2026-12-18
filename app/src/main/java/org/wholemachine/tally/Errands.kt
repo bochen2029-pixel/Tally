@@ -33,24 +33,7 @@ import java.util.UUID
 // the chat chip, Check again and the sources of an errand's letter. Store and worker: ErrandWork.kt.
 // Plain text work (phrases, evidence, citations, staleness, changes): ErrandText.kt.
 
-// Schema 6 is additive. The errands lane owns these columns. Keep IF NOT EXISTS.
-// kind: look (Look into it) or check (Check again). web: 0 none, 1 search, 2 read the page again.
-// state: planned, running, ready (written, waiting for a turn to finish), done, unchanged, failed, cancelled.
-private val errandColumns=listOf("kind TEXT NOT NULL DEFAULT 'look'","question TEXT NOT NULL DEFAULT ''",
-    "due INTEGER NOT NULL DEFAULT 0","web INTEGER NOT NULL DEFAULT 0","records INTEGER NOT NULL DEFAULT 0",
-    "query TEXT NOT NULL DEFAULT ''","reply TEXT NOT NULL DEFAULT ''","replied INTEGER NOT NULL DEFAULT 0",
-    "baseline TEXT NOT NULL DEFAULT ''","state TEXT NOT NULL DEFAULT 'planned'","why TEXT NOT NULL DEFAULT ''",
-    "wait INTEGER NOT NULL DEFAULT 0","attempt INTEGER NOT NULL DEFAULT 0","finished INTEGER NOT NULL DEFAULT 0",
-    "sources TEXT NOT NULL DEFAULT ''","letter TEXT NOT NULL DEFAULT ''")
-fun createErrands(db:SQLiteDatabase){
-    db.execSQL("CREATE TABLE IF NOT EXISTS errands(id TEXT PRIMARY KEY, book TEXT NOT NULL, created INTEGER NOT NULL, "+
-        errandColumns.joinToString(", ")+")")
-    // A table made by the 0.12 wiring build has only its first three columns.
-    val have=db.rawQuery("PRAGMA table_info(errands)",null).use{c->buildSet{while(c.moveToNext())add(c.getString(1))}}
-    for(column in errandColumns)if(column.substringBefore(' ') !in have)db.execSQL("ALTER TABLE errands ADD COLUMN "+column)
-    db.execSQL("CREATE INDEX IF NOT EXISTS errand_book ON errands(book,created)")
-    db.execSQL("CREATE INDEX IF NOT EXISTS errand_state ON errands(state,due)")
-}
+// The errands table and its columns: createErrands, Schema.kt.
 
 // Chat hands a question to the form through this holder, as the tally does.
 data class ErrandDraft(val book:String,val question:String,val sentence:String)
@@ -387,7 +370,7 @@ private fun pickMoment(context:Context,start:Long,chosen:(Long)->Unit){
                 }
                 Minor("When it runs: "+parts.joinToString(" ").ifBlank{"choose at least one source."}+
                     " Then one request to $provider writes a short letter with numbered sources. Each service may charge you. "+
-                    "If nothing relevant turns up, no letter is written. Android can run it late.")
+                    "If nothing relevant turns up, no letter is written. On Android 12 and later it starts on time; battery saver or a restart can still delay it.")
                 if(!optIn)Minor("Turn on errands for this profile first.",Modifier.padding(top=8.dp),Clay)
             }
             Box(Modifier.padding(horizontal=edge,vertical=12.dp)){
@@ -470,7 +453,7 @@ private fun pickMoment(context:Context,start:Long,chosen:(Long)->Unit){
                     }
                     item{
                         Spacer(Modifier.height(26.dp))
-                        Minor("Errands stay on this phone, and each one is also written to the tape. Android can run them late. "+
+                        Minor("Errands stay on this phone, and each one is also written to the tape. On Android 12 and later they start on time; battery saver or a restart can still delay them. "+
                             "Quiet hours or the day’s budget can move one, and the reason shows here. A letter waits for an exchange in progress to finish.")
                     }
                 }

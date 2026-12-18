@@ -424,7 +424,7 @@ private class VolumeSetter(val context:Context,val doc:PdfDocument,val book:Lett
         if(letter!=null)flow(letter,left+INDENT,true)
         if(plate!=null || letter!=null)space(10f)
         need(STAMP+opening(reply))
-        stamp(at,e.outgoing,outgoingMark(e.id))
+        stamp(at,e.outgoing,Features.mark(e)?.label ?:"Revisited")
         flow(reply,left,false)
     }
 

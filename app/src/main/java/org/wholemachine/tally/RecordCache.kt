@@ -3,21 +3,8 @@ package org.wholemachine.tally
 import android.database.sqlite.SQLiteDatabase
 import java.util.UUID
 
-// Schema v3. The correspondence ledger stays immutable. Imported data is a
-// replaceable projection, so an account can be forgotten without deleting a letter.
-fun createRecordCache(db:SQLiteDatabase){
-    db.execSQL("""CREATE TABLE record_owner(book TEXT PRIMARY KEY, owner TEXT NOT NULL,
-        sealed TEXT NOT NULL, revision TEXT NOT NULL)""")
-    db.execSQL("""CREATE TABLE record_stream(book TEXT NOT NULL, kind TEXT NOT NULL,
-        account TEXT NOT NULL, label TEXT NOT NULL, revision TEXT NOT NULL, last_read INTEGER NOT NULL,
-        cursor TEXT, anchor INTEGER NOT NULL, pages INTEGER NOT NULL, PRIMARY KEY(book,kind))""")
-    db.execSQL("""CREATE TABLE record_item(book TEXT NOT NULL, kind TEXT NOT NULL, account TEXT NOT NULL,
-        uid TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL, people TEXT NOT NULL,
-        stamp INTEGER NOT NULL, until_ms INTEGER NOT NULL, state TEXT NOT NULL, link TEXT NOT NULL,
-        modified INTEGER NOT NULL, related TEXT NOT NULL, date_only TEXT NOT NULL,
-        PRIMARY KEY(book,kind,account,uid))""")
-    db.execSQL("CREATE INDEX record_time ON record_item(book,stamp)")
-}
+// The correspondence ledger stays immutable. Imported data is a replaceable projection, so an account can be
+// forgotten without deleting a letter. Its tables: createRecordCache, Schema.kt.
 data class RecordOwner(val book:String,val owner:String,val revision:String)
 data class RecordStream(val account:SourceAccount,val revision:String,val readAt:Long=0,
                         val cursor:String?=null,val anchor:Long=0,val pages:Int=0){

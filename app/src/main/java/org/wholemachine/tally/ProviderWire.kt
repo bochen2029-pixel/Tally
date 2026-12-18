@@ -43,7 +43,7 @@ private fun Frame.turns(wire:Wire)=buildJsonArray {
 }
 
 fun Frame.envelope(r:ModelRoute):String{
-    if(board!=null)return lowered().envelope(r) // the Go board note, picture and markers, as plain text and a photo (GoTalk.kt)
+    if(world!=null)return lowered().envelope(r) // Tally's world: the note, a picture and markers, as plain text and a photo (World.kt)
     if(r.host==ModelHost.REFUSELESS && r.model==MODEL && r.effort=="auto")return body()
     r.host.dialect?.let{return strictChat(r,it)}
     return buildJsonObject {

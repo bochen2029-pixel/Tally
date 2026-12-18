@@ -39,15 +39,4 @@ class ChatCoreTests {
         val torn="A"+high+"B"
         assertNotEquals(torn,String(torn.toByteArray(),Charsets.UTF_8))
     }
-
-    // An errand's plan line shows the first 199 characters of a long first line. An emoji there is cut in two, and
-    // the half is followed by the ellipsis, which SQLite would swallow into one other character.
-    @Test fun anErrandLineCutInsideAnEmojiStillHashes(){
-        val face=Char(0xD83D).toString()+Char(0xDE82).toString()
-        val shown=("a".repeat(198)+face+" that still runs on Sundays, and whether the sleeper car is open").errandShown()
-        assertTrue(shown[198].isHighSurrogate() && shown[199]=='…')
-        val line=tapeText("Look into it · "+shown+"\nDue 2026-12-18T20:00\nSources Web")
-        assertEquals(line,String(line.toByteArray(),Charsets.UTF_8))
-        assertTrue(line.contains(Char(0xFFFD).toString()+"…\nDue"))
-    }
 }

@@ -78,10 +78,11 @@ private val nudged=ConcurrentHashMap<String,String>()
                     if(!recovered){recovered=true;store.recover()}
                     val all=store.list(book.id).inPostOrder()
                     // A letter held past its time is tried again as soon as what held it has changed: a reply
-                    // arrived, a key was saved, the breaker is back on. Otherwise it waits for its next try.
+                    // arrived, a key was saved, the breaker is back on. Otherwise it waits for its next try. One
+                    // its owner tapped Post now for doesn't wait while they write.
                     val now=System.currentTimeMillis()
                     val first=nextToPost(all,now)
-                    if(first!=null && first.claimed==0L && first.why.isNotEmpty() && on && hasKey && !open && !writing &&
+                    if(first!=null && first.claimed==0L && first.why.isNotEmpty() && on && hasKey && !open && (!writing || first.asked) &&
                         nudged.put(first.id,state)!=state)store.arm(book.id,first,now)
                     all
                 }.getOrNull()
@@ -98,7 +99,7 @@ private fun HomeModel.enclosureWaiting():Boolean=enclosing!=null
 // From Send (touch and hold) and from the line above the message box.
 fun HomeModel.askPostLater(b:LetterBook){
     if(!app.allows(Module.POSTBOX) || book?.id!=b.id || sending || busy || b.pending!=null)return
-    postLaterBlock(draft,photo!=null,b.queued.isNotEmpty(),enclosureWaiting(),app::allows)?.let{info=it;return}
+    postLaterBlock(draft,photo!=null,b.queued.isNotEmpty(),enclosureWaiting(),Features.claim(this,b,draft)?.what)?.let{info=it;return}
     if(latest?.keySet!=true){toSettings();problem="Enter a key to send a letter.";return}
     pauseDispatch()
     PostSeed.asking=b.id
@@ -111,7 +112,7 @@ fun HomeModel.keepForLater(b:LetterBook,choice:String,picked:Long,done:(Boolean)
     val due=if(choice==POST_PICKED)picked else postTimes(t).firstOrNull{it.first==choice}?.second
     if(due==null || due<=t){problem="That time has passed. Choose another.";done(false);return}
     val text=draft
-    postLaterBlock(text,photo!=null,b.queued.isNotEmpty(),enclosureWaiting(),app::allows)?.let{info=it;done(false);return}
+    postLaterBlock(text,photo!=null,b.queued.isNotEmpty(),enclosureWaiting(),Features.claim(this,b,text)?.what)?.let{info=it;done(false);return}
     PostSeed.working=true
     viewModelScope.launch{
         try{
@@ -219,7 +220,7 @@ fun HomeModel.editWaiting(b:LetterBook,w:Waiting){
     if(vm.sending || book.pending!=null || book.queued.isNotEmpty() || vm.draft.isBlank())return
     val attached=vm.photo!=null
     val enclosed=vm.enclosureWaiting()
-    val block=remember(vm.draft,attached,enclosed){postLaterBlock(vm.draft,attached,false,enclosed,vm.app::allows)}
+    val block=remember(vm.draft,attached,enclosed){postLaterBlock(vm.draft,attached,false,enclosed,Features.claim(vm,book,vm.draft)?.what)}
     if(block!=null)return
     Row(Modifier.fillMaxWidth().clickable(enabled=free){vm.askPostLater(book)}.padding(horizontal=edge,vertical=8.dp),
         verticalAlignment=Alignment.CenterVertically){
@@ -264,7 +265,7 @@ private fun pickPostTime(context:Context,start:Long,chosen:(Long?)->Unit){
                 }
             }
             if(due!=null)Minor("Posts "+postWhen(due,now)+".",Modifier.padding(bottom=6.dp),Leaf)
-            Minor("Then your letter goes to $provider with the usual chat context, as when you tap Send. That is a paid request, made even if Tally is closed. It needs a connection, and Android can run it late.")
+            Minor("Then your letter goes to $provider with the usual chat context, as when you tap Send. That is a paid request, made even if Tally is closed. It needs a connection. On Android 12 and later it goes on time; battery saver or a restart can still delay it.")
             Minor("Quiet hours and the background budget don’t hold it, because you chose the time. Until then its card in chat has Post now, Edit and Cancel.",
                 Modifier.padding(top=6.dp))
             if(searches)Minor("It goes as written, without a web search.",Modifier.padding(top=6.dp))
@@ -377,7 +378,7 @@ private fun online(app:TallyApp)=runCatching{app.getSystemService(ConnectivityMa
                 Spacer(Modifier.height(16.dp))
             }
             Spacer(Modifier.height(10.dp))
-            Minor("Posting a letter sends it to $provider with the usual chat context, as Send does: a paid request, made even if Tally is closed. It needs a connection, and Android can run it late. "+
+            Minor("Posting a letter sends it to $provider with the usual chat context, as Send does: a paid request, made even if Tally is closed. It needs a connection. On Android 12 and later it goes on time; battery saver or a restart can still delay it. "+
                 "A letter waits while another exchange in this profile is still open, and is tried again a few minutes later. "+
                 "Quiet hours and the background budget don’t hold these letters, because you chose their times.")
         }
