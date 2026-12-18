@@ -28,6 +28,8 @@ data class Errand(val id:String,val book:String,val created:Long,val kind:String
     val next get()=maxOf(due,wait)
 }
 fun errandSourcesLabel(e:Errand)=listOfNotNull(when(e.web){1->"Web";2->"Web page";else->null},"My records".takeIf{e.records}).joinToString(" + ")
+// My records, an errand's other source, is on in Circuit breakers: the one place errands ask.
+fun TallyApp.errandRecordsOn()=allows(Module.RECORDS)
 
 // Rows live in the errands table. Creation, cancellation and every outcome also go on the tape.
 class ErrandStore(private val app:TallyApp){
@@ -224,7 +226,8 @@ class ErrandRunner(private val app:TallyApp,private val api:Transport){
             if(store.get(id)?.state!="running")return store.get(id)?.state ?:"gone"
             if(!app.allows(Module.ERRANDS))throw RequestIssue("Errands were switched off before the letter was written. Nothing went to your AI provider.")
             val earlier=if(e.check)book.letters.firstOrNull{it.id==e.reply}?.answer.orEmpty() else null
-            val letter=api.receive(errandFrame(book.prompt,e.question,use,today,earlier,changes?.gone.orEmpty()),account){}
+            // Written inside the correspondence: the last three exchanges go along, quoted, for continuity and tone.
+            val letter=api.receive(errandFrame(book.prompt,e.question,use,today,earlier,changes?.gone.orEmpty(),errandRecent(book)),account){}
             if(stopped())throw RequestIssue(STOPPED)
             val cited=citeChecked(letter.trim(),use)
             if(cited.text.isBlank())throw RequestIssue("The reply came back empty. Retry when you’re ready.")
@@ -256,7 +259,7 @@ class ErrandRunner(private val app:TallyApp,private val api:Transport){
             if(app.tape.accounts().entries[ModelHost.DEEPSEEK]==null)return@runCatching "Add a direct DeepSeek key in Web access, then Retry."
             if(!WebIntent(e.web==2,e.query).valid())return@runCatching "This question can’t go to web search as written. Make a new errand in short, public words."
         }
-        if(e.records && !app.allows(Module.RECORDS))return@runCatching "My records is off in Circuit breakers. Turn it on, then Retry."
+        if(e.records && !app.errandRecordsOn())return@runCatching "My records is off in Circuit breakers. Turn it on, then Retry."
         null
     }.getOrElse{(it as? RequestIssue)?.human ?:"Couldn’t read the keys saved on this phone. Retry when you’re ready."}
 
@@ -280,7 +283,7 @@ class ErrandRunner(private val app:TallyApp,private val api:Transport){
         }
         val records=mutableListOf<ErrandSource>()
         if(e.records){
-            if(!app.allows(Module.RECORDS))throw RequestIssue("My records is off in Circuit breakers. Turn it on, then Retry.")
+            if(!app.errandRecordsOn())throw RequestIssue("My records is off in Circuit breakers. Turn it on, then Retry.")
             val rows=app.records.shelf(e.book,app.allows(Module.SCHEDULE)).rows
             val index=RecordIndex(rows)
             if(e.check){

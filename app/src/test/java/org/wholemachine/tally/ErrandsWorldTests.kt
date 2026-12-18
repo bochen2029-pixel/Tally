@@ -142,6 +142,31 @@ class ErrandsWorldTests {
             assertTrue(s,lines(read.filter{it.state==s && it.finished==week+60_000L},now,0L).isNotEmpty())
     }
 
+    // design-015 #1: an errand the app made of her promise (it keeps her reply as its reply) is news in those words, then
+    // stands as any errand she is looking into.
+    @Test fun herPromiseKept(){
+        val promised=errand("promise","The ferry times",at(2026,12,17,22,48),at(2026,12,18,8)).copy(reply="r")
+        val first=lines(listOf(promised),at(2026,12,17,23,5),at(2026,12,17,22,40)).single()
+        assertEquals("The app made an errand of your promise to look into \"The ferry times\": you'll write that letter tomorrow at 8 AM, "+
+            "with a web search, so don't answer it here.",first.text)
+        assertEquals("The app made an errand of your promise to look into \"The ferry times\": you'll write that letter tomorrow at 8 AM, "+
+            "so don't answer it here.",first.short)
+        assertEquals(Tier.NEWS,first.tier)
+        assertEquals(promised.created,first.at)
+        // In the writer's saved records, and once told: the line of any errand she is looking into.
+        assertEquals("The app made an errand of your promise to look into \"The ferry times\": you'll write that letter tomorrow at 8 AM, "+
+            "in the writer's saved records, so don't answer it here.",
+            texts(listOf(errand("saved","The ferry times",at(2026,12,17,22,48),at(2026,12,18,8),web=0,saved=true).copy(reply="r")),
+                at(2026,12,17,23,5),at(2026,12,17,22,40)).single())
+        val after=lines(listOf(promised),at(2026,12,17,23,30),at(2026,12,17,23,5)).single()
+        assertEquals("You're looking into \"The ferry times\" for the writer, with a web search. The app asks you for that letter tomorrow at 8 AM, "+
+            "so don't answer it here.",after.text)
+        assertEquals(Tier.NOW,after.tier)
+        // A check keeps the reply it checks too, and is still a check.
+        assertTrue(texts(listOf(errand("k","Does it run?",at(2026,12,17,22,48),at(2026,12,18,8),check=true).copy(reply="r")),
+            at(2026,12,17,23,5),at(2026,12,17,22,40)).single().startsWith("The writer asked the app to check again"))
+    }
+
     @Test fun noErrandsNoLines(){
         assertEquals(emptyList<WorldLine>(),lines(emptyList(),at(2026,12,20,19,5),0L))
         // Long finished: nothing to tell.

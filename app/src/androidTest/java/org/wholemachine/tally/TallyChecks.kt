@@ -13,8 +13,8 @@ import org.junit.runner.RunWith
 import java.time.LocalDate
 import java.util.UUID
 
-// The tally end to end: keep a wager, settle it, read the score, check the tape and tell Tally.
-// No service is called. The draft is left for the writer to send.
+// The tally end to end: keep a wager, settle it, read the score, check the tape and write to Tally about it (or tell her,
+// with the tally out of her world). No service is called. The draft is left for the writer to send.
 @RunWith(AndroidJUnit4::class)
 class TallyChecks {
     @get:Rule val ui=createAndroidComposeRule<MainActivity>()
@@ -85,6 +85,15 @@ class TallyChecks {
         assertEquals("held\nFlurries on the twentieth.",tape[1].third)
         assertTrue(db.checkChain()>=2)
         assertTrue(db.load(id).letters.isEmpty())
+        // Her next letter's note tells her the result and the tally, so the button opens chat with nothing restated.
+        tap("Write to Tally about it")
+        await{model.page==Page.CHAT}
+        assertEquals("",model.draft)
+        // With the tally out of her world for this profile, the draft still says it.
+        WagersFeature.setWorldOn(app,id,false)
+        icon("Library")
+        tap("The tally")
+        tap("The snow comes before Christmas")
         tap("Tell Tally")
         await{model.page==Page.CHAT && model.draft.isNotEmpty()}
         assertEquals("The tally: my bet that the snow comes before Christmas — it held. That’s 1–0 to me. Stake: Loser writes a poem.",model.draft)

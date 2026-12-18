@@ -18,9 +18,10 @@ object ErrandsFeature:Feature {
     }
     // An errand's letter cites its sources: read aloud, the [1] marks are left out.
     override fun mark(e:Exchange)=if(isErrand(e.id))LetterMark(id,"Errand",cited=true) else null
-    // The sources of an errand's letter (with the breaker off too), or Check again under a reply that used sources.
+    // The sources of an errand's letter (with the breaker off too), Check again under a reply that used sources, or her
+    // promise to look into something under one that didn't (ErrandPromise.kt).
     @Composable override fun UnderReply(vm:HomeModel,book:LetterBook,e:Exchange,text:String,free:Boolean){
-        if(e.answer!=null && text.isNotEmpty())ErrandLine(vm,book,e,free)
+        if(e.answer!=null && text.isNotEmpty())ErrandLine(vm,book,e,text,free)
     }
     // Also beside a page Send opens for the draft without sending it: "Look into whether my inbox has…" asks my records
     // now or, as an errand, later. Not beside the Go board, which sends the draft as a letter too.
@@ -31,10 +32,12 @@ object ErrandsFeature:Feature {
     // ·· lifecycle (lane shell)
     // Planned errands get their work again if it is missing (after a restore, at start, back on). Work queued stays.
     override fun recover(app:TallyApp){ErrandStore(app).recover()}
-    // A letter written while an exchange was open arrives once it is over, between turns (errandMayFollow).
+    // A letter written while an exchange was open arrives once it is over, between turns (errandMayFollow). Before that,
+    // a profile that keeps her promises without asking keeps the newest reply's (ErrandPromise.kt).
     override fun chatFree(app:TallyApp,book:String){
         val store=ErrandStore(app)
         if(!app.allows(Module.ERRANDS) || !store.enabled(book))return
+        runCatching{keepErrandPromiseQuietly(app,book)}
         val ready=store.waiting(book).takeIf{it.isNotEmpty()} ?:return
         val b=app.tape.load(book)
         if(b.pending!=null || b.resting?.let{errandMayFollow("ask",it.pause)}==false)return

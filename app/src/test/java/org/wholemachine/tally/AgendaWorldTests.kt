@@ -51,6 +51,32 @@ class AgendaWorldTests {
             agendaLines(listOf(plan("p","the aquarium",at(2026,12,20,19))),"reply",sunday,0L,zone).single().text)
     }
 
+    // design-015 D6: a reminder or a to-do the app set from her letter is news once; when it was set is its tape line's time.
+    @Test fun whatTheAppSetFromHerLetter(){
+        val reminder=plan("r","call the landlord",at(2026,12,20,17),mode="alert",origin="model")
+        val todo=plan("t","buy stamps",null,mode="todo",origin="model")
+        val set=mapOf("r" to at(2026,12,20,9,1),"t" to at(2026,12,20,9,2))
+        val noon=at(2026,12,20,12)
+        val told=at(2026,12,20,9)
+        val lines=agendaNews(listOf(todo,reminder),set,noon,told,zone)
+        assertEquals(listOf("From your last letter the app set the writer a reminder, \"call the landlord\", today at 5 PM.",
+            "From your last letter the app added a to-do for the writer, \"buy stamps\"."),lines.map{it.text})
+        assertEquals(listOf(Tier.NEWS,Tier.NEWS),lines.map{it.tier})
+        assertEquals(listOf(set["r"],set["t"]),lines.map{it.at})
+        // Told already, the writer's own, cancelled since, a Write first letter, or without its tape line: no news.
+        assertEquals(emptyList<WorldLine>(),agendaNews(listOf(reminder,todo),set,noon,at(2026,12,20,10),zone))
+        for(p in listOf(reminder.copy(origin="me"),reminder.copy(state="cancelled"),reminder.copy(mode="wake")))
+            assertEquals(p.toString(),emptyList<WorldLine>(),agendaNews(listOf(p),set,noon,told,zone))
+        assertEquals(emptyList<WorldLine>(),agendaNews(listOf(reminder),emptyMap(),noon,told,zone))
+        // One that has rung is still what the app set; another day says its day.
+        assertEquals("From your last letter the app set the writer a reminder, \"call the landlord\", on Tuesday at 5 PM.",
+            agendaNews(listOf(reminder.copy(due=at(2026,12,22,17),state="due")),set,noon,told,zone).single().text)
+        // Three at most, the newest.
+        val many=(1..4).map{plan("m$it","task $it",null,mode="todo",origin="model")}
+        assertEquals(listOf("task 2","task 3","task 4"),agendaNews(many,many.associate{it.id to at(2026,12,20,9,it.id.drop(1).toInt())},noon,told,zone)
+            .map{it.text.substringAfter('"').substringBefore('"')})
+    }
+
     // The writer's words are quoted on one line; a long topic has a short form for a tight note.
     @Test fun topicsAreQuotedAndLongOnesShortened(){
         val long="what the doctor said about the knee, and whether the walk around the lake in January still makes sense after all"

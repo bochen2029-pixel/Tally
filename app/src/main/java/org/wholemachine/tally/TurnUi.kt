@@ -37,7 +37,7 @@ import kotlinx.coroutines.delay
         Column(Modifier.fillMaxWidth().clip(fieldShape).background(Tint).padding(15.dp)){
             Text("You can always ask",color=Leaf,fontFamily=Serif,fontSize=20.sp)
             Spacer(Modifier.height(6.dp))
-            Minor("Tap Answer now on the latest quiet message. Typing more stops a scheduled reply. Delayed answers arrive in writing, even if you leave the app.")
+            Minor("Tap Answer now on the latest quiet message. Typing stops a short wait; a letter by post still comes. Delayed answers arrive in writing, even if you leave the app.")
             Spacer(Modifier.height(9.dp))
             Minor("“No reply needed” on its own stays here until you ask for an answer.")
         }

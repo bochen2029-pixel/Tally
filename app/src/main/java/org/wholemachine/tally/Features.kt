@@ -54,6 +54,8 @@ interface Feature {
     // Keeping
     val copyDirs:List<CopyDir> get()=emptyList()       // files/<dir> travels in Keep a copy
     fun window(app:TallyApp,book:String,now:Long):WindowSignal?=null
+    // The bound volume: pictures a feature prints among a book's letters (Go's finished games). letters: the book's own.
+    fun plates(app:TallyApp,book:LetterBook,letters:List<Exchange>):List<VolumePlate> = emptyList()
 }
 
 // A page of a feature: its route, where Back goes, whether it needs an open profile and whether Send works on it (Go).
@@ -67,6 +69,8 @@ class ThreadCard(val key:String,val content:@Composable ()->Unit)
 class LetterMark(val by:String,val label:String,val cited:Boolean=false)   // cited: read aloud without [1]
 class CopyDir(val dir:String,val names:Regex,val stored:Boolean)
 class WindowSignal(val yourMove:Boolean=false,val onItsWay:Boolean=false,val plans:Boolean=false,val opens:String?=null)
+// A picture in the bound volume: the letter it follows, its caption, and its JPEG, drawn px wide only when the book is set.
+class VolumePlate(val after:String,val caption:String,val jpeg:(px:Int)->ByteArray?)
 
 object Features {
     // THE registry. Its order is the Library's order, the order of lines and the priority of claims.

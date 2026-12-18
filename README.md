@@ -2,9 +2,9 @@
 
 **Write to an AI today, pick up the conversation tomorrow, and see which earlier letters came back.** Tally keeps each correspondence in SQLite on your Android phone. You choose the voice, decide what stays in context and can look at the exact text before you send it.
 
-**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.14.1/Tally-0.14.1.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.14.1/Tally-0.14.1.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.14.1)
+**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.15.0/Tally-0.15.0.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.15.0/Tally-0.15.0.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.15.0)
 
-Android 8 or newer · Version 0.14.1 · MIT-licensed source
+Android 8 or newer · Version 0.15.0 · MIT-licensed source
 
 | A voice of your own | A remembered detail | Room for quiet |
 | :---: | :---: | :---: |
@@ -20,6 +20,12 @@ Android 8 or newer · Version 0.14.1 · MIT-licensed source
 </details>
 
 *Screenshots from the Android emulator use fictional conversations and simulated provider replies.*
+
+## New in 0.15.0
+
+**Tally keeps her word.** When she promises in a reply to look into something or to write, a line under her reply holds her to it with one tap: an errand at the time she named, or a Write first letter. **Keep Tally’s promises without asking** does it by itself, and starts off. The note around her next letter tells her that the app kept her promise.
+
+**A letter by post keeps its time.** A letter she is taking her time over now arrives in the morning even if you started writing again, saved a draft or opened another profile, and a letter you send meanwhile goes with it as a postscript, answered in the same reply. With **Dates on letters** on, your earlier letters in a request carry their dates, and an exchange brought back from long memory says when it is from. The bound volume gains a foreword from Tally (one paid request you review), a dedication page and the Go games as plates. Ten fixes from a functional review of the new features come with them. The [release notes](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.15.0) list every change. See the [phone guide](docs/Tally-Phone-Guide.pdf) on pages 111–115.
 
 ## New in 0.14.1
 
@@ -162,7 +168,7 @@ The [illustrated phone guide](docs/Tally-Phone-Guide.pdf) covers providers and w
 
 ## Start on your phone
 
-1. Download **Tally-0.14.1.apk** or extract it from **Tally-0.14.1.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
+1. Download **Tally-0.15.0.apk** or extract it from **Tally-0.15.0.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
 2. Open the APK in Downloads. If Android asks, allow installation from that source and turn the permission off again afterward.
 3. Bring your own AI provider key. [Refuseless](https://docs.refuseless.com/quickstart) is the default. Tally connects directly from the phone using your account and credit. No personal VM, VPN or relay is required.
 
@@ -369,7 +375,7 @@ To see recall at work, select **Last 4**, mention a lantern garden, exchange fou
 | Recording recall | Optional excerpts from this profile go to your AI provider with relevant questions. Local keyword searches and MP3 replay stay on the phone. |
 | Turn taking | Opt-in paid timing calls send the message, prompt excerpt and up to two recent exchanges to your AI provider. An optional JEV check on a proposed pause sends the current and recent text to TypeSafe. A delayed reply can use a paid call in the background. |
 | Letters by post | Choosing a later reply is the same paid timing call, with your local time. The reply itself is an ordinary paid request, made up to twelve hours later while the app may be closed. |
-| Dates on letters | A short line with your phone’s local date and time and how long ago the last reply was goes to your AI provider with that one letter. |
+| Dates on letters | A short line with your phone’s local date and time and how long ago the last reply was goes to your AI provider with that one letter. Your earlier letters in the request carry their dates, and an exchange brought back from long memory says when it is from. |
 | Workshop | [E2B](https://e2b.dev/) receives your own E2B key, the code you approve and your input. Drafting code and asking about the result each send one paid request to your AI provider, which never receives the E2B key or the output files. An optional monthly limit caps the minutes. |
 | Ask a specialist | The specialist’s provider receives your question and only the evidence you tick, through its own saved key. Not your prompt, memory or other letters. One paid request; asking Tally about the answer is another. |
 | Errands | When an errand runs, DeepSeek receives the search for a web errand, and your AI provider receives your prompt, the question and the gathered sources in one paid request. Check again repeats the search and makes no model request when nothing changed. |
@@ -379,7 +385,8 @@ To see recall at work, select **Last 4**, mention a lantern garden, exchange fou
 | Post it later | Posting is one ordinary paid request to your AI provider with the usual chat context, made at the time you chose, also while Tally is closed. |
 | Chapters | Splitting by pauses stays on the phone. **Let Tally name them** is one paid request to your AI provider with the date and the first 160 characters of each letter and reply, at most 48,000 characters in all, and your chapter breaks and titles. Not your prompt, memory, photos or chapter notes. |
 | Tally’s world | With each letter, your AI provider receives a short note from the app inside that letter’s request: the open game, bets and the score, errands, that a specialist is being asked (the service and model, never the question), the current chapter, the opening words of the On this day letter, a book you saved, the times of letters waiting to be posted, the Write first letters Tally plans, quiet hours and, if you switch it on, the titles of recorded meetings. At most 2,400 characters, never saved on the tape and never sent again. Switch each source off in **Settings → Tally’s world**, or the whole note in **Circuit breakers → Tally’s world**. |
-| Keep a copy, Bound volume, The tally, Lit window, Usage, Quiet hours and Workshop results | Stay on the phone, apart from the lines Tally’s world adds to your letters about bets, a book you saved and quiet hours. A saved copy, book or result is not encrypted, so keep the file private. |
+| A foreword in the bound volume | One paid request to your AI provider, shown to you first: your prompt, an instruction, the book’s facts counted on the phone and the opening words of the letters you leave ticked. Never your memory or whole letters. |
+| Keep a copy, Bound volume, The tally, Lit window, Usage, Quiet hours and Workshop results | Stay on the phone, apart from the lines Tally’s world adds to your letters about bets, a book you saved and quiet hours, and a foreword you ask Tally for. A saved copy, book or result is not encrypted, so keep the file private. |
 
 Hands-free listening starts when you enable it. “Hey Tally” and “Hi Tally” are detected locally. After a match, a short audio lead-in and your next utterance go to Deepgram. **Conversation mode** also streams during spoken replies and briefly afterward to let you interrupt. False wakes, echo and nearby voices can all affect the result. Get permission before recording people or sharing room audio.
 
@@ -463,6 +470,8 @@ The [app sources](app/src/main/java/org/wholemachine/tally) are Kotlin and Jetpa
 - `Trial` answers one letter with a draft prompt in one request and keeps the reply in memory only. `Enclosures` reads, reviews and keeps a text file or a passage sent with one letter as quoted, untrusted material, and later requests carry only its name. `Lookback` and `LookbackText` count a year on the phone, find On this day and build the one look-back request. `Postbox` and `PostLater` keep waiting letters in the tape’s local keys and post each one once with a WorkManager worker, after any open exchange. `Chapters` and `ChapterText` keep a profile’s chapters, propose breaks after 14 quiet days, build the naming request and read its answer defensively, and `VolumePress` adds a contents page and chapter openers. 0.13 changes no schema: each feature keeps its data in local keys or app files.
 
 - `Features` is the registry of the optional features. Each one’s `<Name>Feature` file declares its page, Library and Settings rows, chat hooks, start and restore work, the folders it keeps in a copy, its Lit window signal and its lines for Tally’s world, and the core loops over `Features.all`. `ModuleFenceTests` keeps each feature’s words in its own files. `World` puts the note around each letter together from the `<Name>World` sources and `GoTalk`, within 2,400 characters, keeps a receipt so news goes once and lowers the note onto every wire; `WorldPage` shows it with a switch per source. `Schema` creates every table. `OnTime` pairs each timed WorkManager request with an exact allow-while-idle alarm on Android 12 and later, which runs the waiting work at its time, and sets the alarms again after a restart or an update. 0.14 changes no schema.
+
+- `ErrandPromise` and `AgendaPromise` read a promise in Tally’s reply on the phone and keep it as an errand or a Write first plan. `ByPost`, `TurnTaking` and `Participation` let a letter by post keep its time, and `LetterBook.joining` rests a new letter with it as a postscript. `Dateline` stamps the earlier letters of a request (`Frame.stamps`, `Frame.wireText`). `VolumeForeword` asks for, reviews and keeps a foreword, and `GoVolume` draws finished games as plates through the `Features.plates` hook. The guide’s screenshots come from `GuideKit` and one shots file per feature. 0.15 changes no schema.
 
 ## License and dependencies
 

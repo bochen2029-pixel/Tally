@@ -77,6 +77,10 @@ fun linkReturn(plan:Plan?,book:LetterBook,memoryAllowed:Boolean):Plan? {
 // letter is still saved while one is open.
 fun secondFollowUp(p:Plan,agenda:List<Plan>)=p.origin=="model" && p.mode=="wake" && agenda.any{it.state=="open" && it.mode=="wake"}
 
+// Write first's quiet answer. The cue asks for only [PASS], but a model may wrap it in a sentence ("Nothing to add
+// today. [PASS]") or put it last, and an empty answer says nothing either: none of these is a letter to deliver.
+fun passedQuietly(msg:String)=msg.isBlank() || Regex("""\[\s*PASS\s*]""",RegexOption.IGNORE_CASE).containsMatchIn(msg)
+
 // A letter Tally writes by herself (Write first, an errand's or a year-end letter) goes on the tape between turns only:
 // after a reply, a letter set aside or another letter, and after a letter Tally left unanswered or that a new prompt
 // closed. It waits while a reply is being written, has failed or is still to come by itself, and while a paused return

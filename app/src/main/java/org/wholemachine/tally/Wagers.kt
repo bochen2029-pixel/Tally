@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewModelScope
+import androidx.work.ExistingWorkPolicy
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -84,17 +85,19 @@ class WagerStore(private val app:TallyApp){
         app.changed()
         return true
     }
-    private fun schedule(w:Wager){
+    private fun schedule(w:Wager,recovering:Boolean=false){
         if(!app.allows(Module.WAGERS))return
-        runCatching{OnTime.enqueue(app,Timed("wager-"+w.id,WagerWorker::class.java,workDataOf("wager" to w.id),w.due,tags=setOf("wagers")))}
+        runCatching{OnTime.enqueue(app,wagerReminder(w),wagerPolicy(recovering))}
     }
     private fun quiet(id:String){
         runCatching{OnTime.cancel(app,"wager-"+id)}
         runCatching{app.getSystemService(NotificationManager::class.java).cancel("wager",id.hashCode())}
     }
-    // After a restore, or with the switch back on. A wager already past due waits on the page without an alert.
+    // After a restore, at every start, or with the switch back on. A wager already past due waits on the page without an
+    // alert. A reminder still queued is kept as it is (its alarm is armed again either way, OnTime.enqueue), as errands
+    // keep theirs; a restore cancels all work first, so a restored wager is queued afresh.
     fun recover(now:Long=System.currentTimeMillis()){
-        if(app.allows(Module.WAGERS))rows("state IN ('open','proposed') AND notified=0 AND due>?",arrayOf(now.toString())).forEach{schedule(it)}
+        if(app.allows(Module.WAGERS))rows("state IN ('open','proposed') AND notified=0 AND due>?",arrayOf(now.toString())).forEach{schedule(it,true)}
     }
     // The reminder. One alert per due date; extending the date allows another.
     fun due(id:String,now:Long=System.currentTimeMillis()){
@@ -122,6 +125,11 @@ class WagerStore(private val app:TallyApp){
         }
     }
 }
+
+// A wager's reminder: one unique work per wager, at its due time. Keeping or extending a wager replaces it; recovering
+// keeps what is queued (design-015 D15).
+fun wagerReminder(w:Wager)=Timed("wager-"+w.id,WagerWorker::class.java,workDataOf("wager" to w.id),w.due,tags=setOf("wagers"))
+fun wagerPolicy(recovering:Boolean)=if(recovering)ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE
 
 class WagerWorker(ctx:Context,params:WorkerParameters):Worker(ctx,params){
     override fun doWork():Result{
@@ -467,13 +475,27 @@ fun openTally(vm:HomeModel,intent:Intent){
                 Spacer(Modifier.height(14.dp))
                 Text(score.board(name),fontFamily=Serif,fontSize=24.sp,color=Ink)
                 Spacer(Modifier.height(16.dp))
-                MainButton("Tell "+name,!vm.sending && !vm.busy){
-                    val text=wagerTell(w,score)
-                    vm.changeDraft(if(vm.draft.isBlank())text else vm.draft.trimEnd()+"\n\n"+text)
+                // Her next letter's note tells her the result and the tally (WagersWorld.kt), so the button opens chat to
+                // write about it, restating neither. With the tally out of her world (switched off for this profile on
+                // the World page, or Tally's world off), or this result no longer news (told already, over a week old,
+                // or crowded out by newer ones), the draft still says it.
+                val heard by produceState(true,w.book,w.id,w.settled){
+                    value=withContext(Dispatchers.IO){runCatching{
+                        val b=vm.book?.takeIf{it.id==w.book}
+                        b!=null && vm.app.allows(Module.WORLD) && WagersFeature.worldOn(vm.app,w.book) &&
+                            wagerToldNext(w,WagerStore(vm.app).list(w.book),System.currentTimeMillis(),vm.app.worldToldAt(b))
+                    }.getOrDefault(false)}
+                }
+                MainButton(if(heard)"Write to $name about it" else "Tell "+name,!vm.sending && !vm.busy){
+                    if(!heard){
+                        val text=wagerTell(w,score)
+                        vm.changeDraft(if(vm.draft.isBlank())text else vm.draft.trimEnd()+"\n\n"+text)
+                    }
                     close()
                     vm.page=Page.CHAT
                 }
-                Minor("Puts a draft in the chat for you to edit and send.",Modifier.padding(top=8.dp))
+                Minor(if(heard)"Opens the chat with nothing restated: the app tells $name the result with your letters."
+                    else "Puts a draft in the chat for you to edit and send.",Modifier.padding(top=8.dp))
                 TextButton(onClick=close){Text("Done")}
             }
         }

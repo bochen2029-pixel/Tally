@@ -13,8 +13,11 @@ enum class VolumeRange(val title:String){ ALL("All"), YEAR("This year"), RECENT(
 enum class VolumePaper(val title:String,val width:Int,val height:Int,val measure:String){
     A5("A5",420,595,"148 × 210 mm"), HALF_LETTER("Half letter",396,612,"5.5 × 8.5 in")
 }
+// foreword: Tally's kept foreword, printed after the title page (VolumeForeword.kt). dedication: the owner's one line.
+// plates: the pictures features add among the letters (Feature.plates), in the PDF only.
 data class VolumeOptions(val range:VolumeRange=VolumeRange.ALL,val sinceDay:Long=0L,val paper:VolumePaper=VolumePaper.A5,
-                         val photos:Boolean=true,val excluded:Boolean=false,val chapters:List<Chapter> = emptyList())
+                         val photos:Boolean=true,val excluded:Boolean=false,val chapters:List<Chapter> = emptyList(),
+                         val foreword:VolumeForeword?=null,val dedication:String="",val plates:Boolean=true)
 
 internal val volumeDay:DateTimeFormatter=DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy",Locale.US)
 internal val volumeClock:DateTimeFormatter=DateTimeFormatter.ofPattern("h:mm a",Locale.US)
@@ -43,6 +46,10 @@ fun LetterBook.volumeLetters(o:VolumeOptions,now:Long=System.currentTimeMillis()
         (first==null || it.volumeTime(zone)?.toLocalDate()?.let{day->day>=first}==true) &&
         (o.excluded || memory.marks[it.id]!=Marking.EXCLUDE) }
 }
+
+// The parts of a book: its chapters (ChapterText.kt) among the letters it prints, when the owner chose them. The one line
+// that names them, for the PDF, the Markdown and the foreword's facts.
+fun volumeParts(book:LetterBook,o:VolumeOptions,letters:List<Exchange>,zone:ZoneId=ZoneId.systemDefault())=chapterSpans(book.letters,o.chapters,letters,zone)
 
 // Both sides count: your letter and its reply, or one unprompted letter.
 fun volumeCount(letters:List<Exchange>)=letters.count{it.outgoing}+2*letters.count{!it.outgoing}
@@ -91,9 +98,15 @@ fun writeVolumeMarkdown(book:LetterBook,o:VolumeOptions,version:String,now:Long,
     out.append("# ").append(name).append("\n\n*A correspondence*\n\n")
     if(letters.isNotEmpty())out.append(volumeSpan(letters,zone)).append(" · ")
     out.append(volumeLettersLabel(volumeCount(letters))).append("\n\n---\n")
+    // Before the letters, as in the PDF: the owner's dedication, then Tally's foreword, signed. Each closes with a rule.
+    volumeDedication(o.dedication).takeIf{it.isNotEmpty()}?.let{out.append("\n*").append(it.replace("*","\\*")).append("*\n\n---\n")}
+    o.foreword?.let{f->
+        out.append("\n## Foreword\n\n").append(volumeMarkdownLines(book.replies.forReader(volumeText(f.text))).joinToString("\n"))
+        out.append("\n\n*").append(name).append(f.day(zone).let{if(it.isEmpty())"" else " · $it"}).append("*\n\n---\n")
+    }
     var day:LocalDate?=null
     // Chapters (ChapterText.kt): a heading above each chapter's first letter, and the days one level down.
-    val parts=chapterSpans(book.letters,o.chapters,letters,zone).associateBy{it.first.id}
+    val parts=volumeParts(book,o,letters,zone).associateBy{it.first.id}
     for(e in letters){
         val at=e.volumeTime(zone)
         val part=parts[e.id]

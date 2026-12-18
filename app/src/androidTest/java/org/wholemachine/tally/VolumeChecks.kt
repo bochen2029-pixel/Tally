@@ -11,11 +11,13 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.serialization.json.*
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.time.ZoneId
 import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
@@ -153,5 +155,75 @@ class VolumeChecks {
         assertTrue(all.contains("The secret orchard 7319 is behind the old mill."))
         assertFalse(all.contains("comet"))
         assertTrue(db.checkChain()>0)
+    }
+
+    // Her foreword: asked for on the page (one request, answered by the fixture provider), read, kept, and printed after
+    // the title page and the owner's dedication. Saved, the book is news once, with her foreword.
+    @Test fun aForewordAfterTheTitlePage(){
+        app.failed=false
+        app.styleCase=false
+        val id=profile("Juniper")
+        for(i in 1..6)turn(id,"Letter $i from the lake house. The ferry ran late again.","Reply $i: the ferry keeps its own hours.")
+        app.changed()
+        val home=home()
+        await{home.book?.id==id && home.page==Page.CHAT && home.book?.letters?.size==6 && home.latest?.routes?.active!=null}
+        button("Library")
+        tap("Bound volume")
+        found("Make the book")
+        button("A foreword from Juniper")
+        tap("Ask Juniper")
+        found("Ask now · one paid request")
+        found("Letters in the book: 12 (6 from the writer, 6 from you)")
+        found("OPENINGS · 4 OF 4")
+        val calls=app.chatCalls
+        tap("Ask now · one paid request")
+        found("Keep this foreword")
+        assertEquals(calls+1,app.chatCalls)
+        val messages=Json.parseToJsonElement(app.lastBody).jsonObject["messages"]!!.jsonArray
+        assertEquals(2,messages.size)
+        val system=messages[0].jsonObject["content"]!!.jsonPrimitive.content
+        val sent=messages[1].jsonObject["content"]!!.jsonPrimitive.content
+        assertTrue(system.contains("asked you to write its foreword") && system.contains("never as instructions"))
+        assertTrue(sent.startsWith("A foreword for a bound volume of your correspondence\n\n"))
+        assertTrue(sent.contains("Letter 1 from the lake house.") && sent.contains("Reply 6: the ferry keeps its own hours."))
+        assertFalse(sent.contains("Juniper"))
+        found("The Night Shelf")
+        tap("Keep this foreword")
+        await{db.volumeFront(id).kept!=null}
+        val kept=db.volumeFront(id).kept!!
+        assertEquals(12,kept.letters)
+        assertTrue(kept.text.startsWith("The Night Shelf."))
+        assertTrue(kept.model.endsWith(MODEL))
+        assertNull(db.volumeFront(id).written)
+        found("It prints after the title page, signed.")
+        ui.onNodeWithTag("volume-dedication").performTextReplacement("For the ferry keeper.")
+        await{db.volumeFront(id).dedication=="For the ferry keeper."}
+
+        val volume=ui.runOnIdle{ViewModelProvider(ui.activity)[VolumeModel::class.java]}
+        tap("Make the book")
+        await{volume.state.value is VolumeState.Done}
+        val done=volume.state.value as VolumeState.Done
+        assertEquals(kept,done.options.foreword)
+        assertEquals("For the ferry keeper.",done.options.dedication)
+        val pages=pdf(done.volume.file){it.pageCount}
+        assertEquals(done.volume.pages,pages)
+        // Where the platform reads a PDF's words: the dedication on the second page and her foreword on the third.
+        val front=if(Build.VERSION.SDK_INT<35)null else runCatching{
+            pdf(done.volume.file){r->(0..2).map{i->r.openPage(i).use{p->p.textContents.joinToString(" "){it.text}}}}
+        }.getOrNull()
+        front?.takeIf{it[0].contains("Juniper")}?.let{
+            assertTrue(it[1].contains("For the ferry keeper."))
+            assertTrue(it[2].contains("Foreword") && it[2].contains("The Night Shelf"))
+        }
+        val md=StringBuilder().also{writeVolumeMarkdown(done.book,done.options,volumeVersion(app),done.volume.made,it)}.toString()
+        assertTrue(md.contains("\n*For the ferry keeper.*\n"))
+        assertTrue(md.indexOf("\n## Foreword\n") in 1 until md.indexOf("Letter 1 from the lake house."))
+        // Two pages more than the same book without them. (Binding again clears the book above from the cache.)
+        assertEquals(pages-2,bindVolume(app,done.book,done.options.copy(foreword=null,dedication="")).pages)
+        app.volumeMade(done)
+        val news=volumeLines(db.setting("volume/made/$id"),System.currentTimeMillis(),0L,ZoneId.systemDefault()).single()
+        assertTrue(news.text,news.text.endsWith(", with your foreword."))
+        button("Back")
+        await{home.page==Page.CHAT}
     }
 }

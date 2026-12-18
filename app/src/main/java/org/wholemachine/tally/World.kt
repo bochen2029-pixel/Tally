@@ -114,8 +114,7 @@ internal fun LetterBook.around(e:Exchange?):LetterBook=
 private class Gathered(val note:WorldNote,val markers:Map<String,String>,val picture:WorldPicture?)
 private fun TallyApp.gathered(book:LetterBook,turn:String,letter:Exchange?,frame:Frame,route:ModelRoute?,spoken:Boolean,
                               now:Long,preview:Boolean):Gathered{
-    // Before any note was told, news runs from her last letter (Dateline.kt).
-    val told=runCatching{tape.setting("world/told/"+book.id)?.toLongOrNull()}.getOrNull() ?:book.lastReplyAt() ?:0L
+    val told=worldToldAt(book)
     val ctx=WorldContext(this,book.around(letter),turn,letter,route,spoken,now,told,preview)
     val sources=(if(allows(Module.WORLD))Features.on(this) else emptyList())
         .filter{f->f.worldTitle.isNotEmpty() && runCatching{f.worldOn(this,book.id)}.getOrDefault(false)}
@@ -147,6 +146,11 @@ fun TallyApp.worldPeek(book:LetterBook,frame:Frame,now:Long=System.currentTimeMi
     }.trim(),w.note.left)
 }.getOrDefault(WorldPeek("",emptyList()))
 fun TallyApp.worldPreview(book:LetterBook,frame:Frame):String=worldPeek(book,frame).text
+
+// When news runs from for the profile's next note (WorldContext.told): the last told note. Before any note was told,
+// from her last letter (Dateline.kt).
+fun TallyApp.worldToldAt(book:LetterBook):Long=
+    runCatching{tape.setting("world/told/"+book.id)?.toLongOrNull()}.getOrNull() ?:book.lastReplyAt() ?:0L
 
 // The note's letter got a reply, so its news has been told: world/told/<book> becomes the time the note was built. It
 // never moves back. A failed letter leaves it, and its news goes with the next one.

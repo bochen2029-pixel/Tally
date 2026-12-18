@@ -82,6 +82,26 @@ class VolumeTests {
         assertEquals(listOf("Dear Tally,","","Yours,  ","B"),volumeMarkdownLines("Dear Tally,\n\nYours,\nB"))
     }
 
+    @Test fun markdownCarriesTheDedicationAndHerForewordBeforeTheLetters(){
+        val plain=StringBuilder().also{writeVolumeMarkdown(book,VolumeOptions(),"0.15.0",now,it,zone)}.toString()
+        val f=VolumeForeword("Dear reader,\n\n\n## These are *our* letters — all of them.\n> Kept on a phone.",at(18,9),"Refuseless · "+MODEL,7,
+            LocalDate.of(2026,12,14),LocalDate.of(2026,12,16))
+        val md=StringBuilder().also{writeVolumeMarkdown(book,VolumeOptions(foreword=f,dedication="  For Ruth,\n who kept *every* letter. "),
+            "0.15.0",now,it,zone)}.toString()
+        // After the title and before the first day: the dedication, then the foreword as her replies read, signed and dated.
+        val front="\n*For Ruth, who kept \\*every\\* letter.*\n\n---\n"+
+            "\n## Foreword\n\nDear reader,\n\n\\## These are our letters, all of them.  \n\\> Kept on a phone.\n\n*Juniper · December 18, 2026*\n\n---\n"
+        assertTrue(md.startsWith("# Juniper\n\n*A correspondence*\n\nDecember 14–16, 2026 · 7 letters\n\n---\n"+front+"\n## Monday, December 14, 2026\n"))
+        assertEquals(plain,md.replaceFirst(front,""))
+        // Either alone.
+        val signed=StringBuilder().also{writeVolumeMarkdown(book,VolumeOptions(foreword=f.copy(at=0L)),"0.15.0",now,it,zone)}.toString()
+        assertTrue(signed.contains("\n\n*Juniper*\n\n---\n\n## Monday, December 14, 2026\n"))
+        assertFalse(signed.contains("For Ruth"))
+        val dedicated=StringBuilder().also{writeVolumeMarkdown(book,VolumeOptions(dedication="For the ferry keeper."),"0.15.0",now,it,zone)}.toString()
+        assertEquals(plain,dedicated.replaceFirst("\n*For the ferry keeper.*\n\n---\n",""))
+        assertEquals(plain,StringBuilder().also{writeVolumeMarkdown(book,VolumeOptions(dedication=" \n "),"0.15.0",now,it,zone)}.toString())
+    }
+
     @Test fun fileNamesAndColophon(){
         assertEquals("Tally-2026-12-17",volumeFileName("Tally",now,zone))
         assertEquals("Tally-2026-12-17",volumeFileName("",now,zone))

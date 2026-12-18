@@ -1,5 +1,6 @@
 package org.wholemachine.tally
 
+import androidx.work.ExistingWorkPolicy
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.*
@@ -169,6 +170,18 @@ class WagerTests {
             wagerTell(off,WagerScore(me=4,agent=1)))
         assertEquals("that IT approves it",wagerThat("IT approves it."))
         assertEquals("that Paris wins",wagerThat("Paris wins"))
+    }
+
+    // design-015 D15: every start recovers the reminders and keeps what is queued; keeping and extending a wager replace it.
+    @Test fun remindersRecoverWithoutReplacing(){
+        val t=wagerReminder(Wager("w1","b","The ice holds","me",0,123_456L))
+        assertEquals("wager-w1",t.name)
+        assertEquals(123_456L,t.at)
+        assertEquals("w1",t.input.getString("wager"))
+        assertEquals(setOf("wagers"),t.tags)
+        assertEquals(WagerWorker::class.java,t.worker)
+        assertEquals(ExistingWorkPolicy.KEEP,wagerPolicy(true))
+        assertEquals(ExistingWorkPolicy.REPLACE,wagerPolicy(false))
     }
 
     @Test fun labelsAndMoments(){

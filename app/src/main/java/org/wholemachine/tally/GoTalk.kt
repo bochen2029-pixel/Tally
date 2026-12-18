@@ -45,13 +45,24 @@ fun TallyApp.refusedPictures(r:ModelRoute){runCatching{tape.configure(refusedKey
 fun TallyApp.welcomePictures(r:ModelRoute){runCatching{tape.configure(refusedKey(r),"")}}
 
 fun TallyApp.boardSeen(turn:String):BoardSeen?=runCatching{BoardSeen.read(tape.setting(seenKey(turn)))}.getOrNull()
-// Every receipt in one indexed read of the local key/values (Tape keeps settings under option/). Turn ids are unique
-// across profiles, so a receipt never needs its profile.
-fun TallyApp.boardReceipts():Map<String,BoardSeen> = runCatching{
-    tape.readableDatabase.rawQuery("SELECT k,v FROM local WHERE k>=? AND k<?",arrayOf("option/go/saw/","option/go/saw0")).use{c->
-        buildMap<String,BoardSeen>{while(c.moveToNext())BoardSeen.read(c.getString(1))?.let{put(c.getString(0).removePrefix("option/go/saw/"),it)}}
-    }
-}.getOrDefault(emptyMap())
+// The receipts of this profile's letters: the receipt keys in one indexed read of the local key/values (Tape keeps
+// settings under option/), and a receipt read and decoded only for a letter of the profile. Turn ids are unique across
+// profiles, so a receipt never needs its profile.
+fun TallyApp.boardReceipts(letters:List<Exchange>):Map<String,BoardSeen>{
+    val mine=boardTurns(letters)
+    if(mine.isEmpty())return emptyMap()
+    return runCatching{
+        tape.readableDatabase.rawQuery("SELECT k,v FROM local WHERE k>=? AND k<?",arrayOf("option/go/saw/","option/go/saw0")).use{c->
+            boardReceiptsOf(generateSequence{if(c.moveToNext())c.getString(0).removePrefix("option/go/saw/") to {c.getString(1)} else null},mine)
+        }
+    }.getOrDefault(emptyMap())
+}
+// The letters a receipt can belong to: the writer's, never one Tally wrote by herself.
+fun boardTurns(letters:List<Exchange>):Set<String> = letters.mapNotNullTo(hashSetOf()){if(it.outgoing)null else it.id}
+// Receipts by turn from (turn, value) rows: a value is read only for a turn of mine, and one that won't decode is left out.
+// Rows go one at a time (a sequence), so a value is read while its row is the cursor's.
+fun boardReceiptsOf(rows:Sequence<Pair<String,()->String?>>,mine:Set<String>):Map<String,BoardSeen> =
+    rows.filter{it.first in mine}.mapNotNull{(turn,value)->BoardSeen.read(value())?.let{turn to it}}.toMap()
 // When each letter was written, for placing move notes among them on the board. Read from the tape, display only.
 fun TallyApp.letterTimes(book:String):Map<String,Long> = runCatching{
     tape.readableDatabase.rawQuery("SELECT turn_id,stamped_ms FROM tape WHERE book=? AND kind IN ('ask','outreach') ORDER BY seq DESC LIMIT 400",
@@ -179,7 +190,7 @@ internal fun TallyApp.openGame(book:String):GoGame? = tape.readableDatabase.rawQ
     if(c.moveToFirst())GoGame.read(book,c.getString(0),c.getInt(1),c.getString(2)) else null}
 // The profile's latest game that was played, not imported for review: the open one (no played game is newer, as another
 // starts only once it has ended), else the newest. Rows are decoded newest first only until it is found, so a letter's
-// note never decodes every game the profile played or imported (an SGF of up to 300 KB each), twice (lines and picture).
+// note never decodes every game the profile played or imported (an SGF of up to 300 KB each), and only once (GoLook).
 private fun TallyApp.latestGame(book:String):GoGame? = openGame(book) ?:tape.readableDatabase.rawQuery(
     "SELECT id,revision,body FROM go_games WHERE book=? ORDER BY rowid DESC",arrayOf(book)).use{c->
     generateSequence{if(c.moveToNext())GoGame.read(book,c.getString(0),c.getInt(1),c.getString(2)) else null}
@@ -201,15 +212,30 @@ private fun TallyApp.goGames(ctx:WorldContext):Pair<GoGame?,GoGame?>{
 internal fun openedBy(e:Exchange?):Boolean =
     e!=null && e.photo.isNullOrEmpty() && e.enclosure.isEmpty() && wantsGo((e.parts.lastOrNull() ?:e.user).trim())
 
+// One look at Go for each letter's note (design-015 D8). World.kt runs the three hooks (lines, markers, picture) on one
+// WorldContext, so the game is read, decoded and brought up to date once for it, and the receipts read once, each only
+// when a hook asks. It keeps what was read, never the reading (that would hold its context), so a context is let go
+// with its note (weak keys); a read that fails is tried again by the next hook.
+internal class GoLook{
+    private var game:Pair<GoGame?,GoGame?>?=null
+    private var seen:Map<String,BoardSeen>?=null
+    @Synchronized fun games(read:()->Pair<GoGame?,GoGame?>)=game ?:read().also{game=it}
+    @Synchronized fun receipts(read:()->Map<String,BoardSeen>)=seen ?:read().also{seen=it}
+}
+private val looks=java.util.WeakHashMap<WorldContext,GoLook>()
+private fun look(ctx:WorldContext):GoLook=synchronized(looks){looks.getOrPut(ctx){GoLook()}}
+private fun TallyApp.gamesFor(ctx:WorldContext)=look(ctx).games{goGames(ctx)}
+private fun TallyApp.receiptsFor(ctx:WorldContext)=look(ctx).receipts{boardReceipts(ctx.book.letters)}
+
 // Go as a source of Tally's world (GoFeature, where its switch is go/follow/<book>). The lines: the game, and whether
 // this letter asked to play.
 fun TallyApp.goWorld(ctx:WorldContext):List<WorldLine>{
-    val (game,ended)=goGames(ctx)
+    val (game,ended)=gamesFor(ctx)
     return goLines(game,ended,openedBy(ctx.letter),ctx.now,ctx.zone,ctx.spoken)
 }
 // Earlier letters that carried a picture say so where they stand, as a photo letter says (Photo).
 fun TallyApp.goMarkers(ctx:WorldContext):Map<String,String>{
-    val receipts=boardReceipts()
+    val receipts=receiptsFor(ctx)
     if(receipts.isEmpty())return emptyMap()
     return ctx.book.letters.mapNotNull{e->if(e.outgoing)null else receipts[e.id]?.let{e.id to boardMarker(it.move)}}.toMap()
 }
@@ -218,8 +244,8 @@ fun TallyApp.goMarkers(ctx:WorldContext):Map<String,String>{
 // View context only says that it goes and never draws it.
 fun TallyApp.goPicture(ctx:WorldContext):WorldPicture?{
     val route=ctx.route ?:return null
-    val game=goGames(ctx).first ?:return null
-    if(!pictureDue(game,lastShown(ctx.book.letters,boardReceipts()),false,goShows(ctx.book.id),refusesPictures(route)))return null
+    val game=gamesFor(ctx).first ?:return null
+    if(!pictureDue(game,lastShown(ctx.book.letters,receiptsFor(ctx)),false,goShows(ctx.book.id),refusesPictures(route)))return null
     val about="A small picture of the board"
     if(ctx.preview)return WorldPicture("",about=about)
     val jpeg=runCatching{boardJpeg(game.grid,game.moves.lastOrNull()?.point ?:PASS)}.getOrNull() ?:return null

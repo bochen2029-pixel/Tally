@@ -57,6 +57,34 @@ class LookbackWorldTests {
             assertEquals(emptyList<WorldLine>(),lookbackLines(null,arrived.copy(state=state),sunday,told,zone))
     }
 
+    // design-015 D27: chat's line and every note ask, and the letters are read once per profile and day, again only when
+    // a letter comes or goes, a mark in Memory or the reply settings change. Nothing found is kept as well.
+    @Test fun anAnniversaryIsFoundOnceADay(){
+        val days=LookDays()
+        var looked=0
+        val b=book(pair("s",at(2025,12,20,21,40),"Snow on the dock."),pair("y",at(2026,12,19,9),"Yesterday."))
+        val today=LocalDate.of(2026,12,20)
+        fun find(b:LetterBook,day:LocalDate=today)=days.find(b,day,zone){looked++;onThisDay(lookLetters(b,zone=zone),day).firstOrNull()}
+        val first=find(b)
+        assertEquals("s",first?.id)
+        assertEquals(first,find(b))
+        assertEquals(first,find(b.copy(letters=b.letters.toList())))
+        assertEquals(1,looked)
+        find(b.copy(letters=b.letters+pair("n",at(2026,12,20,9),"Good morning.")))
+        assertEquals(2,looked)
+        assertNull(find(b.copy(memory=MemoryProfile(marks=mapOf("s" to Marking.EXCLUDE)))))
+        assertEquals(3,looked)
+        assertNull(find(b,today.plusDays(1)))
+        assertNull(find(b,today.plusDays(1)))
+        assertEquals(4,looked)
+        find(b.copy(replies=ReplySettings(removeEmDashes=true)))
+        find(b.copy(id="another"))
+        assertEquals(6,looked)
+        // The day before is still known.
+        assertEquals(first,find(b))
+        assertEquals(6,looked)
+    }
+
     @Test fun nothingToLookBackOnNoLines(){
         assertEquals(emptyList<WorldLine>(),lookbackLines(null,null,sunday,told,zone))
         // Only letters of other days.

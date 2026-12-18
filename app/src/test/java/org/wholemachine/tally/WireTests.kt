@@ -35,6 +35,32 @@ class WireTests {
             }
         }
     }
+    // A photo letter is dated too (Dateline.kt): the date line goes into the image turn's words on Chat Completions (as
+    // Refuseless is built, a host's own Chat format and a strict host's), Responses, Messages and Gemini.
+    @Test fun aPhotoLetterCarriesItsDateLine(){
+        val line="[Thursday, December 24, 2026, 9:12 PM · your last reply was 5 days ago, on Saturday, December 19]"
+        fun turn(r:ModelRoute,f:Frame):JsonArray{
+            val root=Json.parseToJsonElement(f.envelope(r)).jsonObject
+            return when(r.protocol){
+                Wire.RESPONSES->root.getValue("input").jsonArray.last().jsonObject.getValue("content").jsonArray
+                Wire.GEMINI->root.getValue("contents").jsonArray.last().jsonObject.getValue("parts").jsonArray
+                else->root.getValue("messages").jsonArray.last().jsonObject.getValue("content").jsonArray
+            }
+        }
+        val routes=listOf(ModelRoute(),ModelRoute(ModelHost.DEEPSEEK),ModelRoute(ModelHost.MISTRAL),ModelRoute(ModelHost.OPENAI),
+            ModelRoute(ModelHost.CLAUDE),ModelRoute(ModelHost.GEMINI))
+        for(r in routes)for((f,words) in listOf(image to line+"\n\nNew message",image.copy(fresh="") to line)){
+            val parts=turn(r,f.copy(dateline=line))
+            assertEquals(r.host.name,2,parts.size)
+            assertEquals(r.host.name,words,parts.first().jsonObject.stringAt("text"))
+            assertNull(r.host.name,parts.last().jsonObject.stringAt("text"))
+            assertTrue(r.host.name,parts.last().toString().contains(image.jpeg!!))
+            // Without a date line the turn is what it was: the letter's words and the picture, or the picture alone.
+            val plain=turn(r,f)
+            assertEquals(r.host.name,if(f.fresh.isBlank())1 else 2,plain.size)
+            if(f.fresh.isNotBlank())assertEquals(r.host.name,"New message",plain.first().jsonObject.stringAt("text"))
+        }
+    }
     @Test fun modelSpecificOptions(){
         val low=sample.copy(jsonOnly=true,limit=100)
         val o=ModelRoute(ModelHost.OPENAI,effort="max")

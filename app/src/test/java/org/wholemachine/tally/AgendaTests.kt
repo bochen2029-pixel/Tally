@@ -71,4 +71,13 @@ class AgendaTests {
         // Once that reply is saved, the next letter may follow.
         assertTrue(book(Exchange("l","a long letter","the reply",pause=post.copy(state=PauseState.CLAIMED))).openToALetter())
     }
+
+    // A quiet answer wrapped in a sentence ("Nothing to add today. [PASS]") was delivered as a letter with the token in
+    // it, because only an answer starting with [PASS] counted (found by the check-in design's dry run).
+    @Test fun aQuietAnswerIsQuietWhereverThePassStands(){
+        for(m in listOf("[PASS]","[PASS] Nothing to add.","Nothing to add today. [PASS]","Let it rest.\n\n[pass]","[ PASS ]",""," \n"))
+            assertTrue(m,passedQuietly(m))
+        for(m in listOf("Good luck at ten.","He passed the exam!","A pass at move 40 surprised me.","PASS the salt, please."))
+            assertFalse(m,passedQuietly(m))
+    }
 }

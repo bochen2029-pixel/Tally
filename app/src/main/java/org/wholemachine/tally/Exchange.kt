@@ -44,7 +44,7 @@ fun LetterBook.reusing(shown:LetterBook?):LetterBook{
 data class Frame(val prompt: String, val pairs: List<Exchange>, val fresh: String, val omitted: Int,
                  val jpeg: String? = null, val limit: Int = 8192, val jsonOnly: Boolean = false,
                  val recalled:List<Recall> = emptyList(),val archiveNote:String="",val recordingRefs:String="",val webRefs:String="",
-                 val webInstruction:String="",val dateline:String="",val world:WorldView?=null) {
+                 val webInstruction:String="",val dateline:String="",val world:WorldView?=null,val stamps:Map<String,String> = emptyMap()) {
     fun body(): String = buildJsonObject {
         put("model", MODEL)
         put("stream", true)
@@ -55,6 +55,8 @@ data class Frame(val prompt: String, val pairs: List<Exchange>, val fresh: Strin
         }
         put("messages",messages())
     }.toString()
+    // An earlier letter of the writer as the wire carries it: its date stamp, when it has one (Dateline.kt), then its words.
+    fun wireText(e:Exchange):String=e.onWire().let{w->stamps[e.id]?.let{if(w.isBlank())it else it+"\n\n"+w} ?:w}
     fun messages()=buildJsonArray {
             fun line(role: String, content: String) = addJsonObject {
                 put("role", role)
@@ -67,18 +69,19 @@ data class Frame(val prompt: String, val pairs: List<Exchange>, val fresh: Strin
                     if (last != null) last += "\n\n" + it.answer
                 } else {
                     if (last != null) line("assistant",last)
-                    line("user", it.onWire())
+                    line("user", wireText(it))
                     last = requireNotNull(it.answer)
                 }
             }
             if (last != null) line("assistant",last)
             // The date line heads the letter on the wire only. It never reaches
-            // the tape, review or recall, and photo turns go without it.
+            // the tape, review or recall. A photo letter carries it in the image turn's words.
             if (jpeg == null) line("user",(if(dateline.isBlank())"" else dateline+"\n\n")+
                 if(archiveNote.isBlank())fresh else archiveNote+"\n\nCurrent question\n"+fresh) else addJsonObject {
                 put("role","user")
                 putJsonArray("content") {
-                    if (fresh.isNotBlank()) addJsonObject { put("type","text"); put("text",fresh) }
+                    val words=listOf(dateline,fresh).filter{it.isNotBlank()}.joinToString("\n\n")
+                    if (words.isNotEmpty()) addJsonObject { put("type","text"); put("text",words) }
                     addJsonObject {
                         put("type","image_url")
                         putJsonObject("image_url") { put("url", "data:image/jpeg;base64," + jpeg) }

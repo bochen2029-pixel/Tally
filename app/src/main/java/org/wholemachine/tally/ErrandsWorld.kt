@@ -3,10 +3,10 @@ package org.wholemachine.tally
 import java.time.ZoneId
 
 // Errands in Tally's world (design-014 §3.5). News once: an errand the writer made (one made from a draft that stays
-// unsent too), its letter delivered with its count of sources, one that couldn't finish, a check that found no change,
-// one called off after she heard of it. While true: an errand planned, being looked into or written and waiting, each
-// with "don't answer it here", soonest first. Never the letter or its sources. Only while this profile runs errands.
-// Three lines of each at most. Reads only.
+// unsent too), one the app made of her promise (design-015 #1), its letter delivered with its count of sources, one that
+// couldn't finish, a check that found no change, one called off after she heard of it. While true: an errand planned,
+// being looked into or written and waiting, each with "don't answer it here", soonest first. Never the letter or its
+// sources. Only while this profile runs errands. Three lines of each at most. Reads only.
 fun errandsWorld(ctx:WorldContext):List<WorldLine> = runCatching{
     val store=ErrandStore(ctx.app)
     // An errand that ended a week ago or more can't be news (worldNews), so only open and recent ones are read.
@@ -47,7 +47,11 @@ fun errandsLines(all:List<Errand>,now:Long,told:Long,zone:ZoneId):List<WorldLine
         when(e.state){
             "planned","running","ready"->{
                 val made=e.state=="planned" && worldNews(e.created,told,now)
+                // A look into it that keeps the reply it came from is her promise, kept by the app (ErrandPromise.kt).
+                val promised=!e.check && e.reply.isNotEmpty()
                 val l=when{
+                    made && promised->line(Tier.NEWS,e.created){q,h->"The app made an errand of your promise to look into $q: "+
+                        "you'll write that letter $asks$h, so don't answer it here."}
                     made && !e.check->line(Tier.NEWS,e.created){q,h->"The writer made an errand of a question for you: $q. "+
                         (if(h.isEmpty())"The app" else "You'll look into it ${h.removePrefix(", ")}; the app")+
                         " asks you for that letter $asks, so don't answer it here."}

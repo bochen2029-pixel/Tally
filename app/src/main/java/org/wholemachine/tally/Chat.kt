@@ -62,15 +62,13 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     val free=writable && vm.playing==null
     PhotoListening(vm,book,clear && !meeting.active && !vm.busy && !vm.sending && vm.playing==null && delayed==null)
     val waiting=book.queued.isNotEmpty() && !vm.sending
-    // A draft that Send opens something else for: the first feature that claims it (each checks queued parts itself).
-    val claim=Features.claim(vm,book,vm.draft)
-    val grouping=claim==null && vm.timing!=MessageTiming.INSTANT && vm.photo==null && vm.enclosing==null && (waiting || requestedWeb(vm.draft)==null)
     // An exchange has ended: what waited for a free chat is delivered now (an errand's letter).
     LaunchedEffect(book.id,free,book.letters.size){
         if(free)withContext(Dispatchers.IO){Features.on(vm.app).forEach{runCatching{it.chatFree(vm.app,book.id)}}}
     }
     // The cards after the last letter (letters set to post later), each one item of the thread.
-    val cards=Features.all.flatMap{f->key(f.id){f.cards(vm,book,free)}}
+    val cards=remember(book.id){ThreadCards()}
+    CardHooks(vm,book,free,cards)
     LaunchedEffect(fullPhoto,sky) {if(fullPhoto!=null || sky!=null)vm.pauseDispatch()}
     // Leaving Tally stops a reply that is being read aloud, and the screen's own timeout counts as leaving.
     // So the screen stays on while one is read, as it does for the workshop.
@@ -92,12 +90,12 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     }
     // A card (a letter set to post later) comes after the last letter. The list follows it there when it appears,
     // as it follows a new letter, and the cards count among the items before the letters.
-    val cardKeys=cards.map{it.key}
+    val cardKeys=cards.keys
     val followCards=remember(book.id,cardKeys){!list.isScrollInProgress && !list.canScrollBackward}
     LaunchedEffect(book.id,cardKeys){if(cardKeys.isNotEmpty() && followCards && !list.isScrollInProgress)list.scrollToItem(0)}
     // What to draw above a letter (a chapter's title), by the letter's id.
-    val dividers=Features.all.fold(emptyMap<String,@Composable ()->Unit>()){m,f->
-        m+key(f.id){f.dividers(vm,book,list,(if(waiting)1 else 0)+cards.size)}}
+    val dividers=steadyDividers(Features.all.fold(emptyMap<String,@Composable ()->Unit>()){m,f->
+        m+key(f.id){f.dividers(vm,book,list,(if(waiting)1 else 0)+cardKeys.size)}})
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal=10.dp).heightIn(min=62.dp),verticalAlignment=Alignment.CenterVertically) {
             Action(Icons.Outlined.AutoStories,"Library",free){vm.page=Page.LIBRARY}
@@ -131,7 +129,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
         ClockStrip(vm)
         Features.all.forEach{f->key(f.id){f.AboveLetters(vm,book,free)}}
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if(book.letters.isEmpty() && !waiting && cards.isEmpty()) {
+            if(book.letters.isEmpty() && !waiting && cardKeys.isEmpty()) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=edge),
                     horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
                     Spacer(Modifier.height(12.dp))
@@ -146,8 +144,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                 LazyColumn(Modifier.fillMaxSize().testTag("thread"),state=list,reverseLayout=true,
                     contentPadding=PaddingValues(horizontal=21.dp,vertical=18.dp),verticalArrangement=Arrangement.spacedBy(24.dp,Alignment.Bottom)) {
                     if(waiting)item(key="waiting"){PartBubbles(book.queued)}
-                    for(c in cards)item(key=c.key){c.content()}
+                    for(k in cards.keys)item(key=k){cards.content[k]?.invoke()}
                     items(book.letters.asReversed(),key={it.id}) { e ->
+                        SideEffect{LetterCompositions.count++}
                         val body=e.answer ?: when {
                             !e.canResume -> ""
                             vm.sending -> vm.reply
@@ -260,84 +259,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
         if(vm.playing!=null) TextButton(onClick=vm::stopReading,modifier=Modifier.align(Alignment.CenterHorizontally)){
             Icon(Icons.Outlined.Stop,null);Text("Stop playback")
         }
-        if(!latest.keySet) {
-            TextButton(onClick=vm::toSettings,modifier=Modifier.align(Alignment.CenterHorizontally)) { Text("Enter a key to continue") }
-        }
-        val pending=book.pending!=null
-        val attached=vm.photo
-        if(waiting)WaitingBar(vm,book,free)
-        if(clear && !waiting && !pending && !vm.sending && !meeting.active && vm.draft.isBlank() &&
-            vm.playing==null && attached==null && voice.draft==null && !voice.capturing)
-            OfferCloseUps(vm,book.id,voice.mode)
-        if(voice.mode.isNotEmpty() || voice.status.isNotBlank()) VoiceBanner(vm,voice)
-        if(vm.drafting(book)){
-            val intent=remember(vm.draft){requestedWeb(vm.draft)}
-            if(claim!=null){
-                claim.line(free)
-            }else if(intent!=null){
-                val reason=intent.blocked(web,webKey)
-                val label=reason ?:("DeepSeek · "+intent.verb+" · "+intent.term)
-                Text(label,Modifier.fillMaxWidth().clickable(enabled=free){
-                    if(reason==null)searchSheet=true else vm.webSettings=true
-                }.padding(horizontal=edge,vertical=7.dp),fontSize=13.sp,color=if(reason==null)Leaf else Clay,
-                    maxLines=2,overflow=TextOverflow.Ellipsis)
-            }else if(webKey && canCheckSearch(vm.draft,web))
-                Minor("Auto · May search the web on send",Modifier.padding(horizontal=edge,vertical=6.dp),Leaf)
-        }
-        // What else the draft can become, and what stands open (a game): each feature keeps its own guard.
-        Features.all.forEach{f->key(f.id){f.AboveComposer(vm,book,free,claim)}}
-        Column(Modifier.fillMaxWidth().padding(start=13.dp,end=13.dp,top=5.dp,bottom=12.dp)
-            .clip(RoundedCornerShape(25.dp)).background(Sheet).border(1.dp,Rule,RoundedCornerShape(25.dp)).padding(5.dp)) {
-            if(attached!=null) Row(Modifier.fillMaxWidth().padding(horizontal=9.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically) {
-                Pic(vm,attached,Modifier.size(60.dp).clip(RoundedCornerShape(9.dp)).clickable { fullPhoto=attached })
-                Minor("Sent with this message only",Modifier.weight(1f).padding(horizontal=12.dp))
-                Action(Icons.Outlined.Close,"Remove photo",free){vm.photo=null}
-            }
-            EncloseChip(vm,free)
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                if(vm.app.allows(Module.PHOTO) && !waiting) Action(Icons.Outlined.Image,"Attach photo",free && !pending){
-                    vm.photoMenu=true
-                } else if(vm.app.allows(Module.ENCLOSE) && !waiting) Action(Icons.Outlined.Description,"Enclose",free && !pending){vm.photoMenu=true}
-                else Spacer(Modifier.width(12.dp))
-                if((webKey || web.search || web.fetch) && !waiting && attached==null && vm.enclosing==null && !vm.sending &&
-                    (vm.app.allows(Module.SEARCH) || vm.app.allows(Module.FETCH)))
-                    Action(Icons.Outlined.Language,"Web lookup",free && !pending){
-                        if(!webKey || (!web.search && !web.fetch))vm.webSettings=true else searchSheet=true
-                    }
-                BasicTextField(vm.draft,vm::changeDraft,Modifier.weight(1f).padding(horizontal=5.dp,vertical=11.dp)
-                    .testTag("letter").semantics{contentDescription="Message"},
-                    enabled=(writable || vm.filing!=null) && !pending,
-                    maxLines=6,cursorBrush=SolidColor(Leaf),
-                    keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Sentences),
-                    textStyle=TextStyle(fontSize=17.sp,lineHeight=23.sp,color=Ink),
-                    decorationBox={ input ->
-                        Box {
-                            if(vm.draft.isEmpty())Text(when {
-                                vm.sending || delayed!=null -> "Receiving…"
-                                pending -> "Retry or edit above"
-                                attached!=null -> "Add a note…"
-                                waiting || vm.filing!=null -> "Add another part…"
-                                grouping && vm.timing==MessageTiming.MANUAL -> "Write a part…"
-                                else -> "Write a message…"
-                            },color=Muted,fontSize=16.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-                            input()
-                        }
-                    })
-                val ready=writable && !pending && (vm.draft.isNotBlank() || attached!=null)
-                if(vm.app.allows(Module.INPUT) && !vm.sending && !waiting && attached==null)Action(Icons.Outlined.MicNone,"Dictate",free && !pending){
-                    if(!latest.deepgram) vm.page=Page.VOICE else mic(VoiceService.ONCE)
-                }
-                val canSubmit=ready && (!grouping || book.queued.size<MAX_PARTS)
-                // Send's other gestures (touch and hold: Post it later).
-                val press=Features.all.fold(Modifier as Modifier){m,f->m.then(key(f.id){f.sendPress(vm,book,ready)})}
-                IconButton(onClick={if(vm.sending)vm.stop() else {if(vm.playing!=null)vm.stopReading();vm.submitText()}},modifier=press,enabled=canSubmit||vm.sending) {
-                    Box(Modifier.size(41.dp).background(if(canSubmit||vm.sending)Leaf else Tint,CircleShape),contentAlignment=Alignment.Center) {
-                        Icon(when{vm.sending->Icons.Outlined.Stop; grouping->Icons.Outlined.Add;else->Icons.Outlined.ArrowUpward},
-                            if(vm.sending)"Stop" else if(grouping)"Add part" else "Send",tint=if(canSubmit||vm.sending)OnLeaf else Muted)
-                    }
-                }
-            }
-        }
+        // Close-ups are offered over an empty message box while nothing else goes on (OfferCloseUps).
+        val calm=clear && !waiting && !vm.sending && !meeting.active && vm.playing==null && voice.draft==null && !voice.capturing
+        MessageBox(vm,book,latest,calm,waiting,writable,free,voice,delayed,web,webKey,mic,{fullPhoto=it},{searchSheet=true})
     }
     fullPhoto?.let { ShowPhoto(vm,it){fullPhoto=null} }
     if(vm.webSettings)WebPanel(vm){vm.webSettings=false}
@@ -371,6 +295,118 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
         }
     }
 }
+
+// The message box and the lines above it, the only part of chat that reads the draft (design-015 D26). A keystroke
+// recomposes this and the hooks above the box that read it, never the thread: no letter is composed again for it.
+@Composable private fun ColumnScope.MessageBox(vm:HomeModel,book:LetterBook,latest:Snapshot,calm:Boolean,waiting:Boolean,writable:Boolean,
+                                               free:Boolean,voice:VoiceState,delayed:String?,web:WebAccess,webKey:Boolean,
+                                               mic:(String)->Unit,showPhoto:(String)->Unit,search:()->Unit){
+    // A draft that Send opens something else for: the first feature that claims it (each checks queued parts itself).
+    val claim=Features.claim(vm,book,vm.draft)
+    val grouping=claim==null && vm.timing!=MessageTiming.INSTANT && vm.photo==null && vm.enclosing==null && (waiting || requestedWeb(vm.draft)==null)
+    if(!latest.keySet) {
+        TextButton(onClick=vm::toSettings,modifier=Modifier.align(Alignment.CenterHorizontally)) { Text("Enter a key to continue") }
+    }
+    val pending=book.pending!=null
+    val attached=vm.photo
+    if(waiting)WaitingBar(vm,book,free)
+    if(calm && !pending && vm.draft.isBlank() && attached==null)OfferCloseUps(vm,book.id,voice.mode)
+    if(voice.mode.isNotEmpty() || voice.status.isNotBlank()) VoiceBanner(vm,voice)
+    if(vm.drafting(book)){
+        val intent=remember(vm.draft){requestedWeb(vm.draft)}
+        if(claim!=null){
+            claim.line(free)
+        }else if(intent!=null){
+            val reason=intent.blocked(web,webKey)
+            val label=reason ?:("DeepSeek · "+intent.verb+" · "+intent.term)
+            Text(label,Modifier.fillMaxWidth().clickable(enabled=free){
+                if(reason==null)search() else vm.webSettings=true
+            }.padding(horizontal=edge,vertical=7.dp),fontSize=13.sp,color=if(reason==null)Leaf else Clay,
+                maxLines=2,overflow=TextOverflow.Ellipsis)
+        }else if(webKey && canCheckSearch(vm.draft,web))
+            Minor("Auto · May search the web on send",Modifier.padding(horizontal=edge,vertical=6.dp),Leaf)
+    }
+    // What else the draft can become, and what stands open (a game): each feature keeps its own guard.
+    Features.all.forEach{f->key(f.id){f.AboveComposer(vm,book,free,claim)}}
+    Column(Modifier.fillMaxWidth().padding(start=13.dp,end=13.dp,top=5.dp,bottom=12.dp)
+        .clip(RoundedCornerShape(25.dp)).background(Sheet).border(1.dp,Rule,RoundedCornerShape(25.dp)).padding(5.dp)) {
+        if(attached!=null) Row(Modifier.fillMaxWidth().padding(horizontal=9.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically) {
+            Pic(vm,attached,Modifier.size(60.dp).clip(RoundedCornerShape(9.dp)).clickable { showPhoto(attached) })
+            Minor("Sent with this message only",Modifier.weight(1f).padding(horizontal=12.dp))
+            Action(Icons.Outlined.Close,"Remove photo",free){vm.photo=null}
+        }
+        EncloseChip(vm,free)
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            if(vm.app.allows(Module.PHOTO) && !waiting) Action(Icons.Outlined.Image,"Attach photo",free && !pending){
+                vm.photoMenu=true
+            } else if(vm.app.allows(Module.ENCLOSE) && !waiting) Action(Icons.Outlined.Description,"Enclose",free && !pending){vm.photoMenu=true}
+            else Spacer(Modifier.width(12.dp))
+            if((webKey || web.search || web.fetch) && !waiting && attached==null && vm.enclosing==null && !vm.sending &&
+                (vm.app.allows(Module.SEARCH) || vm.app.allows(Module.FETCH)))
+                Action(Icons.Outlined.Language,"Web lookup",free && !pending){
+                    if(!webKey || (!web.search && !web.fetch))vm.webSettings=true else search()
+                }
+            BasicTextField(vm.draft,vm::changeDraft,Modifier.weight(1f).padding(horizontal=5.dp,vertical=11.dp)
+                .testTag("letter").semantics{contentDescription="Message"},
+                enabled=(writable || vm.filing!=null) && !pending,
+                maxLines=6,cursorBrush=SolidColor(Leaf),
+                keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Sentences),
+                textStyle=TextStyle(fontSize=17.sp,lineHeight=23.sp,color=Ink),
+                decorationBox={ input ->
+                    Box {
+                        if(vm.draft.isEmpty())Text(when {
+                            vm.sending || delayed!=null -> "Receiving…"
+                            pending -> "Retry or edit above"
+                            attached!=null -> "Add a note…"
+                            waiting || vm.filing!=null -> "Add another part…"
+                            grouping && vm.timing==MessageTiming.MANUAL -> "Write a part…"
+                            else -> "Write a message…"
+                        },color=Muted,fontSize=16.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        input()
+                    }
+                })
+            val ready=writable && !pending && (vm.draft.isNotBlank() || attached!=null)
+            if(vm.app.allows(Module.INPUT) && !vm.sending && !waiting && attached==null)Action(Icons.Outlined.MicNone,"Dictate",free && !pending){
+                if(!latest.deepgram) vm.page=Page.VOICE else mic(VoiceService.ONCE)
+            }
+            val canSubmit=ready && (!grouping || book.queued.size<MAX_PARTS)
+            // Send's other gestures (touch and hold: Post it later).
+            val press=Features.all.fold(Modifier as Modifier){m,f->m.then(key(f.id){f.sendPress(vm,book,ready)})}
+            IconButton(onClick={if(vm.sending)vm.stop() else {if(vm.playing!=null)vm.stopReading();vm.submitText()}},modifier=press,enabled=canSubmit||vm.sending) {
+                Box(Modifier.size(41.dp).background(if(canSubmit||vm.sending)Leaf else Tint,CircleShape),contentAlignment=Alignment.Center) {
+                    Icon(when{vm.sending->Icons.Outlined.Stop; grouping->Icons.Outlined.Add;else->Icons.Outlined.ArrowUpward},
+                        if(vm.sending)"Stop" else if(grouping)"Add part" else "Send",tint=if(canSubmit||vm.sending)OnLeaf else Muted)
+                }
+            }
+        }
+    }
+}
+
+// The cards after the last letter (letters set to post later). Their hooks are asked in a scope of their own, as Post it
+// later's reads the draft: chat reads only their keys, and each card's item draws its hook's latest content. So neither a
+// keystroke nor a card that changes composes a letter again.
+private class ThreadCards{
+    var keys by mutableStateOf(emptyList<String>())
+    val content=mutableStateMapOf<String,@Composable ()->Unit>()
+}
+@Composable private fun CardHooks(vm:HomeModel,book:LetterBook,free:Boolean,cards:ThreadCards){
+    val fresh=Features.all.flatMap{f->key(f.id){f.cards(vm,book,free)}}
+    SideEffect{
+        val keys=fresh.map{it.key}
+        for(c in fresh)cards.content[c.key]=c.content
+        for(k in cards.content.keys.toList())if(k !in keys)cards.content.remove(k)
+        if(keys!=cards.keys)cards.keys=keys
+    }
+}
+// What the features draw above letters (a chapter's title) as one map that stays the same while the letters it names do,
+// each entry drawing its hook's latest: a recomposition of chat that changes no title composes no letter again.
+@Composable private fun steadyDividers(fresh:Map<String,@Composable ()->Unit>):Map<String,@Composable ()->Unit>{
+    val latest=rememberUpdatedState(fresh)
+    return remember(fresh.keys){fresh.keys.associateWith{id->@Composable {latest.value[id]?.invoke()}}}
+}
+// How many times chat has composed a letter, counted on the main thread after each composition. ChatChecks types a line
+// and finds it unchanged (design-015 D26).
+internal object LetterCompositions{var count=0L}
 
 // The message box holds a plain draft of one letter: nothing waits, failed, is attached or enclosed, and no reply is
 // being written. Only then do the lines above it say what the draft can become (Send's claims, a search, a bet).

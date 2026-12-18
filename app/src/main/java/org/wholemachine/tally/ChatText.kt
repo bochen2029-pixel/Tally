@@ -6,9 +6,10 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 
 // Read is evidence of a model response, never an inference from a timer, a send,
-// or a local "no reply needed" match. A partial stream can supply live evidence.
+// or a local "no reply needed" match. A partial stream can supply live evidence. A postscript rests with a letter by
+// post on the phone alone, with no timing request, so no model has read it until its reply.
 fun Exchange.modelResponded(streaming:Boolean=false):Boolean =
-    !outgoing && (answer!=null || (pause!=null && pause.basis!=Basis.REQUEST) ||
+    !outgoing && (answer!=null || (pause!=null && pause.basis!=Basis.REQUEST && pause.basis!=Basis.POSTSCRIPT) ||
         (canResume && streaming))
 
 // Reversible rendering. Only assistant text passes through this function.

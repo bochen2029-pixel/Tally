@@ -70,12 +70,14 @@ fun bindVolume(context:Context,book:LetterBook,options:VolumeOptions,now:Long=Sy
     dir.listFiles()?.forEach{it.delete()}
     val out=File(dir,volumeFileName(book.displayName,now)+".pdf")
     val part=File(dir,out.name+".part")
+    // Pictures features add among the letters (Go's finished games): asked for once, each drawn only as it is set.
+    val plates=if(!options.plates)emptyMap() else (context.applicationContext as? TallyApp)?.volumePlates(book,letters).orEmpty().groupBy{it.after}
     val doc=PdfDocument()
     try {
-        val setter=VolumeSetter(context,doc,book,options,letters,onPage)
+        val setter=VolumeSetter(context,doc,book,options,letters,plates,onPage)
         // Chapters: the type is first set on scrap paper, to learn the page each chapter opens on for the contents.
         if(setter.parts.isNotEmpty())PdfDocument().let{scrap->
-            try{setter.pageOf=VolumeSetter(context,scrap,book,options,letters,{onPage(0)}).also{it.rough=true;it.bind(now,volumeVersion(context))}.opened}
+            try{setter.pageOf=VolumeSetter(context,scrap,book,options,letters,plates,{onPage(0)}).also{it.rough=true;it.bind(now,volumeVersion(context))}.opened}
             finally{runCatching{scrap.close()}}
         }
         val pages=setter.bind(now,volumeVersion(context))
@@ -89,6 +91,13 @@ fun bindVolume(context:Context,book:LetterBook,options:VolumeOptions,now:Long=Sy
     } finally {
         runCatching{doc.close()}
     }
+}
+
+// The plates of a book from every feature that is on (Feature.plates), each after a letter the book prints. A feature
+// that fails adds none.
+fun TallyApp.volumePlates(book:LetterBook,letters:List<Exchange>):List<VolumePlate>{
+    val printed=letters.mapTo(hashSetOf()){it.id}
+    return Features.on(this).flatMap{f->runCatching{f.plates(this,book,letters)}.getOrDefault(emptyList())}.filter{it.after in printed}
 }
 
 // The first pages of a finished book, for the preview. Only these are rendered.
@@ -117,7 +126,7 @@ private class VolumeGap:LineHeightSpan {
 }
 
 private class VolumeSetter(val context:Context,val doc:PdfDocument,val book:LetterBook,val o:VolumeOptions,
-                           val letters:List<Exchange>,val onPage:(Int)->Unit) {
+                           val letters:List<Exchange>,val plates:Map<String,List<VolumePlate>>,val onPage:(Int)->Unit) {
     class Plate(val file:File,val w:Int,val h:Int,val dw:Float,val dh:Float)
     val pw=o.paper.width.toFloat()
     val ph=o.paper.height.toFloat()
@@ -151,7 +160,7 @@ private class VolumeSetter(val context:Context,val doc:PdfDocument,val book:Lett
     val photoBytes=if(photos==0)0L else (PHOTO_BUDGET/photos).coerceAtLeast(PHOTO_LEAST)
     // Chapters (ChapterText.kt): the parts with a letter in this book, the page each one opened on in this
     // setting, and those pages as a first setting found them. A rough setting draws no photos.
-    val parts=chapterSpans(book.letters,o.chapters,letters)
+    val parts=volumeParts(book,o,letters)
     val opened=HashMap<String,Int>()
     var pageOf:Map<String,Int>?=null
     var rough=false
@@ -159,6 +168,8 @@ private class VolumeSetter(val context:Context,val doc:PdfDocument,val book:Lett
     fun bind(now:Long,version:String):Int {
         try {
             title()
+            volumeDedication(o.dedication).takeIf{it.isNotEmpty()}?.let{dedication(it)}
+            o.foreword?.let{foreword(it)}
             if(parts.isNotEmpty())contents()
             month=letters.firstNotNullOfOrNull{it.volumeTime()}?.format(volumeMonth).orEmpty()
             open()
@@ -172,6 +183,7 @@ private class VolumeSetter(val context:Context,val doc:PdfDocument,val book:Lett
                 val fresh=at!=null && (part!=null || at.toLocalDate()!=day)
                 if(at!=null)day=at.toLocalDate()
                 exchange(e,at,fresh)
+                plates[e.id]?.forEach{figure(it)}
             }
             shut()
             colophon(now,version)
@@ -338,6 +350,38 @@ private class VolumeSetter(val context:Context,val doc:PdfDocument,val book:Lett
         shut()
     }
 
+    // The owner's dedication, on a page of its own after the title page.
+    fun dedication(words:String){
+        open(false)
+        y=ph*.3f
+        val narrow=width*.8f
+        put(lay(words,ink(italic,12f,INK),narrow,17f,Layout.Alignment.ALIGN_CENTER),left+(width-narrow)/2)
+        shut()
+    }
+
+    // Her foreword, before the contents: headed like them, set like her letters and signed with her name and its day.
+    fun foreword(f:VolumeForeword){
+        open(false)
+        y=top+26f
+        put(lay("Foreword",ink(italic,14f,GREEN),width,19f,Layout.Alignment.ALIGN_CENTER),left)
+        y+=6f
+        fill.color=ORANGE
+        canvas.drawRect(pw/2-9f,y,pw/2+9f,y+.8f,fill)
+        y+=.8f+22f
+        flow(lay(styled(f.text),body,width,14.6f,justify=true),left,false)
+        val sign=lay(name,ink(italic,11f,GREEN),width,15f,Layout.Alignment.ALIGN_OPPOSITE)
+        val day=f.day()
+        val dated=if(day.isEmpty())null else lay(day.uppercase(),ink(sans,6.6f,MUTED,.14f),width,10f,Layout.Alignment.ALIGN_OPPOSITE)
+        space(12f)
+        need(sign.height/FINE+(dated?.let{3f+it.height/FINE} ?:0f))
+        put(sign,left)
+        if(dated!=null){
+            y+=3f
+            put(dated,left)
+        }
+        shut()
+    }
+
     // Chapters. The contents follow the title page: each chapter with its dates and the page it opens on.
     fun contents(){
         open(false)
@@ -428,9 +472,10 @@ private class VolumeSetter(val context:Context,val doc:PdfDocument,val book:Lett
         flow(reply,left,false)
     }
 
-    // Replies read as they do in chat: the em dash preference, and emphasis without stars.
-    fun replyText(e:Exchange):CharSequence {
-        val shown=book.replies.displayReply(volumeText(e.answer.orEmpty()))
+    // Replies, and her foreword, read as they do in chat: the em dash preference, and emphasis without stars.
+    fun replyText(e:Exchange):CharSequence=styled(e.answer.orEmpty())
+    fun styled(words:String):CharSequence {
+        val shown=book.replies.displayReply(volumeText(words))
         val s=SpannableStringBuilder(shown.text)
         for(r in shown.spanStyles){
             val italic=r.item.fontStyle==FontStyle.Italic
@@ -460,6 +505,21 @@ private class VolumeSetter(val context:Context,val doc:PdfDocument,val book:Lett
             i=s.indexOf("\n\n",i+1)
         }
         return s
+    }
+
+    // A plate a feature adds after a letter (Go's finished game): its picture centred, at most the width of a letter, and
+    // its caption under it. A rough setting only makes room for it, and a picture that won't draw leaves its room empty.
+    fun figure(p:VolumePlate){
+        val side=min(width-INDENT,(bottom-top)*.5f)
+        val caption=lay(p.caption.uppercase(),ink(sans,6.6f,MUTED,.12f),width,10f,Layout.Alignment.ALIGN_CENTER)
+        space(18f)
+        need(side+8f+caption.height/FINE)
+        val x=left+(width-side)/2
+        val bytes=if(rough)null else try{p.jpeg((side*PHOTO_DPI).roundToInt())}catch(e:Exception){null}
+        val bmp=bytes?.let{BitmapFactory.decodeByteArray(it,0,it.size,BitmapFactory.Options().apply{inPreferredConfig=Bitmap.Config.RGB_565})}
+        if(bmp!=null)try{canvas.drawBitmap(bmp,null,RectF(x,y,x+side,y+side),photoPaint)}finally{bmp.recycle()}
+        y+=side+8f
+        put(caption,left)
     }
 
     fun framed(id:String,column:Float):Plate? {

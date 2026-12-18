@@ -163,10 +163,10 @@ class AgendaWorker(ctx:Context, params:WorkerParameters):Worker(ctx,params) {
                     continue
                 }
                 // A Write first letter knows Tally's world too (World.kt): the note in words, never a picture.
-                val request=app.worldly(book,p.id,followUp(book,p,now,app.allows(Module.MEMORY)),null)
+                val request=app.worldly(book,p.id,followUp(book,p,now,app.allows(Module.MEMORY)).stamped(book.replies.dateline && app.allows(Module.DATELINE)),null)
                 val msg=api.receive(request,secret){}.trim()
                 val last = book.visibleHistory().lastOrNull{it.answer!=null}
-                if (msg.startsWith("[PASS]") || !app.allows(Module.FIRST) || (p.source.isNotBlank() && !app.allows(Module.MEMORY))) db.closePlan(p,"quiet")
+                if (passedQuietly(msg) || !app.allows(Module.FIRST) || (p.source.isNotBlank() && !app.allows(Module.MEMORY))) db.closePlan(p,"quiet")
                 else if (app.allows(Module.NOTE_CHECK) && p.origin=="model" && !SpeechApi(app).worthSending(p.topic,last?.let { it.user+"\n"+it.answer }.orEmpty(),msg)) db.closePlan(p,"held")
                 else if (!isStopped && app.allows(Module.FIRST) && db.closePlan(p,"written",msg,seq,request.recalled)) {
                     // The letter is on the tape, so its note's news has been told.

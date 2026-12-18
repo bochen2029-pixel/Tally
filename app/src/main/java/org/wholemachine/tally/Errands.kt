@@ -35,8 +35,9 @@ import java.util.UUID
 
 // The errands table and its columns: createErrands, Schema.kt.
 
-// Chat hands a question to the form through this holder, as the tally does.
-data class ErrandDraft(val book:String,val question:String,val sentence:String)
+// Chat hands a question to the form through this holder, as the tally does. turn and due: her reply whose promise it is
+// (ErrandPromise.kt), when no source was ready to keep it in one tap, and the time she named.
+data class ErrandDraft(val book:String,val question:String,val sentence:String,val turn:String="",val due:Long=0L)
 object ErrandSeed{
     var pending by mutableStateOf<ErrandDraft?>(null)
     var kept by mutableStateOf<String?>(null)
@@ -86,14 +87,15 @@ object ErrandSeed{
 }
 
 // Under a reply: the sources of an errand's letter (kept visible with the breaker off, like web sources),
-// or Check again for a reply that used sources.
-@Composable fun ErrandLine(vm:HomeModel,book:LetterBook,e:Exchange,free:Boolean){
+// Check again for a reply that used sources, or her promise to look into something in one that didn't.
+@Composable fun ErrandLine(vm:HomeModel,book:LetterBook,e:Exchange,text:String,free:Boolean){
     if(e.outgoing){
         if(isErrand(e.id))LetterSources(vm,e.id)
         return
     }
-    if(e.answer==null || e.browserTurn || (e.webRefs.isEmpty() && e.recordRefs.isBlank()) || !vm.app.allows(Module.ERRANDS))return
-    CheckAgain(vm,book,e,free)
+    if(e.answer==null || !vm.app.allows(Module.ERRANDS))return
+    if(e.browserTurn || (e.webRefs.isEmpty() && e.recordRefs.isBlank()))ErrandPromiseRow(vm,book,e,text,free)
+    else CheckAgain(vm,book,e,free)
 }
 
 @Composable private fun LetterSources(vm:HomeModel,id:String){
@@ -178,7 +180,7 @@ private fun openable(s:ErrandSource):String?=if(s.web)publicLink(s.link)?.takeIf
     val webKey=vm.latest?.routes?.saved?.any{it.host==ModelHost.DEEPSEEK}==true
     val provider=vm.latest?.routes?.active?.host?.label ?:"your AI provider"
     val blocked=checkWithheld(book,e.id) ?: when{
-        !usesWeb -> if(app.allows(Module.RECORDS))null else "My records is off in Circuit breakers."
+        !usesWeb -> if(app.errandRecordsOn())null else "My records is off in Circuit breakers."
         intent==null -> "This reply’s web request can’t be repeated as written."
         intent.fetch && !access.fetch -> "Read a page is off for this profile. Turn it on in Web access first."
         !intent.fetch && !access.search -> "Web search is off for this profile. Turn it on in Web access first."
@@ -248,15 +250,21 @@ private fun pickMoment(context:Context,start:Long,chosen:(Long)->Unit){
     var useRecords by rememberSaveable(book.id){mutableStateOf(false)}
     var fromChat by rememberSaveable(book.id){mutableStateOf(false)}
     var sentence by rememberSaveable(book.id){mutableStateOf("")}
+    // Her reply whose promise this errand keeps, when the form opened from the line under it (ErrandPromise.kt).
+    var promise by rememberSaveable(book.id){mutableStateOf("")}
+    var promises by remember(book.id){mutableStateOf(false)}
     val on=app.allows(Module.ERRANDS)
     val access=app.webAccess(book.id)
     val webKey=vm.latest?.routes?.saved?.any{it.host==ModelHost.DEEPSEEK}==true
     val webReady=access.search && webKey
-    val recordsReady=app.allows(Module.RECORDS)
+    val recordsReady=app.errandRecordsOn()
     val provider=vm.latest?.routes?.active?.host?.label ?:"your AI provider"
     fun begin(seed:ErrandDraft?){
         question=seed?.question.orEmpty();sentence=seed?.sentence.orEmpty();fromChat=seed!=null
         choice="";picked=0L;useWeb=webReady;useRecords=!webReady && recordsReady
+        // A promise comes with the time she named.
+        promise=seed?.turn.orEmpty()
+        if(seed!=null && seed.due>System.currentTimeMillis()){choice="custom";picked=seed.due}
         form=true
     }
     fun leave(){
@@ -272,19 +280,32 @@ private fun pickMoment(context:Context,start:Long,chosen:(Long)->Unit){
         val web=useWeb && webReady
         val query=errandQuery(text)
         if(web && !WebIntent(false,query).valid()){vm.problem="For web search, keep the question short and public, without links or private details.";return}
-        val e=Errand(ERRAND_ID+UUID.randomUUID(),book.id,0,"look",text,due,web=if(web)1 else 0,records=useRecords && recordsReady,query=if(web)query else "")
+        val e=Errand(ERRAND_ID+UUID.randomUUID(),book.id,0,"look",text,due,web=if(web)1 else 0,records=useRecords && recordsReady,query=if(web)query else "",reply=promise)
         working=true
         scope.launch{
-            val (first,ok)=withContext(Dispatchers.IO){runCatching{store.none() to store.create(e)}.getOrNull()} ?:(false to false)
+            val (first,ok)=withContext(Dispatchers.IO){runCatching{
+                store.none() to store.create(e).also{kept->if(kept && promise.isNotEmpty())app.errandPromiseKept(promise,e.id)}
+            }.getOrNull()} ?:(false to false)
             working=false
             if(!ok){vm.problem="Couldn’t keep this errand. Check that errands are on for this profile and try again.";return@launch}
             if(first)ask()
             form=false
             if(fromChat){
                 fromChat=false
-                ErrandSeed.kept=sentence
+                if(promise.isEmpty())ErrandSeed.kept=sentence
+                promise=""
                 vm.page=Page.CHAT
             }
+        }
+    }
+    fun keepPromises(value:Boolean){
+        if(working)return
+        working=true
+        scope.launch{
+            val ok=withContext(Dispatchers.IO){runCatching{app.keepErrandPromises(book.id,value)}.isSuccess}
+            working=false
+            if(!ok){vm.problem="Couldn’t save that. Try again.";return@launch}
+            promises=value
         }
     }
     fun change(value:Boolean){
@@ -313,9 +334,9 @@ private fun pickMoment(context:Context,start:Long,chosen:(Long)->Unit){
         if(seed.book==book.id && on)begin(seed)
     }
     LaunchedEffect(book.id,revision){
-        val loaded=withContext(Dispatchers.IO){runCatching{store.list(book.id) to store.enabled(book.id)}.getOrNull()}
+        val loaded=withContext(Dispatchers.IO){runCatching{Triple(store.list(book.id),store.enabled(book.id),app.errandPromisesKept(book.id))}.getOrNull()}
         failed=loaded==null
-        if(loaded!=null){errands=loaded.first;optIn=loaded.second}
+        if(loaded!=null){errands=loaded.first;optIn=loaded.second;promises=loaded.third}
     }
     LaunchedEffect(on){
         if(on)withContext(Dispatchers.IO){runCatching{store.recover()}}
@@ -394,6 +415,10 @@ private fun pickMoment(context:Context,start:Long,chosen:(Long)->Unit){
                             ChoiceRow("Let $name run errands for this profile",
                                 "Off until you turn it on. At the time you choose, $name looks into a question with the sources you pick and writes back with numbered sources. "+
                                 "Each errand can cost money with DeepSeek and your AI provider.",optIn,!working){change(it)}
+                            HorizontalDivider(color=Rule)
+                            ChoiceRow("Keep $name’s promises without asking",
+                                "Off until you turn it on. When $name promises in a reply to look into something, it becomes an errand at the time named, "+
+                                "without a tap. The line under the reply keeps Cancel.",promises,!working && optIn){keepPromises(it)}
                         }
                         Spacer(Modifier.height(25.dp))
                         Label("Planned")

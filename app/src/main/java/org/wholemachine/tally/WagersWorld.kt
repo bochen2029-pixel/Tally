@@ -27,7 +27,7 @@ fun wagersLines(all:List<Wager>,now:Long,told:Long,zone:ZoneId):List<WorldLine>{
         "The writer kept "+(if(yours(w))"your bet " else "their own bet ")+worldQuote(w.claim,q)+" as a wager"+
             (if(w.due<=now)". It was due "+worldWhen(w.due,now,zone)+" and isn't settled yet." else ", due "+worldWhen(w.due,now,zone)+".")
     }}
-    val settled=all.filter{!it.open && it.settled>0L && worldNews(it.settled,told,now)}.sortedBy{it.settled}.takeLast(WAGER_LINES)
+    val settled=settledNews(all,now,told)
     val settledLines=settled.map{w->
         // The tally as this settlement left it: every bet settled up to it.
         val s=wagerScore(all.filter{!it.open && it.settled in 1L..w.settled})
@@ -46,3 +46,10 @@ fun wagersLines(all:List<Wager>,now:Long,told:Long,zone:ZoneId):List<WorldLine>{
     }
     return keptLines+settledLines+dueLines
 }
+
+// The settlements a note tells as news: since the last told note, within the week, the newest three.
+private fun settledNews(all:List<Wager>,now:Long,told:Long):List<Wager> =
+    all.filter{!it.open && it.settled>0L && worldNews(it.settled,told,now)}.sortedBy{it.settled}.takeLast(WAGER_LINES)
+// Whether the next letter's note tells this settlement (the tally's "Write to <name> about it"). Once it was told, or a
+// week has passed, or newer ones crowd it out, it isn't, and the draft must say it.
+fun wagerToldNext(w:Wager,all:List<Wager>,now:Long,told:Long):Boolean = settledNews(all,now,told).any{it.id==w.id}

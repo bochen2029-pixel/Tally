@@ -36,8 +36,11 @@ data class ReviewInput(val base:Frame,val style:StyleDecision,val history:List<E
         if(action==Repair.RESTORE){
             val e=clue ?:return null
             if(base.recalled.isNotEmpty() || e.id in base.pairs.map{it.id} || current.omitted<1)return null
-            return current.copy(pairs=listOf(e)+current.pairs,omitted=current.omitted-1,
+            val restored=current.copy(pairs=listOf(e)+current.pairs,omitted=current.omitted-1,
                 recalled=listOf(Recall(e.id,RecallReason.REVIEWED)))
+            // With Dates on letters (the base was dated), the letter brought back says when it's from, as recall's do
+            // (Dateline.kt): never an undated old letter at the head of the request.
+            return if(current.stamps.isEmpty() && current.dateline.isEmpty())restored else restored.stamped()
         }
         val cue=when(action) {
             Repair.SHORTEN -> if(style.pace!=Pace.SHORT) return null else "Give just the essential answer in one or two short sentences."

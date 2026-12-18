@@ -17,7 +17,9 @@ private fun Frame.turns(wire:Wire)=buildJsonArray {
         val who=m.stringAt("role")
         val data=m.getValue("content")
         val picture=data is JsonArray
-        val words=if(picture)fresh else data.jsonPrimitive.content
+        // A picture turn's words are its message's own: the date line and the letter (Frame.messages).
+        val words=if(picture)data.jsonArray.firstNotNullOfOrNull{(it as? JsonObject)?.takeIf{p->p.stringAt("type")=="text"}?.stringAt("text")}.orEmpty()
+            else data.jsonPrimitive.content
         addJsonObject {
             put("role",if(wire==Wire.GEMINI && who=="assistant")"model" else who)
             if(wire!=Wire.GEMINI && !picture)put("content",words)

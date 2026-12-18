@@ -25,6 +25,14 @@ class ChatTextTests {
         assertTrue(e.copy(pause=local.copy(basis=Basis.CLOSING)).modelResponded())
         assertTrue(e.copy(pause=Pause(Move.WAIT,Basis.MORE,123,15123)).modelResponded())
     }
+    // A postscript joins a waiting letter by post on the phone, with no timing request: Read only once its reply comes.
+    @Test fun aPostscriptIsNotReadUntilItsReply(){
+        val p=Exchange("3","One more thing.",pause=Pause(Move.LATER,Basis.POSTSCRIPT,123,4_000_123))
+        assertFalse(p.modelResponded())
+        assertFalse(p.copy(pause=p.pause!!.copy(state=PauseState.CLAIMED)).modelResponded())
+        assertTrue(p.copy(answer="Here it is.").modelResponded())
+        assertTrue(p.copy(pause=Pause(Move.LATER,Basis.LETTER,123,4_000_123)).modelResponded())
+    }
     @Test fun previousProfileAndNewSettingRoundTrip(){
         val before=ReplySettings.read("AUTO|OBSERVE|95|1500|false|false|PAUSE|true|true")
         assertFalse(before.removeEmDashes)

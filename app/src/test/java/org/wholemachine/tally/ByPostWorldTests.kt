@@ -57,6 +57,35 @@ class ByPostWorldTests {
         assertNull(carriedByPost(book(earlier,next),"c"))
     }
 
+    // design-015 §3.3: a postscript and the letter it goes with, in one reply. The letter came on Thursday, December 17, 2026
+    // at 10:47 PM, the writer added a postscript at 11:20 PM, and her reply goes by post at 8 AM on Friday.
+    @Test fun aPostscriptAndItsLetterInOneReply(){
+        val came=at(2026,12,17,22,47)
+        val eight=at(2026,12,18,8)
+        val ps=Pause(Move.LATER,Basis.POSTSCRIPT,at(2026,12,17,23,20),eight)
+        assertEquals(listOf(WorldLine(Tier.LETTER,"You chose to take your time over the letter that came last night at 10:47 PM, "+
+            "and the writer added this postscript at 11:20 PM. This is your reply by post to both.")),
+            byPostLines(ps.copy(state=PauseState.AUTOMATIC),came,eight,0L,zone))
+        // Answer now, that night.
+        assertEquals("You chose to take your time over the letter that came today at 10:47 PM, and the writer added this "+
+            "postscript at 11:20 PM. The writer asked for your reply to both now.",
+            byPostLines(ps.copy(state=PauseState.CLAIMED),came,at(2026,12,17,23,30),0L,zone).single().text)
+        // Added the next morning, it says when.
+        assertEquals("You chose to take your time over the letter that came last night at 10:47 PM, and the writer added this "+
+            "postscript today at 7:30 AM. This is your reply by post to both.",
+            byPostLines(Pause(Move.LATER,Basis.POSTSCRIPT,at(2026,12,18,7,30),eight,state=PauseState.AUTOMATIC),came,eight,0L,zone).single().text)
+        // Without the letter it went with (it can't be found), it still says what it is.
+        assertEquals("It is a postscript to a letter you chose to take your time over, and this is your reply by post.",
+            byPostLines(ps.copy(state=PauseState.AUTOMATIC),null,eight,0L,zone).single().text)
+        // Still waiting, it isn't being answered yet.
+        assertEquals(emptyList<WorldLine>(),byPostLines(ps,null,at(2026,12,17,23,30),0L,zone))
+        // The letter it carries is the one it was added to, found as for any letter that carries one by post.
+        val first=Exchange("a","A long letter about the winter.",pause=Pause(Move.LATER,Basis.LETTER,came,eight,state=PauseState.CONTINUED))
+        val second=Exchange("b","P.S. The heron came back.",pause=ps.copy(state=PauseState.AUTOMATIC))
+        assertEquals(came,carriedByPost(book(Exchange("x","Hello.","Hi."),first,second),"b"))
+        assertNull(carriedByPost(book(Exchange("x","Hello.","Hi."),first,second.copy(pause=ps)),"b"))
+    }
+
     // A hands-free letter's note is built from the book read before its turn went on the tape; World.kt places the letter
     // last among them (LetterBook.around), and its request carries the letter by post all the same (inSequence): it says so.
     @Test fun aHandsFreeLetterCarriesItToo(){

@@ -117,6 +117,31 @@ class GoTalkTests {
         assertNull(BoardSeen.read(null));assertNull(BoardSeen.read("{}"));assertNull(BoardSeen.read("garbage"))
         assertEquals("(Board shown at move 12)",boardMarker(12))
     }
+    // design-015 D8: a letter's note reads the game and the receipts once for its three hooks, each only when a hook asks,
+    // and only this profile's receipts.
+    @Test fun oneLookPerLetterAndOnlyThisProfilesReceipts(){
+        var games=0;var receipts=0
+        val look=GoLook()
+        repeat(3){assertSame(opened,look.games{games++;opened to null}.first)}
+        assertEquals(listOf(1,0),listOf(games,receipts))
+        repeat(2){assertTrue(look.receipts{receipts++;emptyMap()}.isEmpty())}
+        assertEquals(listOf(1,1),listOf(games,receipts))
+        // A read that fails keeps nothing, and the next hook reads again.
+        val failing=GoLook()
+        assertTrue(runCatching{failing.games{games++;error("The tape is busy.")}}.isFailure)
+        assertSame(opened,failing.games{games++;opened to null}.first)
+        assertEquals(3,games)
+        // The writer's letters, never one Tally wrote by herself; a value is read only for one of them.
+        val letters=listOf(Exchange("a","Bold."),Exchange("w","",answer="Unprompted",outgoing=true),Exchange("b","A corner?"))
+        assertEquals(setOf("a","b"),boardTurns(letters))
+        val read=mutableListOf<String>()
+        val seen=BoardSeen(opened.id,1,boardPosition(opened))
+        fun row(turn:String,value:String?):Pair<String,()->String?> = turn to {read+=turn;value}
+        val rows=sequenceOf(row("a",seen.pack()),row("another-profile",seen.pack()),row("w",seen.pack()),row("b","garbage"))
+        assertEquals(mapOf("a" to seen),boardReceiptsOf(rows,boardTurns(letters)))
+        assertEquals(listOf("a","b"),read)
+        assertTrue(boardTurns(listOf(Exchange("w","",answer="Unprompted",outgoing=true))).isEmpty())
+    }
     private fun turns(raw:String,r:ModelRoute):List<JsonObject>{
         val o=Json.parseToJsonElement(raw).jsonObject
         val list=when(r.protocol){

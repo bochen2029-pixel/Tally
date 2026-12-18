@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.dp
 import androidx.work.WorkManager
 
 // Correspondence Go. Its files: GoGame.kt, GoPage.kt, GoRules.kt, GoSgf.kt, GoSight.kt, GoStore.kt, GoTalk.kt,
-// GoTalkUi.kt, Goban.kt and this one. The first source of Tally's world; its switch stays go/follow/<book>.
+// GoTalkUi.kt, GoVolume.kt, Goban.kt and this one. The first source of Tally's world; its switch stays go/follow/<book>.
 // design-014: each lane writes only directly below its own marker.
 object GoFeature:Feature {
     override val id="go"
@@ -54,6 +54,8 @@ object GoFeature:Feature {
         val moving=when(game.phase){GoPhase.SEALED,GoPhase.ASKING,GoPhase.READY->true;else->false}
         return WindowSignal(yourMove=yours,onItsWay=moving,opens=if(yours)"go_book" else null)
     }
+    // The bound volume: each finished game's last position, after the letter that followed it (GoVolume.kt).
+    override fun plates(app:TallyApp,book:LetterBook,letters:List<Exchange>)=app.goPlates(book,letters)
 
     // ·· Tally's world (lane world)
     // The game in every letter's note, the markers on letters that carried a picture and the picture itself (GoTalk.kt).

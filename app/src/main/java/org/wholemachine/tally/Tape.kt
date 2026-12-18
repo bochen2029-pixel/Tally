@@ -154,8 +154,9 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         require(v.isBlank() || validKey(v))
         configure(k, if(v.isBlank()) "" else KeyVault.seal(v))
     }
+    // A saved draft stops a short wait. A letter by post still comes, and the draft stays in the box (design-015, D1).
     fun putDraft(id: String, draft: String) = edit {
-        if(draft.isNotBlank())stopWaiting(id)
+        if(draft.isNotBlank())giveWay(id)
         put("draft/$id",draft)
     }
     fun currentId() = readableDatabase.getValue("active")
@@ -164,7 +165,8 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
     fun hold(id:String,expected:List<String>,next:String)=edit {
         check(currentId()==id && loadParts(getValue("hold/$id"))==expected)
         check(tail(id)?.second !in setOf("ask","retry","failed") || lastPause(id)!=null)
-        stopWaiting(id)
+        // Sent, the parts join a letter by post as its postscript (LetterBook.joining); a short wait stops here.
+        giveWay(id)
         put("hold/$id",storeParts(expected+next))
         put("draft/$id","")
     }
@@ -201,16 +203,17 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
                 if(old!=null){cancelLinked(id); stopWaiting(id,closed=true)}
                 record(id,"","prompt","me",input)
             }
-            getValue("active")?.takeIf{it!=id}?.let{stopWaiting(it)}
+            getValue("active")?.takeIf{it!=id}?.let{giveWay(it)}
             if(changed)stopWaiting(id)
             put("active",id)
         }
         return id
     }
 
+    // Another profile opens: a short wait of the one left stops, its letter by post still comes (Delayed.attempt).
     fun switch(id: String) = edit {
         check(rawQuery("SELECT seq FROM tape WHERE book=? AND kind='prompt' LIMIT 1",arrayOf(id)).use { it.moveToFirst() })
-        getValue("active")?.takeIf{it!=id}?.let{stopWaiting(it)}
+        getValue("active")?.takeIf{it!=id}?.let{giveWay(it)}
         put("active",id)
     }
 
@@ -348,11 +351,13 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         put("turn/$turn",p.copy(state=if(closed)PauseState.CONTINUED else PauseState.HELD).packed)
         return true
     }
+    // Writing or another profile stops only a short wait (Pause.givesWay).
+    private fun SQLiteDatabase.giveWay(id:String):Boolean = lastPause(id)?.second?.givesWay==true && stopWaiting(id)
     fun pauseReturn(id:String,turn:String)=edit{stopWaiting(id,expected=turn)}
-    // Quiet hours or the daily budget hold a letter by post: it stays open with a later due time (Quiet.kt).
+    // Quiet hours or the daily budget hold a letter by post: it stays open with a later due time (Quiet.kt). In any
+    // profile, as it comes in any profile.
     fun moveReturn(id:String,turn:String,due:Long):Boolean=edit{
-        val moved=lastPause(id,turn)?.second?.postponed(due)
-        if(currentId()!=id || moved==null)return@edit false
+        val moved=lastPause(id,turn)?.second?.postponed(due) ?:return@edit false
         put("turn/$turn",moved.packed)
         true
     }
@@ -364,13 +369,9 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         true
     }
     fun claimAnswer(id:String,turn:String,automatic:Boolean,now:Long,savedDraft:String?=null):Boolean=edit{
-        if(currentId()!=id || holding(id))return@edit false
         val p=lastPause(id,turn)?.second ?:return@edit false
-        if(!p.waiting)return@edit false
-        if(automatic){
-            if(!p.live || now<p.due || now-p.due>p.grace || !getValue("draft/$id").isNullOrBlank() ||
-                !ReplySettings.read(getValue("replies/$id")).chooseTurn)return@edit false
-        }
+        if(!p.claimable(automatic,now,currentId()==id,holding(id),!getValue("draft/$id").isNullOrBlank(),
+                ReplySettings.read(getValue("replies/$id")).chooseTurn))return@edit false
         if(savedDraft!=null)put("draft/$id",savedDraft)
         put("turn/$turn",p.copy(state=if(automatic)PauseState.AUTOMATIC else PauseState.CLAIMED).packed)
         true

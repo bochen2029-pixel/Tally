@@ -12,10 +12,14 @@ import java.io.File
 // integration from the map this test prints. Comments, strings and test names don't count. Core names that carry a
 // feature's word (the schema's creators, the between-turns rule errandMayFollow in Agenda.kt) don't count either, and
 // Unattended and quietly() in Quiet.kt are the core background gate, not words of quiet hours.
+// The device checks and the guide's scenes (androidTest) are fenced the same way, with their own leftovers (design-015,
+// lane quality): a feature's checks and its shot file (<prefix>Shots.kt, with its GuideFixture) go by its names, and a
+// few checks named otherwise by checks (LaterChecks is letters by post's).
 class ModuleFenceTests {
-    private class Fence(val id:String,val files:List<String>,vararg words:String){
+    private class Fence(val id:String,val files:List<String>,vararg words:String,val checks:List<String> = emptyList()){
         val words=Regex(words.joinToString("|"))
         fun owns(name:String)=files.any{Regex(it+"""\w*\.kt""").matches(name)}
+        fun ownsCheck(name:String)=owns(name) || checks.any{Regex(it+"""\w*\.kt""").matches(name)}
     }
     private val fences=listOf(
         Fence("postbox",listOf("Postbox","PostLater"),"""\bModule\.POSTBOX\b""","""\bPage\.OUTBOX\b""",
@@ -23,7 +27,7 @@ class ModuleFenceTests {
         Fence("kernel",listOf("Kernel"),"""\bModule\.BROWSER\b""","""\bPage\.BROWSER\b""","""\b\w*(?:Kernel|Browser)\w*""",
             """\bkernel\w*""","""\bbrowser(?:s|Invitation|Address)\b"""),
         Fence("wagers",listOf("Wager"),"""\bModule\.WAGERS\b""","""\bPage\.TALLY\b""","""\b\w*Wager\w*""","""\bwager\w*""","""\bWAGER_\w+""",
-            """\b(?:KeepBet|draftBet|replyBet|TallyPage|openTally)\b"""),
+            """\b(?:KeepBet|draftBet|replyBet|TallyPage|openTally)\b""",checks=listOf("TallyChecks")),
         Fence("volume",listOf("Volume"),"""\bPage\.BOOK\b""",
             """\b(?:BoundVolume|VolumeState|VolumeModel|VolumeRange|VolumePaper|VolumeOptions|BookPage|bindVolume)\b""",
             """\bvolume[A-Z]\w*""","""\bVOLUME_\w+"""),
@@ -47,9 +51,9 @@ class ModuleFenceTests {
             """\b\w+Records\b""","""\brecords(?:Window)?\b""","""\bConnectedReader\b"""),
         Fence("meetings",listOf("Meeting","Invitation","Archive","RecordingIndex","RoomFloor","Debrief","Listener","ChangeBrief"),
             """\bModule\.(?:MEETING|INVITES|ROOM|ARCHIVE|PROMPTER|WATCH)\b""","""\bPage\.(?:MEET|MEETING_OPTIONS)\b""",
-            """\b\w*Meeting\w*""","""\bmeeting\w*"""),
+            """\b\w*Meeting\w*""","""\bmeeting\w*""",checks=listOf("RecordingChecks","RoomChecks","SpokenMeetingChecks")),
         Fence("bypost",listOf("ByPost","LaterTests"),"""\bModule\.LATER\b""",
-            """\b(?:LaterSetting|LaterReceipt|laterDue|asksTonight|morningAfter|LONG_LETTER|notifyLetter)\b"""),
+            """\b(?:LaterSetting|LaterReceipt|laterDue|asksTonight|morningAfter|LONG_LETTER|notifyLetter)\b""",checks=listOf("LaterChecks")),
         Fence("agenda",listOf("Agenda","Wakes","CalendarUi"),"""\bModule\.(?:SCHEDULE|FIRST)\b""","""\bPage\.AGENDA\b""",
             """\b\w*Agenda\w*""","""\bWakes\b""","""\b(?:ConsiderWorker|AddItem)\b"""),
         Fence("quiet",listOf("Quiet"),"""\bPage\.QUIET\b""","""\bQuiet[A-Z]\w*""","""\bquietNote\b"""),
@@ -69,9 +73,9 @@ class ModuleFenceTests {
             "Switches.kt" to 4,"TurnTaking.kt" to 2,"VoiceService.kt" to 4),
         "bypost" to mapOf("HomeModel.kt" to 1,"Participation.kt" to 1,"Postbox.kt" to 1,"QuietTests.kt" to 2,
             "Switches.kt" to 1,"TurnTaking.kt" to 5,"TurnUi.kt" to 2,"Widget.kt" to 1),
-        "chapters" to mapOf("Volume.kt" to 4,"VolumePress.kt" to 4,"VolumeText.kt" to 3),
+        "chapters" to mapOf("Volume.kt" to 4,"VolumePress.kt" to 3,"VolumeText.kt" to 3),
         "consult" to mapOf("Enclosures.kt" to 1,"Trial.kt" to 2),
-        "enclose" to mapOf("Chat.kt" to 8,"Exchange.kt" to 1,"GoTalkUi.kt" to 2,"HomeModel.kt" to 10,
+        "enclose" to mapOf("Chat.kt" to 8,"Exchange.kt" to 1,"GoTalkUi.kt" to 2,"HomeModel.kt" to 9,
             "PhotoTools.kt" to 2,"PostLater.kt" to 6,"Postbox.kt" to 2,"Switches.kt" to 1,"Tape.kt" to 1,
             "VoiceUi.kt" to 1,"VolumePress.kt" to 1,"VolumeText.kt" to 1),
         "errands" to mapOf("Lookback.kt" to 2,"LookbackTests.kt" to 2,"LookbackText.kt" to 3,"Tape.kt" to 1),
@@ -84,21 +88,35 @@ class ModuleFenceTests {
         "meetings" to mapOf("Backup.kt" to 10,"Chat.kt" to 6,"Consult.kt" to 2,"CopyKeeper.kt" to 4,"GoTalkUi.kt" to 2,
             "HomeModel.kt" to 18,"Lookback.kt" to 7,"LookbackTests.kt" to 5,"LookbackText.kt" to 5,
             "MainActivity.kt" to 10,"PostLater.kt" to 4,"Postbox.kt" to 1,"ProviderPanel.kt" to 1,"QcTests.kt" to 1,
-            "QuickActions.kt" to 6,"RecordsDialog.kt" to 1,"Switches.kt" to 12,"Transport.kt" to 6,"TurnTaking.kt" to 4,
+            "QuickActions.kt" to 6,"RecordsDialog.kt" to 1,"Switches.kt" to 12,"Transport.kt" to 6,"TurnTaking.kt" to 3,
             "VoiceService.kt" to 10,"VoiceUi.kt" to 1,"Wagers.kt" to 1,"Wakes.kt" to 1),
         "quiet" to mapOf("ByPost.kt" to 1,"GoPage.kt" to 1,"Setup.kt" to 1),
         "records" to mapOf("CalendarUi.kt" to 1,"Chat.kt" to 1,"ErrandTests.kt" to 11,"ErrandText.kt" to 6,
-            "ErrandWork.kt" to 21,"Errands.kt" to 10,"HomeModel.kt" to 10,"MainActivity.kt" to 2,"Switches.kt" to 1,
+            "ErrandWork.kt" to 21,"Errands.kt" to 8,"HomeModel.kt" to 10,"MainActivity.kt" to 2,"Switches.kt" to 1,
             "Transport.kt" to 1,"VoiceService.kt" to 1,"VoiceUi.kt" to 1,"WebDecision.kt" to 1,"WebRequests.kt" to 1),
         "volume" to mapOf("ChapterTests.kt" to 15,"ChapterText.kt" to 3,"Chapters.kt" to 7,"EncloseTests.kt" to 1,
             "Lookback.kt" to 1),
         "wagers" to mapOf("Lookback.kt" to 7,"LookbackTests.kt" to 10,"LookbackText.kt" to 6,"Tape.kt" to 1),
         "workshop" to mapOf("Consult.kt" to 4,"ConsultTests.kt" to 1,"Enclosures.kt" to 2),
     )
+    // androidTest (design-015): what still leaks once GuideShots became GuideKit and a shot file per feature. TallyRunner's
+    // fixtures, core checks that drive a feature and the bound volume of the chapters scene. Only shrink.
+    private val deviceLeftovers:Map<String,Map<String,Int>> = mapOf(
+        "agenda" to mapOf("PhoneChecks.kt" to 5,"WorldChecks.kt" to 3),
+        "bypost" to mapOf("QuietChecks.kt" to 1),
+        "chapters" to mapOf("TallyRunner.kt" to 1),
+        "go" to mapOf("TallyRunner.kt" to 6,"WorldChecks.kt" to 5),
+        "kernel" to mapOf("TallyRunner.kt" to 2),
+        "meetings" to mapOf("BackupChecks.kt" to 5,"TallyRunner.kt" to 6),
+        "records" to mapOf("ErrandChecks.kt" to 1,"TallyRunner.kt" to 2),
+        "volume" to mapOf("ChapterChecks.kt" to 7,"ChapterShots.kt" to 3),
+        "workshop" to mapOf("TallyRunner.kt" to 3),
+    )
 
     private val root=listOf(File("src"),File("app/src")).first{File(it,"main/java/org/wholemachine/tally").isDirectory}
     private val main=File(root,"main/java/org/wholemachine/tally")
     private val tests=File(root,"test/java/org/wholemachine/tally")
+    private val device=File(root,"androidTest/java/org/wholemachine/tally")
 
     // Code only: comments, strings and characters become spaces, so lines keep their numbers.
     private fun codeOnly(text:String):String{
@@ -128,16 +146,16 @@ class ModuleFenceTests {
     }
 
     private class Hit(val line:Int,val code:String)
-    // "id File.kt" to the lines of that file that carry the feature's words.
-    private fun scan():Map<String,List<Hit>>{
+    // "id File.kt" to the lines of that file that carry the feature's words: main and test, or androidTest (checks).
+    private fun scan(checks:Boolean=false):Map<String,List<Hit>>{
         val found=sortedMapOf<String,List<Hit>>()
-        for(dir in listOf(main,tests))for(file in dir.listFiles().orEmpty().filter{it.name.endsWith(".kt")}.sortedBy{it.name}){
+        for(dir in if(checks)listOf(device) else listOf(main,tests))for(file in dir.listFiles().orEmpty().filter{it.name.endsWith(".kt")}.sortedBy{it.name}){
             if(file.name in everyone)continue
             var code=codeOnly(file.readText())
-            if(dir==tests)code=code.replace(Regex("""\bfun\s+\w+"""),"fun _")
+            if(dir!=main)code=code.replace(Regex("""\bfun\s+\w+"""),"fun _")
             val lines=code.replace(coreNames,"_").split('\n')
             for(f in fences){
-                if(f.owns(file.name))continue
+                if(if(checks)f.ownsCheck(file.name) else f.owns(file.name))continue
                 val hits=lines.withIndex().filter{f.words.containsMatchIn(it.value)}.map{Hit(it.index+1,it.value.trim())}
                 if(hits.isNotEmpty())found[f.id+" "+file.name]=hits
             }
@@ -148,22 +166,43 @@ class ModuleFenceTests {
     private fun printed(found:Map<String,List<Hit>>)=found.entries.groupBy{it.key.substringBefore(' ')}.entries.joinToString("\n"){(id,files)->
         "        \"$id\" to mapOf("+files.joinToString(","){"\""+it.key.substringAfter(' ')+"\" to "+it.value.size}+"),"
     }
-
-    @Test fun featureWordsStayInTheirOwnFiles(){
-        val found=scan()
-        val grown=found.filter{(key,hits)->hits.size>(leftovers[key.substringBefore(' ')]?.get(key.substringAfter(' ')) ?:0)}
+    private fun fence(found:Map<String,List<Hit>>,allowed:Map<String,Map<String,Int>>,where:String,move:String,map:String){
+        fun limit(key:String)=allowed[key.substringBefore(' ')]?.get(key.substringAfter(' ')) ?:0
+        val grown=found.filter{(key,hits)->hits.size>limit(key)}
         if(grown.isEmpty())return
         fail(buildString{
-            appendLine("A feature's words reached a file outside it. Move the code into the feature (its <Name>Feature.kt hook or its")
-            appendLine("own files), or into core without the feature's words. Lines that carry them now:")
+            appendLine("A feature's words reached $where outside it. $move Lines that carry them now:")
             for((key,hits) in grown){
-                val allowed=leftovers[key.substringBefore(' ')]?.get(key.substringAfter(' ')) ?:0
-                appendLine("  $key: ${hits.size} lines, $allowed allowed")
+                appendLine("  $key: ${hits.size} lines, ${limit(key)} allowed")
                 for(h in hits.take(8))appendLine("    ${h.line}: ${h.code.take(110)}")
             }
-            appendLine("Every count now (for the lead, to tighten LEFTOVERS):")
+            appendLine("Every count now (for the lead, to tighten $map):")
             append(printed(found))
         })
+    }
+
+    @Test fun featureWordsStayInTheirOwnFiles()=fence(scan(),leftovers,"a file","Move the code into the feature (its "+
+        "<Name>Feature.kt hook or its\nown files), or into core without the feature's words.","LEFTOVERS")
+
+    // design-015: removing a feature deletes its checks and its shot file and touches no other androidTest file. A core
+    // scene that shows features (Tally's world) seeds them through their GuideFixture.
+    @Test fun checksAndGuideScenesStayInTheirOwnFiles()=fence(scan(checks=true),deviceLeftovers,"an androidTest file",
+        "Move the check into the feature's own\nchecks, or the scene into its <prefix>Shots.kt (a core scene reaches it through the "+
+            "feature's GuideFixture).","deviceLeftovers")
+
+    // GuideKit finds a feature's fixture by its registry object's name (WagersFeature: WagersGuide). One named otherwise,
+    // or kept outside the feature's own files, would never run.
+    @Test fun guideFixturesAreNamedForTheirFeature(){
+        val fixture=Regex("""\bobject\s+(\w+)\s*:\s*GuideFixture\b""")
+        val names=Features.all.associateBy{it::class.simpleName!!.removeSuffix("Feature")+"Guide"}
+        val found=device.listFiles().orEmpty().filter{it.name.endsWith(".kt")}.flatMap{file->
+            fixture.findAll(codeOnly(file.readText())).map{it.groupValues[1] to file.name}.toList()}
+        assertTrue("some feature has a guide fixture",found.isNotEmpty())
+        for((name,file) in found){
+            val f=names[name]
+            assertNotNull("$name in $file is named for no feature (WagersFeature: WagersGuide)",f)
+            assertTrue("$name lives in $file, outside ${f!!.id}'s files",fences.first{it.id==f.id}.ownsCheck(file))
+        }
     }
 
     @Test fun everyFeatureIsFencedAndHasItsOwnFile(){
@@ -179,6 +218,7 @@ class ModuleFenceTests {
             assertTrue("${f.id} is lower case",f.id.matches(Regex("[a-z]+")))
         }
         assertEquals("leftovers name only fenced features",emptySet<String>(),leftovers.keys-fences.map{it.id}.toSet())
+        assertEquals("device leftovers name only fenced features",emptySet<String>(),deviceLeftovers.keys-fences.map{it.id}.toSet())
     }
 
     // The scanner itself: code counts; comments, strings and characters don't, and files belong by name.
@@ -191,6 +231,15 @@ class ModuleFenceTests {
         assertFalse(errands.owns("Chat.kt"))
         assertFalse(fences.first{it.id=="records"}.owns("RecordingIndex.kt"))
         assertTrue(fences.first{it.id=="meetings"}.owns("RecordingIndex.kt"))
+        // androidTest: a feature's checks and shot file go by its names, a few checks by their own; the kit is core.
+        assertTrue(errands.ownsCheck("ErrandShots.kt") && errands.ownsCheck("ErrandsWorldChecks.kt"))
+        val bypost=fences.first{it.id=="bypost"}
+        assertTrue(bypost.ownsCheck("LaterChecks.kt") && bypost.ownsCheck("ByPostShots.kt"))
+        assertFalse(bypost.owns("LaterChecks.kt"))
+        assertTrue(fences.first{it.id=="wagers"}.ownsCheck("TallyChecks.kt"))
+        assertTrue(fences.first{it.id=="go"}.ownsCheck("GoShots.kt"))
+        for(core in listOf("GuideKit.kt","GuideShots.kt","ChatChecks.kt","WorldChecks.kt","TallyRunner.kt"))
+            assertTrue(core,fences.none{it.ownsCheck(core)})
         // A widget's receiver finishing in the background calls goAsync(), Android's word; Go's own words still count.
         val go=fences.first{it.id=="go"}
         assertFalse(go.words.containsMatchIn("val done=goAsync()"))

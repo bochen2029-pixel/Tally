@@ -62,6 +62,25 @@ class WagersWorldTests {
         assertEquals(emptyList<String>(),texts(listOf(snow.copy(settled=at(2026,12,9,9))),now,0L))
     }
 
+    // The tally's "Write to <name> about it" leaves the result to her next note only while that note will tell it; any
+    // other settled bet opened from the list gets the old draft (review 0.15).
+    @Test fun aResultIsLeftToTheNoteOnlyWhileItIsNews(){
+        val now=at(2026,12,17,21,12)
+        val all=before+snow+parcel
+        // Settled at 7:30 PM, her last reply at 5:12 PM: the next letter tells it.
+        assertTrue(wagerToldNext(snow,all,now,at(2026,12,17,17,12)))
+        // A letter answered since told it already.
+        assertFalse(wagerToldNext(snow,all,now,at(2026,12,17,20)))
+        // Over a week old, though no note was told since.
+        assertFalse(wagerToldNext(before[0],all,now,0L))
+        // Four results since the last letter: the note keeps the newest three.
+        val four=(1..4).map{bet("n$it","New bet $it","me",at(2026,12,10,9),at(2026,12,16,18),"held",at(2026,12,17,18,it))}
+        assertFalse(wagerToldNext(four[0],four,now,at(2026,12,17,17,12)))
+        assertTrue(wagerToldNext(four[3],four,now,at(2026,12,17,17,12)))
+        // An open bet has no result to tell.
+        assertFalse(wagerToldNext(parcel,all,now,0L))
+    }
+
     @Test fun theWritersBetsAndOneCalledOffKeepTheTallyAsItThenStood(){
         val now=at(2026,12,20,19,5)
         val told=at(2026,12,19,7,31)

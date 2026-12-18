@@ -30,6 +30,7 @@ import androidx.core.app.NotificationCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.*
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
 import java.util.UUID
@@ -44,9 +45,33 @@ private const val ON_THIS_DAY_HIDDEN="onthisday-hidden/"
 private const val LOOKBACK_KEY="lookback/"
 
 // When each of your letters went on the tape. A loaded book keeps only the time of the reply.
-private fun lookAskTimes(tape:Tape,book:String):Map<String,Long> = tape.readableDatabase.rawQuery(
+internal fun lookAskTimes(tape:Tape,book:String):Map<String,Long> = tape.readableDatabase.rawQuery(
     "SELECT turn_id,stamped_ms FROM tape WHERE book=? AND kind='ask'",arrayOf(book)).use{c->
     buildMap{while(c.moveToNext())put(c.getString(0),c.getLong(1))}
+}
+
+// On this day as chat's line (OnThisDayLine) and a letter's note (LookbackWorld.kt) both find it: the nearest anniversary
+// in the profile, or null. Every revision of chat and every note ask, and only the first ask of a day reads the letters
+// (design-015 D27): again once a letter comes or goes, a mark in Memory or the reply settings change, or the day turns.
+internal fun lookAnniversary(tape:Tape,book:LetterBook,today:LocalDate,zone:ZoneId=ZoneId.systemDefault()):OnThisDay? =
+    lookDays.find(book,today,zone){onThisDay(lookLetters(book,lookAskTimes(tape,book.id),zone),today){book.replies.forReader(it)}.firstOrNull()}
+private val lookDays=LookDays()
+
+// The anniversaries found lately, by everything they depend on. A few keys at a time: chat's, and a note's for a letter
+// that isn't on the tape yet (a hands-free letter, View context's next one), which counts one letter more.
+internal class LookDays(private val keep:Int=8){
+    private data class Key(val book:String,val day:LocalDate,val letters:Int,val marks:Map<String,Marking>,
+                           val replies:ReplySettings,val zone:ZoneId)
+    private val found=object:LinkedHashMap<Key,OnThisDay?>(16,0.75f,true){
+        override fun removeEldestEntry(eldest:MutableMap.MutableEntry<Key,OnThisDay?>)=size>keep
+    }
+    fun find(book:LetterBook,today:LocalDate,zone:ZoneId,look:()->OnThisDay?):OnThisDay?{
+        val key=Key(book.id,today,book.letters.size,book.memory.marks,book.replies,zone)
+        synchronized(found){if(found.containsKey(key))return found[key]}
+        val day=look()
+        synchronized(found){found[key]=day}
+        return day
+    }
 }
 
 // Per profile, in the local key/values: the chat line's switch ("0" is off), the day it was last hidden and
@@ -552,7 +577,7 @@ private fun yearView(d:LookData,book:LetterBook,year:Int,today:LocalDate):LookVi
         value=withContext(Dispatchers.IO){runCatching{
             val store=LookbackStore(app.tape)
             if(!store.lineOn(book.id) || store.hiddenOn(book.id)==today.toString())null
-            else onThisDay(lookLetters(book,lookAskTimes(app.tape,book.id)),today){book.replies.forReader(it)}.firstOrNull()
+            else lookAnniversary(app.tape,book,today)
         }.getOrNull()}
     }
     val e=found?.takeIf{!hidden} ?:return

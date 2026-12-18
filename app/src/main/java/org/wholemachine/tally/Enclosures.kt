@@ -322,12 +322,14 @@ internal suspend fun HomeModel.previewEnclosed(b:LetterBook,next:String):Boolean
             append("Provider · ").append(latest?.routes?.active?.host?.label.orEmpty()).append("\n")
             append("\n").append(f.webInstruction).append("\n")
             append("\nSystem prompt\n\n").append(f.prompt)
-            f.pairs.forEach{
-                if(!it.outgoing)append("\n\nYou\n\n").append(it.onWire())
+            // With Dates on letters, earlier letters show the stamps they carry on the wire (Frame.wireText).
+            val d=f.dated(b,b.replies.dateline && app.allows(Module.DATELINE))
+            d.pairs.forEach{
+                if(!it.outgoing)append("\n\nYou\n\n").append(d.wireText(it))
                 append("\n\nReply\n\n").append(it.answer)
             }
             if(next.isNotBlank() && f.withCue(decision.pace.cue)!=f)append("\n\nOne-turn cue\n\n").append(decision.pace.cue)
-            val stamp=f.dated(b,b.replies.dateline && app.allows(Module.DATELINE)).dateline
+            val stamp=d.dateline
             if(next.isNotBlank() && stamp.isNotEmpty())append("\n\nDate line\n\n").append(stamp)
             // A letter with an enclosure carries the note around it too, as any letter does (World.kt). It never opens the
             // Go board, so the note doesn't say it did, whatever the letter's words: no words go to that test.

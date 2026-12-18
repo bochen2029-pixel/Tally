@@ -1,5 +1,6 @@
 package org.wholemachine.tally
 
+import androidx.compose.runtime.Composable
 import androidx.work.WorkManager
 
 // The agenda and Write first (Module.FIRST requires it). Its files: Agenda.kt, Wakes.kt, CalendarUi.kt and this one.
@@ -11,6 +12,10 @@ object AgendaFeature:Feature {
     override val worldTitle="Agenda"
 
     // ·· navigation and chat (lane shell)
+    // Under her reply: a promise to write, kept as a Write first letter, with Cancel (AgendaPromise.kt).
+    @Composable override fun UnderReply(vm:HomeModel,book:LetterBook,e:Exchange,text:String,free:Boolean){
+        if(e.answer!=null && !e.outgoing && text.isNotEmpty() && vm.app.allows(Module.SCHEDULE))AgendaPromiseRow(vm,book,e,text,free)
+    }
 
     // ·· lifecycle (lane shell)
     // After a restore (which cancelled all work), at start and with the breaker back on: the sweep, and the work of
@@ -25,6 +30,10 @@ object AgendaFeature:Feature {
         val work=WorkManager.getInstance(app)
         for(p in open)if(runCatching{work.getWorkInfosForUniqueWork("tally-due-"+p.id).get().all{it.state.isFinished}}.getOrDefault(false))
             Wakes.schedule(app,p)
+    }
+    // An exchange has ended: her newest reply's promise to write becomes a Write first letter, once (AgendaPromise.kt).
+    override fun chatFree(app:TallyApp,book:String){
+        if(app.allows(Module.SCHEDULE))runCatching{keepLetterPromise(app,book)}
     }
 
     // ·· keeping (lane keep)

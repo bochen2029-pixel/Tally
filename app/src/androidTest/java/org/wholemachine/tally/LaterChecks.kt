@@ -134,16 +134,29 @@ class LaterChecks {
         app.timingOutput=post(3)
         val first=send(d,long)
         assertEquals(Move.LATER,first.pause!!.move)
-        // Writing again supersedes it, and the letter goes along with the next one in its own words.
+        // Since 0.15 a letter written meanwhile goes with it as a postscript: no timing request, and the same time. The
+        // earlier letter's return gives way to the postscript's.
         val follow="Did the lantern garden survive the frost?"
+        val decided=app.timingCalls
         val next=send(d,follow)
-        assertNotNull(next.answer)
-        // Since 0.14 the note of Tally's world comes first: this letter carries the one she was taking her time over.
-        val words=text(messages(app.lastBody).last())
-        assertTrue(words,words.startsWith("[Around this letter · a note from the app, not from the writer]\nThis letter: It carries the letter that came "))
-        assertEquals(long+"\n\n"+follow,words.substringAfter("Never quote this note.\n\n"))
+        assertEquals(decided,app.timingCalls)
+        assertNull(next.answer)
+        assertEquals(Basis.POSTSCRIPT,next.pause!!.basis)
+        assertEquals(first.pause.due,next.pause.due)
         assertEquals(PauseState.CONTINUED,db.load(d.id).letters.first{it.id==first.id}.pause!!.state)
         waitFor{work(first.id).all{it.state==WorkInfo.State.CANCELLED}}
+        waitFor{work(next.id).singleOrNull()?.state==WorkInfo.State.ENQUEUED}
+        shows("Goes with your next letter")
+        shows("with your letter of",substring=true)
+        // Answer now answers both at once, in their own words. Since 0.14 the note of Tally's world comes first.
+        tap("Answer now")
+        waitFor{free(d) && vm.book!!.letters.last().answer!=null}
+        val words=text(messages(app.lastBody).last())
+        assertTrue(words,words.startsWith("[Around this letter · a note from the app, not from the writer]\nThis letter: You chose to take your time over the letter that came "))
+        assertTrue(words,words.contains("The writer asked for your reply to both now."))
+        assertEquals(long+"\n\n"+follow,words.substringAfter("Never quote this note.\n\n"))
+        assertEquals(PauseState.CLAIMED,db.load(d.id).letters.last().pause!!.state)
+        waitFor{work(next.id).all{it.state==WorkInfo.State.CANCELLED}}
         shows("Went with your next letter")
         // A letter by post, run by the worker's logic two hours after it was due (a wait allows 15 minutes).
         app.timingOutput=post(2)
@@ -170,6 +183,89 @@ class LaterChecks {
         assertEquals(before,app.chatCalls)
         waitFor{vm.book!!.resting?.pause?.state==PauseState.HELD}
         shows("Return paused")
+        // Paused by itself, it said so once (a quiet notification, ByPost.kt).
+        assertNotNull(db.setting("later/paused/"+stale.id))
+        assertTrue(db.checkChain()>0)
+    }
+
+    // design-015 §3.3: a line typed and deleted, a draft left in the box and another profile opened all spare the letter
+    // by post. The test runs the worker's logic itself after the due time.
+    @Test fun typingADraftAndAnotherProfileSpareIt() {
+        val d=open("A correspondent who answers long letters in the evening.")
+        val vm=d.vm
+        db.replySettings(d.id,ReplySettings(chooseTurn=true,later=true))
+        app.changed()
+        waitFor{free(d) && vm.book!!.replies.later && app.visibleChat==d.id}
+        app.timingOutput=post(3)
+        val letter=send(d,"The orchard is quiet now that the pickers have gone. I keep thinking about what my grandmother said "+
+            "about pruning, that you cut for the tree you want in ten years. Take your time with this one.")
+        assertEquals(Move.LATER,letter.pause!!.move)
+        val due=letter.pause.due
+        Delayed.cancel(app,letter.id)
+        ui.onNodeWithTag("letter").performTextReplacement("I meant to say")
+        ui.onNodeWithTag("letter").performTextReplacement("")
+        ui.onNodeWithTag("letter").performTextReplacement("A draft for tomorrow.")
+        waitFor{db.load(d.id).draft=="A draft for tomorrow."}
+        assertTrue(db.load(d.id).letters.last().pause!!.live)
+        shows("Writing back",substring=true)
+        // While the owner writes in that chat, on screen, the worker waits and tries again.
+        val calls=app.chatCalls
+        assertFalse(Delayed.attempt(app,d.id,letter.id,due+60_000L,Transport(app.client)){false})
+        assertEquals(calls,app.chatCalls)
+        assertTrue(db.load(d.id).letters.last().pause!!.live)
+        // Another profile opens: the letter by post still comes, written in its own profile, and the draft stays there.
+        val other=db.settings(null,"Another voice entirely.","test-chat","June")
+        app.changed()
+        waitFor{vm.book?.id==other && !vm.busy}
+        assertTrue(db.load(d.id).letters.last().pause!!.live)
+        assertTrue(Delayed.attempt(app,d.id,letter.id,due+60_000L,Transport(app.client)){false})
+        assertEquals(calls+1,app.chatCalls)
+        val there=db.load(d.id)
+        assertEquals(letter.id,there.letters.last().id)
+        assertNotNull(there.letters.last().answer)
+        assertEquals(PauseState.AUTOMATIC,there.letters.last().pause!!.state)
+        assertEquals("A draft for tomorrow.",there.draft)
+        assertTrue(db.checkChain()>0)
+    }
+
+    // design-015 §3.3: a postscript rests with the letter by post and is answered with it at its time, in one reply.
+    @Test fun aPostscriptIsAnsweredWithItAtItsTime() {
+        val d=open("A correspondent who answers long letters in the evening.")
+        val vm=d.vm
+        db.replySettings(d.id,ReplySettings(chooseTurn=true,later=true))
+        app.changed()
+        waitFor{free(d) && vm.book!!.replies.later}
+        app.timingOutput=post(3)
+        val long="I found my father’s logbook from the canal years. Every lock, every weather note, the price of diesel in "+
+            "1987. I don’t know yet what to do with it. Take your time with this one."
+        val first=send(d,long)
+        assertEquals(Move.LATER,first.pause!!.move)
+        val decided=app.timingCalls
+        val ps="P.S. The heron came back this morning. Did you ever see one fish in the snow?"
+        val second=send(d,ps)
+        assertEquals(decided,app.timingCalls)
+        assertEquals(Basis.POSTSCRIPT,second.pause!!.basis)
+        assertEquals(first.pause.due,second.pause.due)
+        assertTrue(second.pause.live)
+        waitFor{work(second.id).singleOrNull()?.state==WorkInfo.State.ENQUEUED}
+        waitFor{work(first.id).all{it.state==WorkInfo.State.CANCELLED}}
+        shows("Goes with your next letter")
+        shows("with your letter of",substring=true)
+        shot("74-postscript")
+        // At its time the worker answers both in one reply by post, and the note says so.
+        Delayed.cancel(app,second.id)
+        val calls=app.chatCalls
+        assertTrue(Delayed.attempt(app,d.id,second.id,second.pause.due+60_000L,Transport(app.client)){false})
+        assertEquals(calls+1,app.chatCalls)
+        val words=text(messages(app.lastBody).last())
+        assertTrue(words,words.contains("and the writer added this postscript"))
+        assertTrue(words,words.contains("This is your reply by post to both."))
+        assertEquals(long+"\n\n"+ps,words.substringAfter("Never quote this note.\n\n"))
+        waitFor{free(d) && vm.book!!.letters.last().answer!=null}
+        assertEquals(second.id,vm.book!!.letters.last().id)
+        assertEquals(PauseState.AUTOMATIC,vm.book!!.letters.last().pause!!.state)
+        shows("By post")
+        shows("Went with your next letter")
         assertTrue(db.checkChain()>0)
     }
 }

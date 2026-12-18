@@ -9,7 +9,10 @@ enum class Basis(val label:String) {
     SPACE("This felt like a moment to leave room."),
     CLOSING("The exchange seemed complete."),
     REQUEST("You explicitly asked for no reply."),
-    LETTER("A letter like this deserves a considered answer.")
+    LETTER("A letter like this deserves a considered answer."),
+    // A letter written while one waits by post, answered with it at its time (LetterBook.joining, ByPost.kt). Matched on
+    // the phone: no timing request.
+    POSTSCRIPT("You added it to a letter waiting for its reply by post.")
 }
 enum class PauseState { OPEN, HELD, CONTINUED, CLAIMED, AUTOMATIC }
 data class Pause(val move:Move,val basis:Basis,val at:Long,val due:Long=0L,
@@ -17,9 +20,21 @@ data class Pause(val move:Move,val basis:Basis,val at:Long,val due:Long=0L,
     val live get()=state==PauseState.OPEN && (move==Move.WAIT || move==Move.LATER)
     val claimed get()=state==PauseState.CLAIMED || state==PauseState.AUTOMATIC
     val waiting get()=state==PauseState.OPEN || state==PauseState.HELD
+    // Writing in that chat (a keystroke, a saved draft, a part, a photo) or opening another profile stops a short wait,
+    // whose reply would cross what is being written. A letter by post stays on its way (design-015, D1).
+    val givesWay get()=live && move==Move.WAIT
     // Android defers background work. A letter by post may arrive this late.
     val grace get()=if(move==Move.LATER)12*3_600_000L else 15*60_000L
     val packed get()=listOf(move.name,basis.name,at,due,checked,state.name).joinToString("|")
+    // Who may take this turn now (Tape.claimAnswer). Answer now (automatic false): the profile on screen. The worker: a
+    // live pause at its time, within its grace, with Room for quiet on. A letter by post is taken in any profile and with a
+    // draft in the box (design-015, D1-D2); a short wait only in the profile on screen with an empty box. Never while
+    // parts wait to be sent.
+    fun claimable(automatic:Boolean,now:Long,current:Boolean,parts:Boolean,draft:Boolean,chooseTurn:Boolean):Boolean{
+        val post=move==Move.LATER
+        if(parts || !waiting || !(current || (automatic && post)))return false
+        return !automatic || (live && now>=due && now-due<=grace && chooseTurn && (post || !draft))
+    }
     companion object {
         fun read(value:String?):Pause? {
             if(value.isNullOrEmpty())return null
@@ -27,11 +42,15 @@ data class Pause(val move:Move,val basis:Basis,val at:Long,val due:Long=0L,
                 val p=value.split('|')
                 require(p.size==6)
                 val move=Move.valueOf(p[0])
+                val basis=Basis.valueOf(p[1])
                 val at=p[2].toLong()
                 val due=p[3].toLong()
+                // A postscript keeps the time of the letter it goes with, so it can be due within the hour.
+                val soonest=if(basis==Basis.POSTSCRIPT)1L else 3_600_000L
                 require(at>0 && ((move==Move.WAIT && due-at in 1..120000) || (move==Move.QUIET && due==0L) ||
-                    (move==Move.LATER && due-at in 3_600_000L..36*3_600_000L)))
-                Pause(move,Basis.valueOf(p[1]),at,due,p[4].toBooleanStrict(),PauseState.valueOf(p[5]))
+                    (move==Move.LATER && due-at in soonest..36*3_600_000L)))
+                require(basis!=Basis.POSTSCRIPT || move==Move.LATER)
+                Pause(move,basis,at,due,p[4].toBooleanStrict(),PauseState.valueOf(p[5]))
             }.getOrNull()
         }
     }

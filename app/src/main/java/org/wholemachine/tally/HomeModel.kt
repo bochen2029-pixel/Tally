@@ -53,7 +53,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     }
     fun attachShot(shot:Shot)=runLocal {
         if(!app.allows(Module.PHOTO) || book?.pending!=null || book?.queued?.isNotEmpty()==true || photo!=null)return@runLocal
-        stopWaiting()
+        giveWay()
         photo=withContext(io){pictures.store(shot.forLookup())}
         snapshot=null
         roll=false
@@ -267,7 +267,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         val id=book?.id ?: return
         draft=s
         app.writingIn=id.takeIf{s.isNotBlank()}
-        if(s.isNotBlank() && book?.resting?.pause?.live==true)stopWaiting()
+        if(s.isNotBlank())giveWay()
         saveDraft?.cancel()
         saveDraft=viewModelScope.launch(io) { delay(320); db.putDraft(id,s) }
     }
@@ -452,7 +452,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         }
     }
     fun photo(uri:Uri)=runLocal {
-        stopWaiting()
+        giveWay()
         try {photo=withContext(io){pictures.add(uri)}}
         catch (_:Exception){problem="Couldn’t read that image. Try another photo."}
     }
@@ -532,6 +532,9 @@ class HomeModel(application:Application):AndroidViewModel(application) {
             if(runCatching{db.pauseReturn(b.id,e.id)}.getOrDefault(false))app.changed()
         }
     }
+    // Writing (a keystroke, a photo) stops a short wait, whose reply would cross it. A letter by post stays on its way:
+    // sent, the new letter goes with it as a postscript (design-015, D1).
+    private fun giveWay(){ if(book?.resting?.pause?.givesWay==true)stopWaiting() }
     fun answerNow(turn:String) {
         if(!canDispatch() || book?.resting?.id!=turn || book?.queued?.isNotEmpty()==true)return
         send(resumeTurn=turn)
@@ -609,7 +612,12 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                 }else explicit
                 if(api.stopped)throw RequestIssue("Reply stopped.")
                 if(!retry && !resume && attachment==null && clip==null && selection==null && web==null && app.allows(Module.TURNS) && record.replies.chooseTurn){
-                    val pause=when(turnPath(record,text,later=app.allows(Module.LATER))) {
+                    val later=app.allows(Module.LATER)
+                    // A letter written while one waits by post goes with it as a postscript, answered with it at its time, or
+                    // at once when that time has come: no timing request either way (LetterBook.joining, ByPost.kt). b is the
+                    // book before this letter went on the tape, when that letter was still on its way.
+                    val joining=if(later)b.joining(text,System.currentTimeMillis()) else null
+                    val pause=if(joining!=null)joining.pause else when(turnPath(record,text,later=later)) {
                         TurnPath.NORMAL ->null
                         TurnPath.REQUESTED_QUIET -> Pause(Move.QUIET,Basis.REQUEST,System.currentTimeMillis())
                         TurnPath.ASK -> {
@@ -795,12 +803,14 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                 }else if(canCheckSearch(next,access))append("\nOn send, this question may go to "+(if(access.jev)"JEV, " else "")+"your model and DeepSeek for a search.\n")
                 if(f.webInstruction.isNotEmpty())append("\n").append(f.webInstruction).append("\n")
                 append("\nSystem prompt\n\n").append(f.prompt)
-                f.pairs.forEach {
-                    if(!it.outgoing) append("\n\nYou\n\n").append(it.onWire())
+                // With Dates on letters, earlier letters show the stamps they carry on the wire (Frame.wireText).
+                val d=f.dated(b,b.replies.dateline && app.allows(Module.DATELINE))
+                d.pairs.forEach {
+                    if(!it.outgoing) append("\n\nYou\n\n").append(d.wireText(it))
                     append("\n\nReply\n\n").append(it.answer)
                 }
                 if(next.isNotBlank() && f.withCue(decision.pace.cue)!=f)append("\n\nOne-turn cue\n\n").append(decision.pace.cue)
-                val stamp=f.dated(b,b.replies.dateline && app.allows(Module.DATELINE)).dateline
+                val stamp=d.dateline
                 if(next.isNotBlank() && stamp.isNotEmpty())append("\n\nDate line\n\n").append(stamp)
                 if(next.isNotBlank())app.worldPreview(b,f).let{if(it.isNotEmpty())append("\n\nAround this letter\n\n").append(it)}
                 if(f.archiveNote.isNotEmpty())append("\n\nFrom your recordings\n\n").append(f.archiveNote)
