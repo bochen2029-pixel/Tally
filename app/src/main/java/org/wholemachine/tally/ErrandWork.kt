@@ -41,6 +41,9 @@ class ErrandStore(private val app:TallyApp){
             c.getLong(14),c.getLong(15),c.getLong(16),c.getString(17),c.getString(18)))}
     }
     fun list(book:String)=rows("book=?",arrayOf(book))
+    // For Tally's world (ErrandsWorld.kt): the open errands and those that ended after since, the only ones a letter's
+    // note can mention. The profile's long history of finished errands, each with its sources' excerpts, stays unread.
+    fun around(book:String,since:Long)=rows("book=? AND (state IN ('planned','running','ready') OR finished>?)",arrayOf(book,since.toString()))
     fun get(id:String)=rows("id=?",arrayOf(id)).firstOrNull()
     fun checking(book:String,reply:String)=rows("book=? AND reply=? AND kind='check'",arrayOf(book,reply)).firstOrNull()
     fun none()=!db.rawQuery("SELECT 1 FROM errands LIMIT 1",null).use{it.moveToFirst()}

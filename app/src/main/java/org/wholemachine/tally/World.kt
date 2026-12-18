@@ -30,7 +30,8 @@ class WorldContext(val app:TallyApp,val book:LetterBook,val turn:String,val lett
     fun news(at:Long)=worldNews(at,told,now)
 }
 // A NEWS line is news once: after the last told note, never older than seven days, never from the future.
-fun worldNews(at:Long,told:Long,now:Long)=at>maxOf(told,now-7*86_400_000L) && at<=now
+const val WORLD_NEWS_AGE=7*86_400_000L
+fun worldNews(at:Long,told:Long,now:Long)=at>maxOf(told,now-WORLD_NEWS_AGE) && at<=now
 
 // Shared by every source, so the note reads as one voice (design-014 §3.6). When something happens or happened:
 // "today at 9 AM", "tomorrow at 8 AM", "yesterday at 6 PM", "last night at 11:42 PM" (said in the morning), a weekday
@@ -101,16 +102,23 @@ private fun worldText(lines:List<Pair<Tier,String>>):String{
     }
 }
 
+// The profile's letters as a request will see them. A letter that isn't on the tape yet (a hands-free letter, View
+// context's next letter) comes last, as a letter of the current prompt, as it will be once it is written there.
+internal fun LetterBook.around(e:Exchange?):LetterBook=
+    if(e==null || letters.any{it.id==e.id})this else copy(letters=letters+e.copy(generation=versions.size))
+
 // What the live sources say around one letter: the note, markers for the earlier letters in this request and at most
 // one picture, never over the owner's own photo and never without a route (Write first goes in words). Every source
-// runs in runCatching: a broken one never breaks a letter.
+// runs in runCatching: a broken one never breaks a letter. Tally's world off in Circuit breakers (Text only turns it off
+// with the rest) leaves every letter without a note.
 private class Gathered(val note:WorldNote,val markers:Map<String,String>,val picture:WorldPicture?)
 private fun TallyApp.gathered(book:LetterBook,turn:String,letter:Exchange?,frame:Frame,route:ModelRoute?,spoken:Boolean,
                               now:Long,preview:Boolean):Gathered{
     // Before any note was told, news runs from her last letter (Dateline.kt).
     val told=runCatching{tape.setting("world/told/"+book.id)?.toLongOrNull()}.getOrNull() ?:book.lastReplyAt() ?:0L
-    val ctx=WorldContext(this,book,turn,letter,route,spoken,now,told,preview)
-    val sources=Features.on(this).filter{f->f.worldTitle.isNotEmpty() && runCatching{f.worldOn(this,book.id)}.getOrDefault(false)}
+    val ctx=WorldContext(this,book.around(letter),turn,letter,route,spoken,now,told,preview)
+    val sources=(if(allows(Module.WORLD))Features.on(this) else emptyList())
+        .filter{f->f.worldTitle.isNotEmpty() && runCatching{f.worldOn(this,book.id)}.getOrDefault(false)}
     val lines=sources.flatMap{s->runCatching{s.world(ctx)}.getOrDefault(emptyList())}
     val earlier=frame.pairs.filter{!it.outgoing}.mapTo(hashSetOf()){it.id}
     val markers=sources.map{s->runCatching{s.markers(ctx)}.getOrDefault(emptyMap()).filterKeys{it in earlier}}
@@ -123,13 +131,13 @@ private fun TallyApp.gathered(book:LetterBook,turn:String,letter:Exchange?,frame
 // What the next letter would carry, for View context and the World page: the exact note, a line for a picture (never
 // drawn here) and one for the markers on earlier letters, and the lines that didn't fit. Reads only: the sources see
 // ctx.preview and write nothing. A retry answers the pending letter; a new letter isn't on the tape yet, so its words
-// (the frame's) stand in for it.
+// (the frame's) stand in for it, with the frame's photo: a photo letter never opens the Go board.
 class WorldPeek(val text:String,val left:List<WorldLine>)
 fun TallyApp.worldPeek(book:LetterBook,frame:Frame,now:Long=System.currentTimeMillis()):WorldPeek=runCatching{
     if(frame.jsonOnly)return@runCatching WorldPeek("",emptyList())
     val route=runCatching{tape.account()?.route}.getOrNull()
     val next=book.pending
-    val w=gathered(book,next?.id.orEmpty(),next ?:Exchange("",frame.fresh),frame,route,false,now,true)
+    val w=gathered(book,next?.id.orEmpty(),next ?:Exchange("",frame.fresh,photo=frame.jpeg),frame,route,false,now,true)
     val marked=frame.pairs.filter{!it.outgoing && it.id in w.markers}
     WorldPeek(buildString{
         append(w.note.text)
@@ -152,7 +160,8 @@ fun TallyApp.worldTold(view:WorldView){
 
 // The note for one letter's request. Where a letter's Frame is finalized: ReplyReviewer.deliver (typed, hands-free,
 // delayed, by post, Post it later) and AgendaWorker (Write first, route null). Never JSON decisions. A hands-free
-// letter's book was read before its turn was written, so the letter's words stand in for it; Write first answers none.
+// letter's book was read before its turn was written, so the letter's words stand in for it, last among the profile's
+// letters (around): a letter by post it carries along is named as on any other letter. Write first answers none.
 fun TallyApp.worldly(book:LetterBook,turn:String,frame:Frame,route:ModelRoute?,spoken:Boolean=false,
                      now:Long=System.currentTimeMillis()):Frame{
     if(frame.jsonOnly)return frame

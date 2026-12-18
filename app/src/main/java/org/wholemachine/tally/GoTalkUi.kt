@@ -103,7 +103,7 @@ private fun offline(app:TallyApp)=runCatching{app.getSystemService(ConnectivityM
     if(!app.allows(Module.GO))return
     val revision by app.go.revision.collectAsState()
     val game by produceState<GoGame?>(null,book.id,revision){
-        value=withContext(Dispatchers.IO){runCatching{app.go.games(book.id).firstOrNull{it.active}}.getOrNull()}
+        value=withContext(Dispatchers.IO){runCatching{app.openGame(book.id)}.getOrNull()}
     }
     val now=System.currentTimeMillis()
     val g=game?.let{runCatching{it.tick(now)}.getOrDefault(it)}?.takeIf{it.active} ?:return

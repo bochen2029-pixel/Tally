@@ -39,4 +39,38 @@ class ChatCoreTests {
         val torn="A"+high+"B"
         assertNotEquals(torn,String(torn.toByteArray(),Charsets.UTF_8))
     }
+
+    // HomeModel.refresh reads the whole book again after every change. Kept against the book shown, what didn't change is
+    // the same instance, so comparing the two on the main thread (latest's equality, keys chat remembers by the book) never
+    // walks every letter's words; and it equals the book read, so nothing on screen changes.
+    @Test fun aBookReadAgainKeepsWhatDidNotChange(){
+        // Each read makes its own strings, as the tape's cursor does.
+        fun words(s:String)=String(s.toCharArray())
+        fun read(vararg answers:String?)=LetterBook("b",words("You are Tally."),
+            answers.mapIndexed{i,a->Exchange("t$i",words("Letter $i"),a?.let(::words))},0,listOf(words("You are Tally.")))
+        val shown=read("One.","Two.",null)
+        // Nothing changed: the book shown itself.
+        assertSame(shown,read("One.","Two.",null).reusing(shown))
+        // A reply came: the book read, with the letters before it the very ones shown.
+        val fresh=read("One.","Two.","Three.")
+        val kept=fresh.reusing(shown)
+        assertEquals(fresh,kept)
+        assertNotEquals(shown,kept)
+        assertSame(shown.letters[0],kept.letters[0])
+        assertSame(shown.letters[1],kept.letters[1])
+        assertSame(fresh.letters[2],kept.letters[2])
+        assertSame(shown.prompt,kept.prompt)
+        assertSame(shown.versions,kept.versions)
+        // A new letter, a letter set aside, another profile, nothing shown yet.
+        val more=read("One.","Two.","Three.",null).reusing(kept)
+        assertEquals(4,more.letters.size)
+        assertSame(kept.letters[2],more.letters[2])
+        val aside=fresh.copy(letters=fresh.letters.mapIndexed{i,e->if(i==1)e.copy(abandoned=true) else e}).reusing(kept)
+        assertSame(kept.letters[0],aside.letters[0])
+        assertTrue(aside.letters[1].abandoned)
+        assertSame(kept.letters[2],aside.letters[2])
+        val other=read("One.").copy(id="c")
+        assertSame(other,other.reusing(shown))
+        assertSame(fresh,fresh.reusing(null))
+    }
 }

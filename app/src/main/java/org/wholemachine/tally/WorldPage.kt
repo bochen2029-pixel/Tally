@@ -23,7 +23,8 @@ import kotlinx.coroutines.withContext
 
 // Settings → <name>’s world (Page.WORLD): a switch per source for this profile (Feature.worldTitle, worldOn,
 // setWorldOn), then the exact note the next letter would carry, built as View context builds its request (worldPeek),
-// and the lines that didn't fit. A source whose feature is off in Circuit breakers says so and adds nothing.
+// and the lines that didn't fit. A source whose feature is off in Circuit breakers says so and adds nothing. With Tally’s
+// world itself off there (Module.WORLD, also by Text only) no note goes at all, and the page says so once.
 @Composable fun WorldPage(vm:HomeModel){
     val b=vm.book ?:return
     val app=vm.app
@@ -51,6 +52,8 @@ import kotlinx.coroutines.withContext
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal=edge,vertical=18.dp)){
             Minor("With each letter, the app tells $name what is going on in this correspondence: a game in progress, a bet that’s due, an errand on its way. "+
                 "The note goes to your AI provider with that letter only and is never saved on the tape. News goes once. What still stands goes with every letter.")
+            val allowed=app.allows(Module.WORLD)
+            if(!allowed)Minor("Tally’s world is off in Circuit breakers, so your letters go without this note.",Modifier.padding(top=10.dp),Clay)
             Spacer(Modifier.height(20.dp))
             Label("Sources for this profile")
             Spacer(Modifier.height(4.dp))
@@ -59,16 +62,16 @@ import kotlinx.coroutines.withContext
                 val on=moved[f.id] ?:stored[f.id] ?:f.worldByDefault
                 Row(Modifier.fillMaxWidth().padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically){
                     Column(Modifier.weight(1f).padding(end=10.dp)){
-                        Text(f.worldTitle,color=if(live)Ink else Muted,fontSize=16.sp)
+                        Text(f.worldTitle,color=if(live && allowed)Ink else Muted,fontSize=16.sp)
                         if(!live)Minor("Off in Circuit breakers",Modifier.padding(top=3.dp))
                     }
-                    Switch(on && live,{yes->
+                    Switch(on && live && allowed,{yes->
                         moved=moved+(f.id to yes)
                         scope.launch{
                             withContext(Dispatchers.IO){runCatching{f.setWorldOn(app,b.id,yes)}}
                             app.changed()
                         }
-                    },enabled=live,modifier=Modifier.semantics{contentDescription=f.worldTitle})
+                    },enabled=live && allowed,modifier=Modifier.semantics{contentDescription=f.worldTitle})
                 }
             }
             Spacer(Modifier.height(16.dp));HorizontalDivider(color=Rule);Spacer(Modifier.height(20.dp))
@@ -76,7 +79,8 @@ import kotlinx.coroutines.withContext
             val p=peek
             when{
                 p==null->Minor("Reading…",Modifier.padding(top=8.dp))
-                p.text.isEmpty()->Minor("Nothing to tell $name with your next letter right now.",Modifier.padding(top=8.dp))
+                p.text.isEmpty()->Minor(if(allowed)"Nothing to tell $name with your next letter right now." else "Nothing, while Tally’s world is off in Circuit breakers.",
+                    Modifier.padding(top=8.dp))
                 else->{
                     Minor("The note your next letter would carry, after its date line and before your words.",Modifier.padding(top=8.dp))
                     SelectionContainer{

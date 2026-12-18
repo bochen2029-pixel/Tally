@@ -153,6 +153,18 @@ class WorldTests {
         assertEquals("\"aaaaaaaaa…\"",worldQuote("a".repeat(30),10))
     }
 
+    // A letter that isn't on the tape yet (hands-free, View context's next letter) joins the profile's letters last, as a
+    // letter of the current prompt, so the sources see it as it will be written; one already there isn't added again.
+    @Test fun aLetterNotYetOnTheTapeComesLast(){
+        val book=LetterBook("b","Second prompt.",listOf(Exchange("a","First","One",generation=2)),1L,listOf("First prompt.","Second prompt."))
+        val next=book.around(Exchange("t","Hello"))
+        assertEquals(listOf("a","t"),next.letters.map{it.id})
+        assertEquals(2,next.letters.last().generation)
+        assertEquals("t",next.pending?.id)
+        assertSame(book,book.around(book.letters.single()))
+        assertSame(book,book.around(null))
+    }
+
     @Test fun aFrameCarriesNoWorldUntilOneIsBuilt(){
         val f=frame("My original voice.",listOf(Exchange("1","My question","An answer")),"New message")
         assertNull(f.world)

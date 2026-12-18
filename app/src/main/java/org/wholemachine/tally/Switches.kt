@@ -50,6 +50,7 @@ enum class Module(val title:String,val detail:String) {
     MEMORY("Long memory","Allow each profile to recall earlier exchanges. Turn it on for a profile in Memory."),
     STYLE("Reply length","Let each profile choose a short cue for a particular turn."),
     DATELINE("Dates on letters","Date a letter written after a pause so Tally knows time has passed. Enable per profile in Reply style."),
+    WORLD("Tally’s world","Tell Tally with each letter what is going on in the correspondence: a game, a bet that’s due, an errand. Choose the sources per profile in Settings."),
     TIMING("Message timing","Allow several typed messages to go together. Choose timing in Reply style."),
     TURNS("Turn taking","Allow this profile to wait or leave a message unanswered when enabled in Reply style."),
     LATER("Letters by post","Let Tally take time over a letter that deserves it and write back later. Enable per profile in Reply style."),

@@ -56,4 +56,20 @@ class ByPostWorldTests {
         assertNull(carriedByPost(book(earlier,waited,next.copy(photo="photo.jpg")),"c"))
         assertNull(carriedByPost(book(earlier,next),"c"))
     }
+
+    // A hands-free letter's note is built from the book read before its turn went on the tape; World.kt places the letter
+    // last among them (LetterBook.around), and its request carries the letter by post all the same (inSequence): it says so.
+    @Test fun aHandsFreeLetterCarriesItToo(){
+        val earlier=Exchange("a","A long letter about the winter.",answer="An answer.")
+        val waited=Exchange("b","Another long letter, to think over.",pause=post(PauseState.OPEN))
+        val spoken=Exchange("c","Another long letter, to think over.\n\nAnd one more thing.")
+        assertEquals(came,carriedByPost(book(earlier,waited).around(spoken),"c"))
+        assertEquals(listOf(WorldLine(Tier.LETTER,"It carries the letter that came today at 1:20 PM, which you chose to take your time over: "+
+            "the writer wrote again before your reply by post.")),
+            byPostLines(spoken.pause,carriedByPost(book(earlier,waited).around(spoken),"c"),sunday,0L,zone))
+        // Written before the prompt changed, it doesn't go along (inSequence), and nothing rides with a letter on its own.
+        val edited=LetterBook("book","You are Tally, now.",listOf(earlier,waited),1L,listOf("You are Tally.","You are Tally, now."))
+        assertNull(carriedByPost(edited.around(spoken),"c"))
+        assertNull(carriedByPost(book(earlier).around(spoken),"c"))
+    }
 }

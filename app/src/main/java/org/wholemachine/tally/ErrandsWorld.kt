@@ -9,7 +9,9 @@ import java.time.ZoneId
 // Three lines of each at most. Reads only.
 fun errandsWorld(ctx:WorldContext):List<WorldLine> = runCatching{
     val store=ErrandStore(ctx.app)
-    if(!store.enabled(ctx.book.id))emptyList<WorldLine>() else errandsLines(store.list(ctx.book.id),ctx.now,ctx.told,ctx.zone)
+    // An errand that ended a week ago or more can't be news (worldNews), so only open and recent ones are read.
+    if(!store.enabled(ctx.book.id))emptyList<WorldLine>()
+    else errandsLines(store.around(ctx.book.id,ctx.now-WORLD_NEWS_AGE),ctx.now,ctx.told,ctx.zone)
 }.getOrDefault(emptyList())
 
 private const val ERRAND_LINES=3

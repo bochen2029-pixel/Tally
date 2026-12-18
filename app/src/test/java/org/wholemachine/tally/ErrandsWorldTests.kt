@@ -118,6 +118,30 @@ class ErrandsWorldTests {
             "so don't answer it here.",l.short)
     }
 
+    // A letter's note reads only the open errands and those that ended within the week news keeps (ErrandStore.around):
+    // whatever that leaves unread, however long the profile's history, could never have made a line.
+    @Test fun aLongHistoryOfErrandsAddsNothingToRead(){
+        val now=at(2026,12,20,19,5)
+        val week=now-WORLD_NEWS_AGE
+        val made=listOf(now-2*3_600_000L,now-30*86_400_000L)
+        val ended=listOf(now-3_600_000L,week+60_000L,week,week-60_000L,now-60*86_400_000L)
+        val all=listOf("planned","running","ready","done","failed","unchanged","cancelled").flatMap{s->
+            val open=s in setOf("planned","running","ready")
+            made.flatMap{c->(if(open)listOf(0L) else ended).map{f->
+                errand("$s-$c-$f","the $s question, made ${made.indexOf(c)}, ended ${ended.indexOf(f)}",c,at(2026,12,21,8),s,
+                    finished=f,sources=1)}}}
+        val read=all.filter{it.open || it.finished>week}
+        assertTrue(read.size<all.size)
+        for(told in listOf(0L,at(2026,12,10,9),at(2026,12,19,7,31))){
+            // Each one left unread makes no line even on its own, so it can't change a note.
+            for(e in all-read.toSet())assertEquals(e.id,emptyList<WorldLine>(),lines(listOf(e),now,told))
+            assertEquals(lines(all,now,told),lines(read,now,told))
+        }
+        // A minute inside the week, an errand that ended is still news.
+        for(s in listOf("done","failed","unchanged","cancelled"))
+            assertTrue(s,lines(read.filter{it.state==s && it.finished==week+60_000L},now,0L).isNotEmpty())
+    }
+
     @Test fun noErrandsNoLines(){
         assertEquals(emptyList<WorldLine>(),lines(emptyList(),at(2026,12,20,19,5),0L))
         // Long finished: nothing to tell.

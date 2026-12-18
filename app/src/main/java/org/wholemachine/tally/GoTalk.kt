@@ -157,11 +157,12 @@ fun goShort(g:GoGame,zone:ZoneId=ZoneId.systemDefault()):String{
 }
 
 // Go's lines in a letter's note: LETTER when this letter asked to play (the board opened on the writer's screen), and
-// NOW the game, open or ended in the last two days, with its one-line short form.
-fun goLines(game:GoGame?,ended:GoGame?,opened:Boolean,now:Long,zone:ZoneId=ZoneId.systemDefault()):List<WorldLine>{
+// NOW the game, open or ended in the last two days, with its one-line short form. spoken: a hands-free letter, which
+// opens the board only while chat is on screen (VoiceService), so its note says no more than that they asked.
+fun goLines(game:GoGame?,ended:GoGame?,opened:Boolean,now:Long,zone:ZoneId=ZoneId.systemDefault(),spoken:Boolean=false):List<WorldLine>{
     val note=goNote(game,ended,opened,now,zone)
     return listOfNotNull(
-        if(!opened)null else WorldLine(Tier.LETTER,"The writer asked to play Go, and the app opened "+
+        if(!opened)null else WorldLine(Tier.LETTER,if(spoken)"The writer asked to play Go." else "The writer asked to play Go, and the app opened "+
             (if(game!=null)"your game" else "the Go board")+" on their screen."),
         if(note.isEmpty())null else WorldLine(Tier.NOW,note,(game ?:ended)?.let{goShort(it,zone)}))
 }
@@ -172,10 +173,21 @@ private fun TallyApp.endedLately(g:GoGame,now:Long,mark:Boolean):Boolean{
     val first=tape.setting(endedKey(g.id))?.toLongOrNull() ?:now.also{if(mark)tape.configure(endedKey(g.id),it.toString())}
     return now-first<=GO_RECENT
 }
+// The profile's open game, from its one indexed row (current_go: one at most), decoded alone.
+internal fun TallyApp.openGame(book:String):GoGame? = tape.readableDatabase.rawQuery(
+    "SELECT id,revision,body FROM go_games WHERE book=? AND active=1 LIMIT 1",arrayOf(book)).use{c->
+    if(c.moveToFirst())GoGame.read(book,c.getString(0),c.getInt(1),c.getString(2)) else null}
+// The profile's latest game that was played, not imported for review: the open one (no played game is newer, as another
+// starts only once it has ended), else the newest. Rows are decoded newest first only until it is found, so a letter's
+// note never decodes every game the profile played or imported (an SGF of up to 300 KB each), twice (lines and picture).
+private fun TallyApp.latestGame(book:String):GoGame? = openGame(book) ?:tape.readableDatabase.rawQuery(
+    "SELECT id,revision,body FROM go_games WHERE book=? ORDER BY rowid DESC",arrayOf(book)).use{c->
+    generateSequence{if(c.moveToNext())GoGame.read(book,c.getString(0),c.getInt(1),c.getString(2)) else null}
+        .firstOrNull{it.phase!=GoPhase.REVIEW}}
 // The profile's game as one letter's request sees it: the open one (a move that fell due is played first), or one that
 // ended lately. In View context (ctx.preview) nothing is saved and no end is noted.
 private fun TallyApp.goGames(ctx:WorldContext):Pair<GoGame?,GoGame?>{
-    val latest=go.games(ctx.book.id).firstOrNull{it.phase!=GoPhase.REVIEW}?.let{
+    val latest=latestGame(ctx.book.id)?.let{
         if(ctx.preview)it.tick(ctx.now) else if(it.active)runCatching{go.refresh(it,ctx.now)}.getOrDefault(it) else it
     }
     val game=latest?.takeIf{it.active}
@@ -193,7 +205,7 @@ internal fun openedBy(e:Exchange?):Boolean =
 // this letter asked to play.
 fun TallyApp.goWorld(ctx:WorldContext):List<WorldLine>{
     val (game,ended)=goGames(ctx)
-    return goLines(game,ended,openedBy(ctx.letter),ctx.now,ctx.zone)
+    return goLines(game,ended,openedBy(ctx.letter),ctx.now,ctx.zone,ctx.spoken)
 }
 // Earlier letters that carried a picture say so where they stand, as a photo letter says (Photo).
 fun TallyApp.goMarkers(ctx:WorldContext):Map<String,String>{

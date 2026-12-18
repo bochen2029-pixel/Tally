@@ -21,9 +21,10 @@ object WagersFeature:Feature {
     @Composable override fun UnderReply(vm:HomeModel,book:LetterBook,e:Exchange,text:String,free:Boolean){
         if(e.answer!=null && text.isNotEmpty() && vm.app.allows(Module.WAGERS))KeepBet(vm,book,e.id,text,free)
     }
-    // Not while Send would open something else for the draft.
+    // Also beside a page Send opens for the draft without sending it (a records question, a specialist's): the bet in it
+    // can still be kept. Not beside the Go board, which sends the draft as a letter too.
     @Composable override fun AboveComposer(vm:HomeModel,book:LetterBook,free:Boolean,claim:DraftClaim?){
-        if(claim==null && vm.drafting(book) && vm.app.allows(Module.WAGERS))WagerHint(vm,book,free)
+        if((claim==null || claim.exclusive) && vm.drafting(book) && vm.app.allows(Module.WAGERS))WagerHint(vm,book,free)
     }
 
     // ·· lifecycle (lane shell)

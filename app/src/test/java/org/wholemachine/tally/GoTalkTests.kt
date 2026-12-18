@@ -72,6 +72,19 @@ class GoTalkTests {
         for(l in listOf(game,ended))assertFalse(l.short!!.contains('\n'))
     }
 
+    // Hands-free opens the board only while chat is on screen (VoiceService), so with the phone in a pocket a spoken
+    // "let's play Go" opened nothing: a spoken letter's note says only that the writer asked, never that the board opened.
+    @Test fun aSpokenAskClaimsNoBoard(){
+        val spoken=goLines(null,null,true,at,utc,spoken=true)
+        assertEquals(listOf(Tier.LETTER,Tier.NOW),spoken.map{it.tier})
+        assertEquals("The writer asked to play Go.",spoken[0].text)
+        assertEquals(goLines(null,null,true,at,utc)[1],spoken[1])
+        assertEquals("The writer asked to play Go.",goLines(opened,null,true,at,utc,spoken=true).first().text)
+        for(l in (spoken+goLines(opened,null,true,at,utc,spoken=true)).filter{it.tier==Tier.LETTER})assertFalse(l.text.contains("opened"))
+        // A spoken letter that didn't ask: only the game, as for a typed one.
+        assertEquals(goLines(opened,null,false,at,utc),goLines(opened,null,false,at,utc,spoken=true))
+    }
+
     // design-014 §3.6, situation 1 (WorldTests): the design's position as a real game, the line it gives and the note.
     @Test fun situationOneFromARealGame(){
         val s=WorldSituations

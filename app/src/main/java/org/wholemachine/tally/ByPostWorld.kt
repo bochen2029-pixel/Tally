@@ -14,7 +14,8 @@ fun byPostWorld(ctx:WorldContext):List<WorldLine>{
 }
 
 // When a letter by post that rides along with the letter turn came, or null: one she chose to take her time over, left
-// unanswered when the writer wrote again, that this letter's request carries (the rule of inSequence).
+// unanswered when the writer wrote again, that this letter's request carries (the rule of inSequence). A letter not yet
+// on the tape (hands-free, or the next one in View context) is already last in ctx.book (World.kt, LetterBook.around).
 fun carriedByPost(book:LetterBook,turn:String):Long? = book.letters.firstOrNull{
     it.id!=turn && it.unanswered && it.pause?.move==Move.LATER && book.carrier(it.id)?.id==turn
 }?.pause?.at

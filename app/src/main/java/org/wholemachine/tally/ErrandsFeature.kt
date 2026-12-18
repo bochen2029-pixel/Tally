@@ -22,9 +22,10 @@ object ErrandsFeature:Feature {
     @Composable override fun UnderReply(vm:HomeModel,book:LetterBook,e:Exchange,text:String,free:Boolean){
         if(e.answer!=null && text.isNotEmpty())ErrandLine(vm,book,e,free)
     }
-    // Not while Send would open something else for the draft.
+    // Also beside a page Send opens for the draft without sending it: "Look into whether my inbox has…" asks my records
+    // now or, as an errand, later. Not beside the Go board, which sends the draft as a letter too.
     @Composable override fun AboveComposer(vm:HomeModel,book:LetterBook,free:Boolean,claim:DraftClaim?){
-        if(claim==null && vm.drafting(book) && vm.app.allows(Module.ERRANDS))ErrandHint(vm,book,free)
+        if((claim==null || claim.exclusive) && vm.drafting(book) && vm.app.allows(Module.ERRANDS))ErrandHint(vm,book,free)
     }
 
     // ·· lifecycle (lane shell)

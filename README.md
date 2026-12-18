@@ -2,9 +2,9 @@
 
 **Write to an AI today, pick up the conversation tomorrow, and see which earlier letters came back.** Tally keeps each correspondence in SQLite on your Android phone. You choose the voice, decide what stays in context and can look at the exact text before you send it.
 
-**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.14.0/Tally-0.14.0.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.14.0/Tally-0.14.0.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.14.0)
+**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.14.1/Tally-0.14.1.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.14.1/Tally-0.14.1.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.14.1)
 
-Android 8 or newer · Version 0.14.0 · MIT-licensed source
+Android 8 or newer · Version 0.14.1 · MIT-licensed source
 
 | A voice of your own | A remembered detail | Room for quiet |
 | :---: | :---: | :---: |
@@ -20,6 +20,10 @@ Android 8 or newer · Version 0.14.0 · MIT-licensed source
 </details>
 
 *Screenshots from the Android emulator use fictional conversations and simulated provider replies.*
+
+## New in 0.14.1
+
+**Fixes from a functional review of 0.14.** **Circuit breakers → Tally’s world** turns the whole note off in every profile, and Text only turns it off too. The note tells Tally only what is true: a spoken “let’s play Go” no longer claims the board opened, the quiet hours line says when held work really goes, and a hands-free letter names the letter by post it carries, as a typed one does. The wager and errand hints show again beside a draft for My records, a specialist or the workshop, and each letter reads only the open Go game and this week’s errands. The [release notes](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.14.1) list every fix.
 
 ## New in 0.14.0
 
@@ -158,7 +162,7 @@ The [illustrated phone guide](docs/Tally-Phone-Guide.pdf) covers providers and w
 
 ## Start on your phone
 
-1. Download **Tally-0.14.0.apk** or extract it from **Tally-0.14.0.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
+1. Download **Tally-0.14.1.apk** or extract it from **Tally-0.14.1.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
 2. Open the APK in Downloads. If Android asks, allow installation from that source and turn the permission off again afterward.
 3. Bring your own AI provider key. [Refuseless](https://docs.refuseless.com/quickstart) is the default. Tally connects directly from the phone using your account and credit. No personal VM, VPN or relay is required.
 
@@ -374,7 +378,7 @@ To see recall at work, select **Last 4**, mention a lantern garden, exchange fou
 | Year in letters | Counted on the phone. **Ask Tally to look back** is one paid request to your AI provider with the profile prompt, the year’s numbers and the excerpts you leave ticked. |
 | Post it later | Posting is one ordinary paid request to your AI provider with the usual chat context, made at the time you chose, also while Tally is closed. |
 | Chapters | Splitting by pauses stays on the phone. **Let Tally name them** is one paid request to your AI provider with the date and the first 160 characters of each letter and reply, at most 48,000 characters in all, and your chapter breaks and titles. Not your prompt, memory, photos or chapter notes. |
-| Tally’s world | With each letter, your AI provider receives a short note from the app inside that letter’s request: the open game, bets and the score, errands, that a specialist is being asked (the service and model, never the question), the current chapter, the opening words of the On this day letter, a book you saved, the times of letters waiting to be posted, the Write first letters Tally plans, quiet hours and, if you switch it on, the titles of recorded meetings. At most 2,400 characters, never saved on the tape and never sent again. Switch each source off in **Settings → Tally’s world**. |
+| Tally’s world | With each letter, your AI provider receives a short note from the app inside that letter’s request: the open game, bets and the score, errands, that a specialist is being asked (the service and model, never the question), the current chapter, the opening words of the On this day letter, a book you saved, the times of letters waiting to be posted, the Write first letters Tally plans, quiet hours and, if you switch it on, the titles of recorded meetings. At most 2,400 characters, never saved on the tape and never sent again. Switch each source off in **Settings → Tally’s world**, or the whole note in **Circuit breakers → Tally’s world**. |
 | Keep a copy, Bound volume, The tally, Lit window, Usage, Quiet hours and Workshop results | Stay on the phone, apart from the lines Tally’s world adds to your letters about bets, a book you saved and quiet hours. A saved copy, book or result is not encrypted, so keep the file private. |
 
 Hands-free listening starts when you enable it. “Hey Tally” and “Hi Tally” are detected locally. After a match, a short audio lead-in and your next utterance go to Deepgram. **Conversation mode** also streams during spoken replies and briefly afterward to let you interrupt. False wakes, echo and nearby voices can all affect the result. Get permission before recording people or sharing room audio.

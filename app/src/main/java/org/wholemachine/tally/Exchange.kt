@@ -31,6 +31,16 @@ data class LetterBook(val id: String, val prompt: String, val letters: List<Exch
     val resting get() = letters.lastOrNull()?.takeIf { it.unanswered && it.pause?.waiting==true }
     val displayName get()=name.ifBlank{"Tally"}
 }
+// A book read again from the tape, keeping what the book shown already holds: each letter equal to the one at its place
+// is that letter, and an unchanged book is the book shown. Equal either way, so nothing on screen changes, but the main
+// thread's checks (latest's equality, keys remembered by the book) compare references instead of every letter's words.
+fun LetterBook.reusing(shown:LetterBook?):LetterBook{
+    if(shown==null || shown.id!=id)return this
+    val next=copy(prompt=if(prompt==shown.prompt)shown.prompt else prompt,
+        letters=letters.mapIndexed{i,e->shown.letters.getOrNull(i)?.takeIf{it==e} ?:e},
+        versions=if(versions==shown.versions)shown.versions else versions,memory=if(memory==shown.memory)shown.memory else memory)
+    return if(next==shown)shown else next
+}
 data class Frame(val prompt: String, val pairs: List<Exchange>, val fresh: String, val omitted: Int,
                  val jpeg: String? = null, val limit: Int = 8192, val jsonOnly: Boolean = false,
                  val recalled:List<Recall> = emptyList(),val archiveNote:String="",val recordingRefs:String="",val webRefs:String="",

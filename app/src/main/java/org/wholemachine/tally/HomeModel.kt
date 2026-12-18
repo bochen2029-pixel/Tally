@@ -216,9 +216,9 @@ class HomeModel(application:Application):AndroidViewModel(application) {
             val id=db.currentId()
             val providers=runCatching{db.accounts().visible()}
             val list=providers.getOrDefault(RouteList())
-            if(app.switches.plain) return@withContext Snapshot(id?.let(db::load),db.library(),emptyList(),false,null,
+            if(app.switches.plain) return@withContext Snapshot(id?.let{db.load(it).reusing(book)},db.library(),emptyList(),false,null,
                 list.active!=null,false,false,false,"1.5",false,false,list,providers.isFailure)
-            Snapshot(id?.let(db::load), db.library(),id?.let { db.agenda(it) }.orEmpty(),
+            Snapshot(id?.let{db.load(it).reusing(book)}, db.library(),id?.let { db.agenda(it) }.orEmpty(),
                 id!=null && db.awake(id),id?.let(db::planningStatus),list.active!=null,
                 db.serviceKey("deepgram")!=null,db.serviceKey("jev")!=null,db.setting("speak")=="1",db.setting("pause") ?: "1.5",db.setting("typed")=="1",db.setting("interrupt")=="1",list,providers.isFailure)
         }
