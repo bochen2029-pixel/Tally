@@ -14,7 +14,7 @@ enum class VolumePaper(val title:String,val width:Int,val height:Int,val measure
     A5("A5",420,595,"148 × 210 mm"), HALF_LETTER("Half letter",396,612,"5.5 × 8.5 in")
 }
 data class VolumeOptions(val range:VolumeRange=VolumeRange.ALL,val sinceDay:Long=0L,val paper:VolumePaper=VolumePaper.A5,
-                         val photos:Boolean=true,val excluded:Boolean=false)
+                         val photos:Boolean=true,val excluded:Boolean=false,val chapters:List<Chapter> = emptyList())
 
 internal val volumeDay:DateTimeFormatter=DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy",Locale.US)
 internal val volumeClock:DateTimeFormatter=DateTimeFormatter.ofPattern("h:mm a",Locale.US)
@@ -92,11 +92,18 @@ fun writeVolumeMarkdown(book:LetterBook,o:VolumeOptions,version:String,now:Long,
     if(letters.isNotEmpty())out.append(volumeSpan(letters,zone)).append(" · ")
     out.append(volumeLettersLabel(volumeCount(letters))).append("\n\n---\n")
     var day:LocalDate?=null
+    // Chapters (ChapterText.kt): a heading above each chapter's first letter, and the days one level down.
+    val parts=chapterSpans(book.letters,o.chapters,letters,zone).associateBy{it.first.id}
     for(e in letters){
         val at=e.volumeTime(zone)
-        if(at!=null && at.toLocalDate()!=day){
+        val part=parts[e.id]
+        if(part!=null){
+            out.append("\n## ").append(part.title).append('\n')
+            if(part.chapter.note.isNotEmpty())out.append("\n*").append(part.chapter.note.replace("*","\\*")).append("*\n")
+        }
+        if(at!=null && (part!=null || at.toLocalDate()!=day)){
             day=at.toLocalDate()
-            out.append("\n## ").append(at.format(volumeDay)).append('\n')
+            out.append(if(parts.isEmpty())"\n## " else "\n### ").append(at.format(volumeDay)).append('\n')
         }
         if(!e.outgoing){
             val words=volumeText(e.user)
@@ -104,13 +111,14 @@ fun writeVolumeMarkdown(book:LetterBook,o:VolumeOptions,version:String,now:Long,
                 if(e.photo!=null)add("(Photo)")
                 if(e.photo!=null && words.isNotEmpty())add("")
                 if(words.isNotEmpty())addAll(volumeMarkdownLines(words))
+                if(e.enclosure.isNotEmpty()){if(isNotEmpty())add("");add(enclosureLine(e.enclosure))}
             }
             out.append('\n')
             for(line in lines)out.append(if(line.isBlank())">" else "> $line").append('\n')
         }
         out.append("\n**").append(name).append("**")
         if(at!=null)out.append(" · ").append(at.format(volumeClock))
-        if(e.outgoing)out.append(if(isErrand(e.id))" · Errand" else " · Revisited")
+        if(e.outgoing)out.append(" · ").append(outgoingMark(e.id))
         out.append("\n\n").append(volumeMarkdownLines(book.replies.forReader(volumeText(e.answer.orEmpty()))).joinToString("\n")).append('\n')
     }
     out.append("\n---\n\n*").append(volumeColophon(version,now,letters,zone)).append("*\n")

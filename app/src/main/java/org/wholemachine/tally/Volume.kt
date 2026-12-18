@@ -110,8 +110,10 @@ private fun Context.volumeActivity():Activity?=when(this){
     var paper by rememberSaveable{mutableStateOf(if(Locale.getDefault().country in setOf("US","CA"))VolumePaper.HALF_LETTER else VolumePaper.A5)}
     var photos by rememberSaveable(book.id){mutableStateOf(true)}
     var excluded by rememberSaveable(book.id){mutableStateOf(false)}
+    var chaptered by rememberSaveable(book.id){mutableStateOf(true)}
+    val chapters=rememberBookChapters(vm,book)
     val photoOn=vm.app.allows(Module.PHOTO)
-    val options=VolumeOptions(range,sinceDay,paper,photos && photoOn,excluded)
+    val options=VolumeOptions(range,sinceDay,paper,photos && photoOn,excluded,if(chaptered)chapters else emptyList())
     fun saved(uri:Uri,ok:Boolean,what:String){
         if(!ok)scope.launch(Dispatchers.IO){runCatching{DocumentsContract.deleteDocument(context.contentResolver,uri)}}
         vm.info=if(ok)"$what saved." else "Couldn’t save the file. Make the book again, then save."
@@ -205,6 +207,7 @@ private fun Context.volumeActivity():Activity?=when(this){
                         hidden==1 -> "1 exchange is marked Exclude in Memory. It stays out of the book unless you include it."
                         else -> "$hidden exchanges are marked Exclude in Memory. They stay out of the book unless you include them."
                     },excluded,hidden>0 || excluded){excluded=it}
+                    BookChapters(book,chapters,chosen,chaptered){chaptered=it}
                     (s as? VolumeState.Failed)?.let{Minor(it.message,Modifier.padding(top=10.dp),Clay)}
                     Spacer(Modifier.height(12.dp))
                 }

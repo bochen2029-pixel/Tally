@@ -38,7 +38,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     var fullPhoto by androidx.compose.runtime.saveable.rememberSaveable {mutableStateOf<String?>(null)}
     var searchSheet by remember(book.id){mutableStateOf(false)}
     var sky by remember {mutableStateOf<Exchange?>(null)}
-    val clear=fullPhoto==null && vm.recordsWindow==null && sky==null && !vm.photoMenu && vm.camera==null && vm.snapshot==null && !vm.roll && vm.problem==null && vm.archiveRefs==null && !searchSheet && !vm.webSettings
+    val clear=fullPhoto==null && vm.recordsWindow==null && sky==null && !vm.photoMenu && vm.camera==null && vm.snapshot==null && !vm.roll && vm.problem==null && vm.archiveRefs==null && !searchSheet && !vm.webSettings && !vm.enclose.open
     val web=vm.app.webAccess(book.id)
     val webKey=latest.routes.saved.any{it.host==ModelHost.DEEPSEEK}
     LifecycleResumeEffect(book.id,clear) {
@@ -56,6 +56,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     val voice by vm.app.voice.collectAsState()
     val meeting by vm.app.meeting.collectAsState()
     val delayed by vm.app.delayedTurn.collectAsState()
+    val posting=rememberOutbox(vm,book).orEmpty()
     // A reply being read aloud holds back the other controls, never the writer:
     // typing stays open, and sending stops the playback first.
     val writable=!vm.sending && !vm.busy && !voice.busy() && !meeting.active && delayed==null
@@ -67,7 +68,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     val useBrowser=!waiting && vm.photo==null && vm.app.allows(Module.BROWSER) && browserInvitation(vm.draft)!=null
     val useWorkshop=!waiting && vm.photo==null && vm.app.allows(Module.WORKSHOP) && workshopInvitation(vm.draft)!=null
     val useConsult=!waiting && vm.photo==null && vm.app.allows(Module.CONSULT) && consultInvitation(vm.draft)!=null
-    val grouping=!useBrowser && !useWorkshop && !useConsult && !playGo && !personal && vm.timing!=MessageTiming.INSTANT && vm.photo==null && (waiting || requestedWeb(vm.draft)==null)
+    val grouping=!useBrowser && !useWorkshop && !useConsult && !playGo && !personal && vm.timing!=MessageTiming.INSTANT && vm.photo==null && vm.enclosing==null && (waiting || requestedWeb(vm.draft)==null)
     LaunchedEffect(fullPhoto,sky) {if(fullPhoto!=null || sky!=null)vm.pauseDispatch()}
     // Leaving Tally stops a reply that is being read aloud, and the screen's own timeout counts as leaving.
     // So the screen stays on while one is read, as it does for the workshop.
@@ -87,6 +88,12 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     LaunchedEffect(book.id,newest) {
         if(newest!=null && followNewest && !list.isScrollInProgress) list.scrollToItem(0)
     }
+    // A letter set to post later is a card after the last letter. The list follows it there when it appears,
+    // as it follows a new letter, and the cards count among the items before the letters.
+    val postingIds=posting.map{it.id}
+    val followPosting=remember(book.id,postingIds){!list.isScrollInProgress && !list.canScrollBackward}
+    LaunchedEffect(book.id,postingIds){if(postingIds.isNotEmpty() && followPosting && !list.isScrollInProgress)list.scrollToItem(0)}
+    val chapterMarks=rememberChapterMarks(vm,book,list,(if(waiting)1 else 0)+(if(posting.isNotEmpty())1 else 0))
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal=10.dp).heightIn(min=62.dp),verticalAlignment=Alignment.CenterVertically) {
             Action(Icons.Outlined.AutoStories,"Library",free){vm.page=Page.LIBRARY}
@@ -118,8 +125,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
         HorizontalDivider(color=Rule)
         if(meeting.active) MeetingStrip(vm,meeting)
         ClockStrip(vm)
+        OnThisDayLine(vm,book,free)
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if(book.letters.isEmpty() && !waiting) {
+            if(book.letters.isEmpty() && !waiting && posting.isEmpty()) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=edge),
                     horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
                     Spacer(Modifier.height(12.dp))
@@ -134,6 +142,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                 LazyColumn(Modifier.fillMaxSize().testTag("thread"),state=list,reverseLayout=true,
                     contentPadding=PaddingValues(horizontal=21.dp,vertical=18.dp),verticalArrangement=Arrangement.spacedBy(24.dp,Alignment.Bottom)) {
                     if(waiting)item(key="waiting"){PartBubbles(book.queued)}
+                    if(posting.isNotEmpty())item(key="outbox"){PostCards(vm,book,posting,free)}
                     items(book.letters.asReversed(),key={it.id}) { e ->
                         val body=e.answer ?: when {
                             !e.canResume -> ""
@@ -143,6 +152,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                         }
                         val read=e.modelResponded(body.isNotBlank())
                         Column(Modifier.fillMaxWidth()) {
+                            chapterMarks[e.id]?.let{ChapterDivider(it)}
                             if(e.parts.isNotEmpty()){
                                 PartBubbles(e.parts,read=read,abandoned=e.abandoned)
                                 Spacer(Modifier.height(12.dp))
@@ -159,6 +169,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                                         if(e.user.isNotBlank())SelectionContainer { Text(e.user,color=if(e.abandoned) Muted else Ink,fontSize=16.sp,lineHeight=24.sp) }
                                     }
                                 }
+                                EnclosureLine(vm,e,Modifier.align(Alignment.End))
                                 MessageReceipt(read,Modifier.align(Alignment.End))
                                 Spacer(Modifier.height(8.dp))
                             }
@@ -183,7 +194,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                                     if(showLight && e.answer!=null) Box(Modifier.clickable{sky=e}.semantics{contentDescription="Letter postmark"}.padding(end=16.dp,top=7.dp,bottom=7.dp)){
                                         Mark(Modifier.size(21.dp),motion=gesture)
                                     } else Mark(Modifier.size(21.dp),motion=gesture)
-                                    if(e.outgoing) Minor(if(isErrand(e.id))"Errand" else "Revisited",Modifier.padding(start=9.dp),Clay)
+                                    if(e.outgoing) Minor(outgoingMark(e.id),Modifier.padding(start=9.dp),Clay)
                                     if(e.answer!=null && e.pause?.claimed==true)
                                         Minor(if(e.pause.state!=PauseState.AUTOMATIC)"On request" else if(e.pause.move==Move.LATER)"By post" else "Delayed reply",Modifier.padding(start=9.dp),Clay)
                                     val recalled=book.memory.receipts[e.id].orEmpty()
@@ -210,7 +221,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                                     if(vm.choosing)TextButton(onClick=vm::skipChoice){Text("Answer now")}
                                     if(delayed==e.id)Row(verticalAlignment=Alignment.CenterVertically){
                                         Minor("Writing a reply…")
-                                        TextButton(onClick={Delayed.cancel(vm.app,e.id)}){Text("Stop")}
+                                        TextButton(onClick={Delayed.cancel(vm.app,e.id);Postbox.stop(e.id)}){Text("Stop")}
                                     }
                                 }
                                 else SelectionContainer { Text(formatted.subSequence(0,words.length),color=Ink,fontFamily=Serif,fontSize=18.sp,lineHeight=28.sp) }
@@ -263,7 +274,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
             vm.playing==null && attached==null && voice.draft==null && !voice.capturing)
             OfferCloseUps(vm,book.id,voice.mode)
         if(voice.mode.isNotEmpty() || voice.status.isNotBlank()) VoiceBanner(vm,voice)
-        if(!pending && !waiting && attached==null && !vm.sending && !vm.app.switches.plain){
+        if(!pending && !waiting && attached==null && vm.enclosing==null && !vm.sending && !vm.app.switches.plain){
             val intent=remember(vm.draft){requestedWeb(vm.draft)}
             if(useBrowser){
                 Minor("Open Kernel setup · Review before starting",Modifier.padding(horizontal=edge,vertical=7.dp),Leaf)
@@ -291,6 +302,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
             if(!useBrowser && !playGo && vm.app.allows(Module.WAGERS))WagerHint(vm,book,free)
             if(!useBrowser && !playGo && vm.app.allows(Module.ERRANDS))ErrandHint(vm,book,free)
         }
+        if(vm.app.allows(Module.POSTBOX))PostLaterHint(vm,book,free)
         GoStrip(vm,book)
         Column(Modifier.fillMaxWidth().padding(start=13.dp,end=13.dp,top=5.dp,bottom=12.dp)
             .clip(RoundedCornerShape(25.dp)).background(Sheet).border(1.dp,Rule,RoundedCornerShape(25.dp)).padding(5.dp)) {
@@ -299,11 +311,13 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                 Minor("Sent with this message only",Modifier.weight(1f).padding(horizontal=12.dp))
                 Action(Icons.Outlined.Close,"Remove photo",free){vm.photo=null}
             }
+            EncloseChip(vm,free)
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 if(vm.app.allows(Module.PHOTO) && !waiting) Action(Icons.Outlined.Image,"Attach photo",free && !pending){
                     vm.photoMenu=true
-                } else Spacer(Modifier.width(12.dp))
-                if((webKey || web.search || web.fetch) && !waiting && attached==null && !vm.sending &&
+                } else if(vm.app.allows(Module.ENCLOSE) && !waiting) Action(Icons.Outlined.Description,"Enclose",free && !pending){vm.photoMenu=true}
+                else Spacer(Modifier.width(12.dp))
+                if((webKey || web.search || web.fetch) && !waiting && attached==null && vm.enclosing==null && !vm.sending &&
                     (vm.app.allows(Module.SEARCH) || vm.app.allows(Module.FETCH)))
                     Action(Icons.Outlined.Language,"Web lookup",free && !pending){
                         if(!webKey || (!web.search && !web.fetch))vm.webSettings=true else searchSheet=true
@@ -332,7 +346,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                     if(!latest.deepgram) vm.page=Page.VOICE else mic(VoiceService.ONCE)
                 }
                 val canSubmit=ready && (!grouping || book.queued.size<MAX_PARTS)
-                IconButton(onClick={if(vm.sending)vm.stop() else {if(vm.playing!=null)vm.stopReading();vm.submitText()}},enabled=canSubmit||vm.sending) {
+                IconButton(onClick={if(vm.sending)vm.stop() else {if(vm.playing!=null)vm.stopReading();vm.submitText()}},modifier=postLaterPress(vm,book,ready),enabled=canSubmit||vm.sending) {
                     Box(Modifier.size(41.dp).background(if(canSubmit||vm.sending)Leaf else Tint,CircleShape),contentAlignment=Alignment.Center) {
                         Icon(when{vm.sending->Icons.Outlined.Stop; grouping->Icons.Outlined.Add;else->Icons.Outlined.ArrowUpward},
                             if(vm.sending)"Stop" else if(grouping)"Add part" else "Send",tint=if(canSubmit||vm.sending)OnLeaf else Muted)
@@ -347,6 +361,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     if(vm.app.allows(Module.PHOTO))PhotoTools(vm,book){
         photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
+    EncloseTools(vm,book)
     sky?.let { post ->
         val isNow=post.posted==0L
         val local=if(isNow)localDate(now) else java.time.Instant.ofEpochMilli(post.posted)

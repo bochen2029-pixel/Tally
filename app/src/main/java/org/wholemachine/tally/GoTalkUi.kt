@@ -253,6 +253,12 @@ private fun tail(s:String):String{
             Minor("Your photo goes with this letter",Modifier.weight(1f).padding(start=8.dp))
             Action(Icons.Outlined.Close,"Remove photo",free){vm.photo=null}
         }
+        // An enclosure waiting in chat's message box goes with the next letter, written here or there (Enclosures.kt).
+        vm.enclosing?.let{e->Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically){
+            Icon(Icons.Outlined.Description,null,Modifier.size(17.dp),tint=Leaf)
+            Minor("Enclosure · "+e.name+" goes with this letter",Modifier.weight(1f).padding(start=8.dp))
+            Action(Icons.Outlined.Close,"Remove enclosure",free){vm.enclose.staged=null}
+        }}
         if(book.queued.isNotEmpty() && !vm.sending)Minor((if(book.queued.size==1)"1 waiting part goes" else book.queued.size.toString()+" waiting parts go")+" with this letter.",
             Modifier.padding(horizontal=16.dp))
         val ready=writable && pending==null && snapshot.keySet && (vm.draft.isNotBlank() || vm.photo!=null || book.queued.isNotEmpty())

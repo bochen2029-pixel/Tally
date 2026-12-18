@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
  * Each test runs only with TALLY_LIVE=1 and its key in the environment, and is skipped otherwise, so the normal suite stays
  * offline even on a machine where a key such as OPENAI_API_KEY or CEREBRAS_API_KEY is set for other tools.
  * Run one at a time with TALLY_LIVE=1 and the keys exported (REFUSELESS_API_KEY, DEEPSEEK_API_KEY, OPENAI_API_KEY, JEV_API_KEY,
- * and for the hosts added in 0.13 OPENROUTER_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY, TOGETHER_API_KEY, PERPLEXITY_API_KEY,
+ * and for the hosts added in 0.12.3 OPENROUTER_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY, TOGETHER_API_KEY, PERPLEXITY_API_KEY,
  * FIREWORKS_API_KEY, CEREBRAS_API_KEY, HF_TOKEN), for example
  * `TALLY_LIVE=1 ./gradlew --no-daemon --offline :app:testDebugUnitTest --rerun --tests org.wholemachine.tally.LiveContractTests.jevChoice`.
  * Each test makes one or two small paid calls. Output goes to the test report (system-out). A key is never printed:
@@ -161,7 +161,7 @@ class LiveContractTests {
         assertEquals(200,seen.last().code)
     }
 
-    // The hosts added in 0.13, as a pasted key sets them up: one listing picks the model, then a streamed letter and a
+    // The hosts added in 0.12.3, as a pasted key sets them up: one listing picks the model, then a streamed letter and a
     // whole JSON decision. Listing is free; the letter and the decision are two small paid calls.
     private fun pasted(host:ModelHost,env:String){
         val k=key(env)

@@ -72,7 +72,13 @@ fun bindVolume(context:Context,book:LetterBook,options:VolumeOptions,now:Long=Sy
     val part=File(dir,out.name+".part")
     val doc=PdfDocument()
     try {
-        val pages=VolumeSetter(context,doc,book,options,letters,onPage).bind(now,volumeVersion(context))
+        val setter=VolumeSetter(context,doc,book,options,letters,onPage)
+        // Chapters: the type is first set on scrap paper, to learn the page each chapter opens on for the contents.
+        if(setter.parts.isNotEmpty())PdfDocument().let{scrap->
+            try{setter.pageOf=VolumeSetter(context,scrap,book,options,letters,{onPage(0)}).also{it.rough=true;it.bind(now,volumeVersion(context))}.opened}
+            finally{runCatching{scrap.close()}}
+        }
+        val pages=setter.bind(now,volumeVersion(context))
         onWrite()
         part.outputStream().buffered(1 shl 16).use{doc.writeTo(it)}
         check(part.renameTo(out))
@@ -143,17 +149,27 @@ private class VolumeSetter(val context:Context,val doc:PdfDocument,val book:Lett
     val photoPaint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     val photos=if(o.photos)letters.count{!it.outgoing && it.photo!=null} else 0
     val photoBytes=if(photos==0)0L else (PHOTO_BUDGET/photos).coerceAtLeast(PHOTO_LEAST)
+    // Chapters (ChapterText.kt): the parts with a letter in this book, the page each one opened on in this
+    // setting, and those pages as a first setting found them. A rough setting draws no photos.
+    val parts=chapterSpans(book.letters,o.chapters,letters)
+    val opened=HashMap<String,Int>()
+    var pageOf:Map<String,Int>?=null
+    var rough=false
 
     fun bind(now:Long,version:String):Int {
         try {
             title()
+            if(parts.isNotEmpty())contents()
             month=letters.firstNotNullOfOrNull{it.volumeTime()}?.format(volumeMonth).orEmpty()
             open()
             var day:LocalDate?=null
+            val openers=parts.associateBy{it.first.id}
             for(e in letters){
                 val at=e.volumeTime()
                 if(at!=null)month=at.format(volumeMonth)
-                val fresh=at!=null && at.toLocalDate()!=day
+                val part=openers[e.id]
+                if(part!=null)opener(part)
+                val fresh=at!=null && (part!=null || at.toLocalDate()!=day)
                 if(at!=null)day=at.toLocalDate()
                 exchange(e,at,fresh)
             }
@@ -322,6 +338,47 @@ private class VolumeSetter(val context:Context,val doc:PdfDocument,val book:Lett
         shut()
     }
 
+    // Chapters. The contents follow the title page: each chapter with its dates and the page it opens on.
+    fun contents(){
+        open(false)
+        y=top+26f
+        put(lay("Contents",ink(italic,14f,GREEN),width,19f,Layout.Alignment.ALIGN_CENTER),left)
+        y+=6f
+        fill.color=ORANGE
+        canvas.drawRect(pw/2-9f,y,pw/2+9f,y+.8f,fill)
+        y+=.8f+22f
+        val nameInk=ink(serif,10.8f,INK)
+        val factInk=ink(sans,6.6f,MUTED,.08f)
+        val pageInk=ink(serif,10.8f,INK).apply{textAlign=Paint.Align.RIGHT}
+        for(p in parts){
+            val name=lay(p.title,nameInk,width-36f,14.6f)
+            val facts=lay(p.dates+"  ·  "+volumeLettersLabel(p.count),factInk,width-36f,10f)
+            if(y+(name.height+facts.height)/FINE+2f>bottom && y>top){shut();open(false)}
+            pageOf?.get(p.first.id)?.let{write(it.toString(),right,y+name.getLineBaseline(0)/FINE,pageInk)}
+            put(name,left)
+            y+=2f
+            put(facts,left)
+            y+=11f
+        }
+        shut()
+    }
+    // A chapter opens on a fresh page: the mark, its title, its note and its dates, then the day's heading.
+    fun opener(p:ChapterSpan){
+        if(y>top)next()
+        opened[p.first.id]=number
+        y=top+26f
+        mark(pw/2-6f,y,12f)
+        y+=12f+15f
+        put(lay(p.title,ink(serif,17f,GREEN),width,22f,Layout.Alignment.ALIGN_CENTER),left)
+        if(p.chapter.note.isNotEmpty()){
+            y+=5f
+            put(lay(p.chapter.note,ink(italic,10f,MUTED),width,14f,Layout.Alignment.ALIGN_CENTER),left)
+        }
+        y+=9f
+        put(lay((p.dates+"  ·  "+volumeLettersLabel(p.count)).uppercase(),ink(sans,6.6f,MUTED,.14f),width,10f,Layout.Alignment.ALIGN_CENTER),left)
+        y+=10f
+    }
+
     fun heading(at:ZonedDateTime,lead:Float){
         val l=lay(at.format(volumeDay),dayInk,width,15f,Layout.Alignment.ALIGN_CENTER)
         space(24f)
@@ -333,14 +390,14 @@ private class VolumeSetter(val context:Context,val doc:PdfDocument,val book:Lett
         y+=.8f+14f
     }
 
-    fun stamp(at:ZonedDateTime?,outgoing:Boolean,errand:Boolean=false){
+    fun stamp(at:ZonedDateTime?,outgoing:Boolean,label:String="Revisited"){
         mark(left,y+1.4f,7.2f)
         var x=left+11.5f
         val base=y+7.6f
         if(at!=null)x=write(at.format(volumeClock),x,base,stampInk)
         if(outgoing){
             if(at!=null)x=write("  ·  ",x,base,dotInk)
-            write(if(errand)"ERRAND" else "REVISITED",x,base,revisitInk)
+            write(label.uppercase(),x,base,revisitInk)
         }
         y+=STAMP
     }
@@ -355,7 +412,8 @@ private class VolumeSetter(val context:Context,val doc:PdfDocument,val book:Lett
             if(plate==null)note="(Photo)"
         }
         val words=if(e.outgoing)"" else volumeText(e.user)
-        val letter=if(note.isEmpty() && words.isEmpty())null else lay(writerText(note,words),mine,column,13.2f)
+        val under=if(e.outgoing || e.enclosure.isEmpty())"" else enclosureLine(e.enclosure)
+        val letter=if(note.isEmpty() && words.isEmpty() && under.isEmpty())null else lay(writerText(note,words,under),mine,column,13.2f)
         val lead=plate?.dh ?: letter?.let{opening(it)} ?: (STAMP+opening(reply))
         if(fresh && at!=null)heading(at,lead) else space(20f)
         if(plate!=null){
@@ -366,7 +424,7 @@ private class VolumeSetter(val context:Context,val doc:PdfDocument,val book:Lett
         if(letter!=null)flow(letter,left+INDENT,true)
         if(plate!=null || letter!=null)space(10f)
         need(STAMP+opening(reply))
-        stamp(at,e.outgoing,isErrand(e.id))
+        stamp(at,e.outgoing,outgoingMark(e.id))
         flow(reply,left,false)
     }
 
@@ -382,13 +440,17 @@ private class VolumeSetter(val context:Context,val doc:PdfDocument,val book:Lett
         }
         return gaps(s)
     }
-    fun writerText(note:String,words:String):CharSequence {
+    fun writerText(note:String,words:String,under:String=""):CharSequence {
         val s=SpannableStringBuilder(note)
         if(note.isNotEmpty()){
             s.setSpan(StyleSpan(Typeface.ITALIC),0,note.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             if(words.isNotEmpty())s.append('\n')
         }
         s.append(words)
+        if(under.isNotEmpty()){
+            if(s.isNotEmpty())s.append("\n\n")
+            s.append(under,StyleSpan(Typeface.ITALIC),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         return gaps(s)
     }
     fun gaps(s:SpannableStringBuilder):CharSequence {
@@ -413,6 +475,7 @@ private class VolumeSetter(val context:Context,val doc:PdfDocument,val book:Lett
     // About 190 dpi at the printed size, within this photo's share of the budget.
     // Decoded, scaled, drawn once and released.
     fun photo(p:Plate,x:Float){
+        if(rough){y+=p.dh;return}
         var tw=min(p.w.toFloat(),p.dw*PHOTO_DPI)
         var th=tw*p.h/p.w
         val over=sqrt(tw*th*4f/photoBytes)

@@ -20,14 +20,15 @@ import java.util.Date
 @Composable fun PhotoTools(vm:HomeModel,b:LetterBook,pick:()->Unit) {
     when{
         vm.photoMenu -> AlertDialog(onDismissRequest={vm.photoMenu=false},
-            title={Text("Photos",fontFamily=Serif)},
-            text={Column {
+            title={Text(if(vm.app.allows(Module.ENCLOSE))"Photos and enclosures" else "Photos",fontFamily=Serif)},
+            text={Column(Modifier.verticalScroll(rememberScrollState())) {
                 if(vm.app.allows(Module.CAMERA))Options("Take a photo","Save the full frame on this phone",Icons.Outlined.PhotoCamera){vm.openCamera()}
                 Options("Choose from phone","Attach a picture to your draft",Icons.Outlined.Image){vm.photoMenu=false;pick()}
                 Options("Saved photos","Photos taken in this profile",Icons.Outlined.Collections){vm.photoMenu=false;vm.roll=true}
                 // Back from this page lands on Settings, so open it the way Settings is opened:
                 // with this profile's name, prompt and connection, not what an earlier visit left.
                 Options("Hands-free photos","Set up voice and automatic close-ups",Icons.Outlined.RecordVoiceOver){vm.photoMenu=false;vm.toSettings();vm.page=Page.PHOTO_SETUP}
+                EncloseOptions(vm)
             }},
             confirmButton={TextButton(onClick={vm.photoMenu=false}){Text("Cancel")}})
         vm.camera!=null -> LensCamera(vm,vm.camera!!)

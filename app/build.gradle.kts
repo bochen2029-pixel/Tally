@@ -10,8 +10,8 @@ android {
         applicationId = "org.wholemachine.tally"
         minSdk = 26
         targetSdk = 37
-        versionCode = 23
-        versionName = "0.12.3"
+        versionCode = 24
+        versionName = "0.13.0"
         testInstrumentationRunner = "org.wholemachine.tally.TallyRunner"
     }
     buildTypes {

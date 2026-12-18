@@ -64,7 +64,7 @@ import android.os.Build
     return { mode ->
         vm.stopPhotoListening()
         if (vm.app.voice.value.draft!=null) vm.info="Review the held transcript first."
-        else if(mode==VoiceService.HOT && (vm.draft.isNotBlank() || vm.photo!=null))vm.info="Finish your draft before starting hands-free."
+        else if(mode==VoiceService.HOT && (vm.draft.isNotBlank() || vm.photo!=null || vm.enclosing!=null))vm.info="Finish your draft before starting hands-free."
         else { request=mode; if(mode==VoiceService.HOT)consent=true else permissions() }
     }
 }

@@ -228,7 +228,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         val versions = mutableListOf<String>()
         var started = 0L
         readableDatabase.rawQuery(
-            """SELECT kind,turn_id,body,stamped_ms,photo,zone.v,parts.v,decision.v,recordings.v,web.v,docs.v,browser.v FROM tape
+            """SELECT kind,turn_id,body,stamped_ms,photo,zone.v,parts.v,decision.v,recordings.v,web.v,docs.v,browser.v,enclosed.v FROM tape
                 LEFT JOIN local zone ON zone.k=('offset/'||seq)
                 LEFT JOIN local parts ON parts.k=('parts/'||turn_id)
                 LEFT JOIN local decision ON decision.k=('turn/'||turn_id)
@@ -236,6 +236,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
                 LEFT JOIN local web ON web.k=('web/'||turn_id)
                 LEFT JOIN local docs ON docs.k=('docs/'||turn_id)
                 LEFT JOIN local browser ON browser.k=('browser/'||turn_id)
+                LEFT JOIN local enclosed ON enclosed.k=('option/enclosure/'||turn_id)
                 WHERE book=? AND kind NOT IN ('plan','closed') ORDER BY seq""", arrayOf(id)
         ).use { rows ->
             while (rows.moveToNext()) {
@@ -248,7 +249,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
                         versions.add(body)
                     }
                     "ask" -> history.add(Exchange(turn, body, photo=rows.getString(4).ifEmpty { null },
-                        generation=versions.size,parts=splitLetter(body,rows.getString(6)),pause=Pause.read(rows.getString(7)),recordRefs=rows.getString(10).orEmpty(),browserTurn=rows.getString(11)!=null))
+                        generation=versions.size,parts=splitLetter(body,rows.getString(6)),pause=Pause.read(rows.getString(7)),recordRefs=rows.getString(10).orEmpty(),browserTurn=rows.getString(11)!=null,enclosure=enclosureTitle(rows.getString(12))))
                     "outreach" -> history.add(Exchange(turn,"",answer=body,outgoing=true,posted=rows.getLong(3),offset=rows.getString(5),generation=versions.size))
                     else -> {
                         val at = history.lastIndex
@@ -374,7 +375,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
     }
 
     fun begin(id: String, turn: String, text: String, retry: Boolean, keepDraft: String = "", photo: String? = null,
-              waiting:List<String> = emptyList(), extra:String="",recordRefs:String="",browserTurn:Boolean=false) = edit {
+              waiting:List<String> = emptyList(), extra:String="",recordRefs:String="",browserTurn:Boolean=false,enclosure:String="") = edit {
         val tail = tail(id)
         check(loadParts(getValue("hold/$id"))==waiting)
         if (retry) {
@@ -395,6 +396,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
             record(id,turn,"ask","me",text,photo.orEmpty())
             if(recordRefs.isNotEmpty())put("docs/$turn",recordRefs)
             if(browserTurn)put("browser/$turn","1")
+            if(enclosure.isNotEmpty()){put("option/enclosure/$turn",enclosure);execSQL("DELETE FROM local WHERE k=?",arrayOf("option/enclosing/$id"))}
         }
         put("draft/$id",keepDraft)
     }
@@ -497,6 +499,14 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         execSQL(write,args)
         if(rawQuery("SELECT changes()",null).use { it.moveToFirst(); it.getInt(0) }!=1) return@edit false
         record(book,id,kind,when(kind){"plan"->"me";"outreach"->"agent";else->"system"},body)
+        true
+    }
+    // Year in letters: the look-back letter the owner asked for goes on between turns too, once (Lookback.kt).
+    fun lookback(book:String,id:String,letter:String):Boolean = edit {
+        require(isLookback(id) && letter.isNotBlank())
+        if(rawQuery("SELECT 1 FROM tape WHERE turn_id=? AND kind='outreach'",arrayOf(id)).use{it.moveToFirst()}) return@edit true
+        if(holding(book) || !errandMayFollow(tail(book)?.second,lastPause(book)?.second)) return@edit false
+        record(book,id,"outreach","agent",letter)
         true
     }
     fun claimPlanner(id:String, seq:Long):Boolean = edit {

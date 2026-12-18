@@ -14,7 +14,7 @@ import java.io.IOException
 import java.util.UUID
 
 enum class Page { START, CHAT, SETTINGS, PROMPT, LIBRARY, AGENDA, ADD, INSPECT, NEW, VOICE, CONTROLS, MEET, MEMORY, REPLIES, PHOTO_SETUP, MEETING_OPTIONS, GO, BROWSER,
-    BACKUP, USAGE, TALLY, BOOK, WORKSHOP, QUIET, CONSULT, ERRANDS, RESULTS }
+    BACKUP, USAGE, TALLY, BOOK, WORKSHOP, QUIET, CONSULT, ERRANDS, RESULTS, CHAPTERS, YEAR, TRIAL, OUTBOX }
 data class Snapshot(val book: LetterBook?,val editions:List<Edition>,val plans:List<Plan>,
                     val initiative:Boolean,val status:String?,val keySet:Boolean,
                     val deepgram:Boolean,val jev:Boolean,val speak:Boolean,val pause:String,val typed:Boolean,val interrupt:Boolean,
@@ -32,6 +32,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     val book get()=latest?.book
     var draft by mutableStateOf("")
     var photo by mutableStateOf<String?>(null)
+    val enclose=EncloseDesk(app,viewModelScope)
     var photoMenu by mutableStateOf(false)
     var camera by mutableStateOf<Shutter?>(null)
     var snapshot by mutableStateOf<Shot?>(null)
@@ -396,7 +397,8 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         info="Reply style saved for this profile."
         page=Page.CHAT
     }
-    // The editor's unsaved text lives here, so a rotation or a theme change that rebuilds the page doesn't revert it.
+    // The editor's unsaved text lives here, so a rotation, a theme change that rebuilds the page or a trial of the
+    // draft (Try a voice, Trial.kt) doesn't revert it. The editor and the trial read this one state.
     var promptEdit by mutableStateOf("")
     fun editPrompt() { returnTo=page;promptEdit=prompt;page=Page.PROMPT }
     // A provider chosen in Settings but never saved must not ride along into a new correspondence.
@@ -431,6 +433,8 @@ class HomeModel(application:Application):AndroidViewModel(application) {
             Page.REPLIES -> page=Page.SETTINGS
             Page.BACKUP, Page.USAGE, Page.QUIET -> page=Page.SETTINGS
             Page.TALLY, Page.BOOK, Page.WORKSHOP, Page.CONSULT, Page.ERRANDS, Page.RESULTS -> page=Page.CHAT
+            Page.CHAPTERS, Page.YEAR, Page.OUTBOX -> page=Page.CHAT
+            Page.TRIAL -> page=Page.PROMPT
             Page.PHOTO_SETUP -> page=Page.SETTINGS
             Page.MEETING_OPTIONS -> page=Page.SETTINGS
             Page.CONTROLS -> page=if(app.meeting.value.active && app.allows(Module.MEETING)) Page.MEET else Page.CHAT
@@ -514,6 +518,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     fun submitText(){
         if(!canDispatch())return
         val b=book ?:return
+        if(enclosing!=null){send();return}
         if(photo==null && b.queued.isEmpty() && app.allows(Module.BROWSER)){
             browserInvitation(draft)?.let{openBrowser(it.url,true);return}
         }
@@ -603,6 +608,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     }
     fun send(retry:Boolean=false,resumeTurn:String?=null,selection:RecordSelection?=null,clip:BrowserQuote?=null) {
         if (busy || sending || app.delayedTurn.value!=null) return
+        if(clip==null && selection==null && resumeTurn==null && sendEnclosed(retry))return
         pauseDispatch()
         val b=book ?: return
         if(latest?.keySet!=true) { toSettings();problem="Enter a key to send a letter.";return }
@@ -620,7 +626,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
             problem="Edit this question and review the selected records again before sharing."
             return
         }
-        if((selection!=null || clip!=null) && (retry || resume || attachment!=null || waiting.isNotEmpty()))return
+        if((selection!=null || clip!=null) && ((retry && clip !is EnclosureQuote) || resume || attachment!=null || waiting.isNotEmpty()))return
         val access=app.webAccess(b.id)
         val explicit=if(clip==null && selection==null && attachment==null && !resume && !app.switches.plain)requestedWeb(text) else null
         explicit?.blocked(access,latest?.routes?.saved?.any{it.host==ModelHost.DEEPSEEK}==true)?.let{
@@ -656,13 +662,14 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                         }
                         if(clip!=null && (clip.book!=db.currentId() || clip.book!=b.id || secret.route!=clip.provider ||
                             !app.allows(clip.module)))throw RequestIssue("Browser access or the profile changed. Review the page again.")
-                        db.begin(b.id,id,text,retry,saved,attachment,waiting,extra,selection?.refs.orEmpty(),clip!=null)
+                        db.begin(b.id,id,text,retry,saved,attachment,waiting,extra,selection?.refs.orEmpty(),clip!=null && clip !is EnclosureQuote,
+                            (clip as? EnclosureQuote)?.keep(app,id,retry).orEmpty())
                         b.resting?.let{Delayed.cancel(app,it.id)}
                     }
                     secret
                 }
                 started=true
-                if(!retry && !resume) { draft=""; photo=null;app.writingIn=null }
+                if(!retry && !resume) { draft=""; photo=null;app.writingIn=null;if(clip is EnclosureQuote)enclose.staged=null }
                 refresh()
                 jump++
                 val record=requireNotNull(book)
@@ -783,6 +790,8 @@ class HomeModel(application:Application):AndroidViewModel(application) {
             withContext(io) { db.aside(b.id,pending.id,restored) }
             draft=restored
             photo=pending.photo.takeIf {app.allows(Module.PHOTO)} ?:photo
+            // The failed letter's enclosure comes back to the message box with its words (Enclosures.kt).
+            restoreEnclosure(pending)
             refresh()
         }
     }
@@ -834,6 +843,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         val b=book ?: return@runLocal
         inspectFrom=page
         val next=b.pending?.user ?: if(b.queued.isEmpty())draft else b.queued.withDraft(draft).asLetter()
+        if(previewEnclosed(b,next))return@runLocal
         val web=if((b.pending?.photo ?:photo)==null && !app.switches.plain)requestedWeb(next) else null
         val access=app.webAccess(b.id)
         val hasWebKey=latest?.routes?.saved?.any{it.host==ModelHost.DEEPSEEK}==true
@@ -856,7 +866,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                 if(f.webInstruction.isNotEmpty())append("\n").append(f.webInstruction).append("\n")
                 append("\nSystem prompt\n\n").append(f.prompt)
                 f.pairs.forEach {
-                    if(!it.outgoing) append("\n\nYou\n\n").append(it.user)
+                    if(!it.outgoing) append("\n\nYou\n\n").append(it.onWire())
                     append("\n\nReply\n\n").append(it.answer)
                 }
                 if(next.isNotBlank() && f.withCue(decision.pace.cue)!=f)append("\n\nOne-turn cue\n\n").append(decision.pace.cue)

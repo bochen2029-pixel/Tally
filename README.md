@@ -2,9 +2,9 @@
 
 **Write to an AI today, pick up the conversation tomorrow, and see which earlier letters came back.** Tally keeps each correspondence in SQLite on your Android phone. You choose the voice, decide what stays in context and can look at the exact text before you send it.
 
-**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.12.3/Tally-0.12.3.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.12.3/Tally-0.12.3.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.12.3)
+**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.13.0/Tally-0.13.0.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.13.0/Tally-0.13.0.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.13.0)
 
-Android 8 or newer · Version 0.12.3 · MIT-licensed source
+Android 8 or newer · Version 0.13.0 · MIT-licensed source
 
 | A voice of your own | A remembered detail | Room for quiet |
 | :---: | :---: | :---: |
@@ -20,6 +20,27 @@ Android 8 or newer · Version 0.12.3 · MIT-licensed source
 </details>
 
 *Screenshots from the Android emulator use fictional conversations and simulated provider replies.*
+
+## New in 0.13.0
+
+**The correspondence as a body of work.** **Chapters** name the parts of a long correspondence: split where the letters went quiet, or named by Tally in one request you review, with a quiet line in chat and a contents page in the bound volume. **Year in letters** counts a year of letters on your phone, **On this day** brings back a letter from today’s date in an earlier year, and Tally can write one letter looking back. **Try a voice** answers one of your letters with a draft prompt before you save it. **Enclosures** send a text file or a long passage with one letter after you review it, and **Post it later** holds a finished letter and posts it at the time you choose.
+
+| Try a voice | Enclosures | Year in letters |
+| :---: | :---: | :---: |
+| ![The reply to a draft prompt above the reply the letter really got](docs/screenshots/try-a-voice.png) | ![A letter with Enclosure · Lease, clause 7 under it and Tally’s reply](docs/screenshots/enclosure.png) | ![Year in letters for 2026 with letters, words, days and the longest silence](docs/screenshots/year-in-letters.png) |
+| A draft prompt’s reply above the one the letter really got. Nothing is saved. | A lease clause goes once with a letter, and its name stays under it. | A year of the correspondence, counted on the phone. |
+
+<details>
+<summary>See a letter looking back, a letter waiting to be posted and chapters in chat</summary>
+
+| Ask Tally to look back | Post it later | Chapters |
+| :---: | :---: | :---: |
+| ![A letter marked Looking back under the On this day line](docs/screenshots/looking-back.png) | ![A letter waiting to be posted tomorrow at 8 AM, with Post now, Edit and Cancel](docs/screenshots/post-it-later.png) | ![A chapter title as a quiet line in chat above its first letter](docs/screenshots/chapters.png) |
+| One paid letter about the year, marked Looking back. | A finished letter waits as a card until 8 tomorrow morning. | A quiet line in chat above each chapter’s first letter. |
+
+</details>
+
+Year in letters, On this day and splitting by pauses are worked out on the phone at no cost. Naming chapters, a letter looking back and a trial are each one paid request that shows what goes first, and a letter posted later is an ordinary letter sent at the time you chose. See the [phone guide](docs/Tally-Phone-Guide.pdf) on pages 92–106.
 
 ## New in 0.12.3
 
@@ -126,7 +147,7 @@ The [illustrated phone guide](docs/Tally-Phone-Guide.pdf) covers providers and w
 
 ## Start on your phone
 
-1. Download **Tally-0.12.3.apk** or extract it from **Tally-0.12.3.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
+1. Download **Tally-0.13.0.apk** or extract it from **Tally-0.13.0.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
 2. Open the APK in Downloads. If Android asks, allow installation from that source and turn the permission off again afterward.
 3. Bring your own AI provider key. [Refuseless](https://docs.refuseless.com/quickstart) is the default. Tally connects directly from the phone using your account and credit. No personal VM, VPN or relay is required.
 
@@ -337,6 +358,11 @@ To see recall at work, select **Last 4**, mention a lantern garden, exchange fou
 | Workshop | [E2B](https://e2b.dev/) receives your own E2B key, the code you approve and your input. Drafting code and asking about the result each send one paid request to your AI provider, which never receives the E2B key or the output files. An optional monthly limit caps the minutes. |
 | Ask a specialist | The specialist’s provider receives your question and only the evidence you tick, through its own saved key. Not your prompt, memory or other letters. One paid request; asking Tally about the answer is another. |
 | Errands | When an errand runs, DeepSeek receives the search for a web errand, and your AI provider receives your prompt, the question and the gathered sources in one paid request. Check again repeats the search and makes no model request when nothing changed. |
+| Try a voice | Each trial is one paid request to your AI provider with the draft prompt, the letter and, if you switch it on, up to six exchanges before it. Nothing is saved. |
+| Enclosures | The text goes once to your AI provider with that letter, quoted and marked as an enclosure, as part of that letter’s paid request. Later letters carry only its name. |
+| Year in letters | Counted on the phone. **Ask Tally to look back** is one paid request to your AI provider with the profile prompt, the year’s numbers and the excerpts you leave ticked. |
+| Post it later | Posting is one ordinary paid request to your AI provider with the usual chat context, made at the time you chose, also while Tally is closed. |
+| Chapters | Splitting by pauses stays on the phone. **Let Tally name them** is one paid request to your AI provider with the date and the first 160 characters of each letter and reply, at most 48,000 characters in all, and your chapter breaks and titles. Not your prompt, memory, photos or chapter notes. |
 | Keep a copy, Bound volume, The tally, Lit window, Usage, Quiet hours and Workshop results | Stay on the phone. A saved copy, book or result is not encrypted, so keep the file private. |
 
 Hands-free listening starts when you enable it. “Hey Tally” and “Hi Tally” are detected locally. After a match, a short audio lead-in and your next utterance go to Deepgram. **Conversation mode** also streams during spoken replies and briefly afterward to let you interrupt. False wakes, echo and nearby voices can all affect the result. Get permission before recording people or sharing room audio.
@@ -417,6 +443,8 @@ The [app sources](app/src/main/java/org/wholemachine/tally) are Kotlin and Jetpa
 - `Workshop` and `WorkshopBox` run one approved task in an [E2B](https://e2b.dev/docs) sandbox with no internet access and a 2, 5 or 10 minute limit, then bring back checked output files.
 
 - `Quiet` gates every paid request Tally starts on her own (letters by post, Write first, Go moves while you’re away, errands) with quiet hours and a daily budget. `Consult` sends one scoped question and the chosen evidence to a second model under a neutral instruction, then hands an edited excerpt to Tally as untrusted evidence. `Errands`, `ErrandWork` and `ErrandText` run Look into it and Check again with WorkManager and check citations, duplicates and staleness before the letter. `Results` and `ResultStore` keep workshop runs with a provenance.json and SHA-256 hashes and count minutes for the monthly limit. Schema 6 adds the errands, results and workshop_time tables.
+
+- `Trial` answers one letter with a draft prompt in one request and keeps the reply in memory only. `Enclosures` reads, reviews and keeps a text file or a passage sent with one letter as quoted, untrusted material, and later requests carry only its name. `Lookback` and `LookbackText` count a year on the phone, find On this day and build the one look-back request. `Postbox` and `PostLater` keep waiting letters in the tape’s local keys and post each one once with a WorkManager worker, after any open exchange. `Chapters` and `ChapterText` keep a profile’s chapters, propose breaks after 14 quiet days, build the naming request and read its answer defensively, and `VolumePress` adds a contents page and chapter openers. 0.13 changes no schema: each feature keeps its data in local keys or app files.
 
 ## License and dependencies
 

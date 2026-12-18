@@ -47,11 +47,19 @@ class GuideShots {
     private val guide get()=InstrumentationRegistry.getArguments().getString("guide")=="1"
 
     @Before fun only(){Assume.assumeTrue(guide)}
-    // The 0.12 scenes leave a letter by post, errands and kept results behind. Nothing of them may run later.
+    // The 0.12 scenes leave a letter by post, errands and kept results behind, and the 0.13 scenes letters waiting
+    // to be posted, a look-back and chapter fixtures. Nothing of them may run later.
     private var posted:String?=null
     private var errandsIn:String?=null
+    private var postIn:String?=null
     @After fun reset(){
         if(!guide)return
+        postIn?.let{id->PostStore(app).let{s->s.list(id).forEach{s.cancel(id,it.id)}}}
+        WorkManager.getInstance(app).cancelAllWorkByTag(PostStore.TAG)
+        PostSeed.asking=null
+        LookbackDesk.picked=null
+        ChapterJump.target=null
+        ChapterFixture.reply="";ChapterFixture.request=""
         app.e2bServer=null
         app.timingOutput="""{"action":"reply"}"""
         WagerSeed.pending=null;WagerSeed.kept=null
@@ -154,6 +162,17 @@ class GuideShots {
     }
     private fun hour()=localDate(System.currentTimeMillis()).let{it.hour+it.minute/60f}
     private fun jpeg(b:Bitmap):ByteArray=ByteArrayOutputStream().also{b.compress(Bitmap.CompressFormat.JPEG,88,it);b.recycle()}.toByteArray()
+    private fun field(tag:String):SemanticsNodeInteraction{
+        await{ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}
+        return ui.onNodeWithTag(tag)
+    }
+    // Brings a row of a lazy list into being before it is tapped or shown.
+    private fun reach(list:String,m:SemanticsMatcher){
+        await{ui.onAllNodesWithTag(list).fetchSemanticsNodes().isNotEmpty()}
+        await{runCatching{ui.onNodeWithTag(list).performScrollToNode(m)}.isSuccess}
+        ui.waitForIdle()
+    }
+    private fun stamp(day:LocalDate,hour:Int,minute:Int)=day.atTime(hour,minute).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
     @Test fun t1_dates(){
         val id=profile(prompt="You are Tally, an old friend who keeps a bookshop journal. Write back in a few warm sentences.")
@@ -699,6 +718,322 @@ class GuideShots {
         Assert.assertEquals(1,server.created)
         Assert.assertTrue(db.load(id).letters.isEmpty())
     }
+
+    // ---- 0.13: try a voice, enclosures, year in letters, post it later and chapters ----
+
+    @Test fun v1_trial(){
+        val id=profile()
+        bookshop(id)
+        // The chat fixture answers this letter in two plain sentences, the voice the draft below asks for.
+        val kiosk=past(id,at(1,21,15),GUIDE_KIOSK_LETTER,GUIDE_KIOSK_REPLY)
+        val model=show(id)
+        // A sentence added at the end of the prompt, where the editor's cursor leaves it in view.
+        val draft=original()+"\n\n"+GUIDE_TRIAL_LINE
+        icon("Settings")
+        tap("Edit prompt")
+        await{model.page==Page.PROMPT}
+        ui.onNodeWithTag("fullPrompt").performTextReplacement(draft)
+        shows("One letter · the reply isn’t saved")
+        shot("260-trial-editor")
+        tap("Try this voice")
+        await{model.page==Page.TRIAL}
+        val desk=ui.runOnIdle{ViewModelProvider(ui.activity)[TrialModel::class.java]}
+        await{desk.book==id}
+        click(hasTestTag("trial-letter-"+kiosk))
+        await{desk.past==kiosk && !desk.own}
+        shows("The draft prompt and this letter will be sent, and nothing else.")
+        shot("261-trial-choose")
+        tap("Try it")
+        shows("Try this voice?")
+        shot("262-trial-confirm")
+        click(hasTestTag("trial-confirm"))
+        await{desk.reply!=null && !desk.running}
+        await{ui.onAllNodesWithTag("trial-original").fetchSemanticsNodes().isNotEmpty()}
+        shot("263-trial-result")
+        // The switch: the exchanges before the letter go too. Nothing is sent from here.
+        tap("Try another letter")
+        await{desk.shown==null}
+        icon("With the letters before it")
+        await{desk.context}
+        shows("exchanges before this letter go too")
+        shot("264-trial-context")
+        icon("Back")
+        await{model.page==Page.PROMPT}
+        // The draft is still in the editor. Nothing was saved and nothing reached the tape.
+        Assert.assertEquals(draft,model.promptEdit)
+        Assert.assertEquals(original(),db.load(id).prompt)
+        Assert.assertEquals(5,db.load(id).letters.size)
+    }
+
+    @Test fun v2_enclose(){
+        val id=profile()
+        station(id)
+        val model=show(id)
+        icon("Attach photo")
+        shows("Enclose a passage")
+        shot("265-enclose-menu")
+        tap("Enclose a passage")
+        // The review is a dialog window, so the shot can't hide a keyboard there. The passage is put in as a paste
+        // leaves it, without focusing a field, so no keyboard opens.
+        await{model.enclose.review!=null}
+        ui.runOnIdle{model.enclose.review!!.let{it.name=GUIDE_CLAUSE_NAME;it.text=GUIDE_CLAUSE}}
+        shows("marked as an enclosure")
+        shot("266-enclose-review")
+        tap("Attach")
+        await{model.enclosing?.name==GUIDE_CLAUSE_NAME && model.enclose.review==null}
+        ui.onNodeWithTag("letter").performTextReplacement(GUIDE_CLAUSE_LETTER)
+        shows("Enclosed with this letter only, as an ordinary letter")
+        shot("267-enclose-chip")
+        // The letter as Send leaves it, with a reply written for the guide: the chat fixture answers every letter alike.
+        ui.runOnIdle{model.enclose.staged=null}
+        ui.onNodeWithTag("letter").performTextReplacement("")
+        await{model.enclosing==null && model.draft.isEmpty()}
+        val t=UUID.randomUUID().toString()
+        val receipt=EnclosureFiles(File(app.filesDir,ENCLOSURES_DIR)).write(t,GUIDE_CLAUSE_NAME,GUIDE_CLAUSE,false)
+        db.begin(id,t,GUIDE_CLAUSE_LETTER,false,enclosure=receipt)
+        db.finish(id,t,true,GUIDE_CLAUSE_REPLY)
+        app.changed()
+        await{model.book?.letters?.lastOrNull()?.let{it.id==t && it.enclosure==GUIDE_CLAUSE_NAME && it.answer!=null}==true && !model.busy}
+        shows("Enclosure · "+GUIDE_CLAUSE_NAME)
+        shot("268-enclose-letter")
+        click(hasTestTag("enclosure-"+t))
+        shows("Sent once with this letter")
+        shot("269-enclose-viewer")
+        icon("Back")
+        await{model.enclose.viewing==null}
+    }
+
+    @Test fun v3_lookback(){
+        val today=LocalDate.now()
+        Assume.assumeFalse("February 29 has no day a year ago",today.monthValue==2 && today.dayOfMonth==29)
+        val id=profile()
+        // A year of letters about the shop, most of them written around nine in the evening, and one a year ago today.
+        // In November and December the page shows this year. Earlier in the year it shows the last one.
+        val year=if(today.monthValue>=11)today.year else today.year-1
+        val letters=GUIDE_YEAR.map{Triple(stamp(LocalDate.of(year,it.month,it.day),it.hour,it.minute),it.me,it.reply)}+
+            Triple(stamp(today.minusYears(1),21,10),GUIDE_ANNIVERSARY,GUIDE_ANNIVERSARY_REPLY)
+        for((at,me,reply) in letters.sortedBy{it.first})past(id,at,me,reply)
+        val model=show(id)
+        await{model.book?.letters?.size==letters.size}
+        shows("A year ago today")
+        shot("270-onthisday-chat")
+        icon("Library")
+        scroll(hasText("Year in letters"))
+        LookbackDesk.picked=id to year
+        tap("Year in letters")
+        await{model.page==Page.YEAR}
+        await{ui.onAllNodes(hasTestTag("look-year") and hasText(year.toString())).fetchSemanticsNodes().isNotEmpty()}
+        await{ui.onAllNodesWithTag("look-letters").fetchSemanticsNodes().isNotEmpty()}
+        shot("271-year-top")
+        // Scrolled until the line under the first letter shows, so the whole hour panel is above it.
+        scroll(hasText("The year opened",substring=true))
+        shot("272-year-hour")
+        // Scrolled to the button, so On this day and its switch are whole above it.
+        scroll(hasText("Ask Tally to look back"))
+        shot("273-year-onthisday")
+        scroll(hasText("Ask Tally to look back"))
+        tap("Ask Tally to look back")
+        shows("Ask now · one paid request")
+        shot("274-year-review")
+        // The owner keeps one excerpt on the phone.
+        click(hasTestTag("look-excerpt-5"))
+        shows("5 OF 6")
+        scroll(hasTestTag("look-excerpt-5"))
+        shot("275-year-excerpts")
+        tap("Cancel")
+        // The letter as the one paid request brings it back, written for the guide: the chat fixture answers every
+        // letter alike. It waits as a written look-back, then goes on the tape between turns.
+        val record=LookRecord(LOOKBACK_ID+UUID.randomUUID(),year,System.currentTimeMillis(),"ready",letter=GUIDE_LOOKBACK,sent=lookSent(5))
+        LookbackStore(db).put(id,record)
+        Assert.assertEquals("done",LookbackDesk.deliver(app,id))
+        app.changed()
+        shows("Read it in chat")
+        tap("Read it in chat")
+        await{model.page==Page.CHAT && model.book?.letters?.lastOrNull()?.id==record.id && !model.busy}
+        shows("Looking back")
+        shot("276-year-letter")
+    }
+
+    @Test fun v4_postbox(){
+        val id=profile()
+        postIn=id
+        bookshop(id)
+        val model=show(id)
+        ui.onNodeWithTag("letter").performTextReplacement(GUIDE_POST_LETTER)
+        tap("Post it later")
+        shows("as when you tap Send")
+        tap("Tomorrow 8 AM")
+        shows("Posts tomorrow 8 AM")
+        shot("277-post-dialog")
+        tap("Post it then")
+        val store=PostStore(app)
+        await{store.list(id).size==1 && model.draft.isEmpty()}
+        val w=store.list(id).single()
+        // Nothing posts by itself during the run. The scene runs the worker's own attempt at the end.
+        WorkManager.getInstance(app).cancelUniqueWork(Postbox.work(w.id))
+        await{ui.onAllNodesWithTag("waiting-letter").fetchSemanticsNodes().isNotEmpty()}
+        // The toast "Waiting to be posted · …" fades first.
+        Thread.sleep(2600)
+        shot("278-post-card")
+        icon("Library")
+        shows("1 letter · ")
+        shot("279-post-library")
+        tap("Waiting to be posted")
+        await{model.page==Page.OUTBOX}
+        shows("They wait on this phone")
+        shot("280-post-outbox")
+        icon("Back")
+        await{model.page==Page.CHAT && !model.busy}
+        // At its time the letter goes on the tape and is answered as usual. The guide's chat service writes the reply.
+        val chat=GuideChat(GUIDE_POST_REPLY)
+        app.writingIn=null
+        Assert.assertEquals("posted",Postbox.attempt(app,id,w.id,w.due,Transport(chat.client)){false})
+        Assert.assertEquals(1,chat.calls)
+        await{model.book?.letters?.lastOrNull()?.let{it.id==w.id && it.answer!=null}==true && !model.busy}
+        await{ui.onAllNodesWithTag("waiting-letter").fetchSemanticsNodes().isEmpty()}
+        shot("281-post-posted")
+        Assert.assertTrue(store.list(id).isEmpty())
+    }
+
+    @Test fun v5_chapters(){
+        val id=profile()
+        val today=LocalDate.now()
+        // Four runs of letters with weeks of quiet between them.
+        val firsts=GUIDE_CHAPTERS.map{run->run.map{past(id,stamp(today.minusDays(it.days),it.hour,it.minute),it.me,it.reply)}.first()}
+        val model=show(id)
+        await{model.book?.letters?.size==GUIDE_CHAPTERS.sumOf{it.size}}
+        icon("Library")
+        scroll(hasText("Chapters"))
+        tap("Chapters")
+        await{model.page==Page.CHAPTERS}
+        val desk=ui.runOnIdle{ViewModelProvider(ui.activity)[ChaptersModel::class.java]}
+        await{desk.book==id && desk.kept!=null}
+        shows("No chapters yet")
+        reach("chapters",hasText("Start a chapter at a letter"))
+        shot("282-chapters-empty")
+        tap("Split by pauses")
+        await{desk.offers?.map{it.start}==firsts}
+        shows("Where the letters went quiet")
+        shot("283-chapters-pauses")
+        tap("Keep these chapters")
+        await{desk.offers==null && desk.kept?.map{it.start}==firsts}
+        // Let Tally name them. The chat fixture answers with the guide's titles.
+        ChapterFixture.reply=GUIDE_CHAPTER_NAMES
+        reach("chapters",hasText("Let Tally name them"))
+        tap("Let Tally name them")
+        shows("Let Tally name them?")
+        shot("284-chapters-ask")
+        tap("Send")
+        await{desk.offers?.size==firsts.size && !desk.running}
+        shows("Titles to look over")
+        shot("285-chapters-titles")
+        tap("Keep these titles")
+        await{desk.offers==null && desk.kept?.map{it.title}==GUIDE_CHAPTER_TITLES}
+        shows(GUIDE_CHAPTER_TITLES.last())
+        shot("286-chapters-list")
+        val third=GUIDE_CHAPTER_TITLES[2]
+        icon("Edit $third")
+        field("chapter-note").performTextReplacement(GUIDE_CHAPTER_NOTE)
+        shot("287-chapters-edit")
+        tap("Save")
+        await{ChapterStore(db).list(id).getOrNull(2)?.note==GUIDE_CHAPTER_NOTE && !desk.busy}
+        // A chapter opens at its first letter in chat, under its quiet line.
+        tap(third)
+        await{model.page==Page.CHAT && ChapterJump.target==null}
+        await{ui.onAllNodes(hasTestTag("chapter-line") and hasAnyDescendant(hasText(third))).fetchSemanticsNodes().isNotEmpty()}
+        shot("288-chapters-chat")
+        // The bound volume adds a contents page and opens each chapter on a new page under its title.
+        icon("Library")
+        scroll(hasText("Bound volume"))
+        tap("Bound volume")
+        shows("Make the book")
+        scroll(hasText("A contents page follows the title page",substring=true))
+        shot("289-chapters-volume")
+        tap("Make the book")
+        val volume=ui.runOnIdle{ViewModelProvider(ui.activity)[VolumeModel::class.java]}
+        await(120000L){volume.state.value is VolumeState.Done}
+        val made=(volume.state.value as VolumeState.Done).volume.file
+        made.copyTo(File(File(app.filesDir,"guide").apply{mkdirs()},"chapters.pdf"),overwrite=true)
+        icon("Back")
+        await{model.page==Page.CHAT}
+        Assert.assertEquals(GUIDE_CHAPTER_TITLES,ChapterStore(db).list(id).map{it.title})
+    }
+
+    // ---- 0.12.3, first shown in the 0.13 guide: a pasted key, and Go with the conversation ----
+
+    @Test fun w1_keys(){
+        val id=profile()
+        station(id)
+        val model=show(id)
+        icon("Settings")
+        await{model.page==Page.SETTINGS}
+        // OpenRouter, which TallyRunner hands to the fixture in KeyChecks.kt: recognized on the phone, nothing sent yet.
+        ui.onNodeWithTag("key").performTextReplacement(openRouterKey)
+        await{model.route.host==ModelHost.OPENROUTER}
+        shows("OpenRouter · Detected")
+        shot("300-keys-detected")
+        tap("Save changes")
+        shows("Tally first sends this key alone")
+        shot("301-keys-confirm")
+        tap("Save connection")
+        await{model.page==Page.CHAT && !model.busy && db.account()?.route?.host==ModelHost.OPENROUTER}
+        shot("302-keys-saved")
+        // A key several services issue: Tally lists the ones that fit and you tap the one that issued it.
+        icon("Settings")
+        await{model.page==Page.SETTINGS}
+        ui.onNodeWithTag("key").performTextReplacement("sk-"+"0123456789abcdef".repeat(2))
+        shows("Which service issued this key?")
+        shot("303-keys-which")
+        // Every provider, from the green row.
+        ui.onNodeWithTag("key").performTextReplacement("")
+        icon("Choose provider and model")
+        shows("Who writes back?")
+        shot("304-keys-providers")
+        icon("Back")
+        // The scenes after this one start with profile(), which selects Refuseless again.
+    }
+
+    @Test fun w2_go(){
+        val id=profile()
+        station(id)
+        app.goAnswer="""{"move":"C7","minutes":0,"note":"You took the center. I’ll take a corner."}"""
+        val model=show(id)
+        // The phrase in chat: the board opens and the words still go to Tally. The draft is only shown here.
+        ui.onNodeWithTag("letter").performTextReplacement("Let’s play Go")
+        shows("Opens the Go board")
+        shot("310-go-draft")
+        ui.onNodeWithTag("letter").performTextReplacement("")
+        ui.runOnIdle{model.openGo(id)}
+        await{model.page==Page.GO}
+        shows("New game")
+        tap("9 × 9")
+        shot("311-go-new")
+        tap("Start as Black")
+        shows("Tap an intersection")
+        ui.onNodeWithTag("goban").performTouchInput{click(center)}
+        shows("Play E5")
+        shot("314-go-preview")
+        tap("Play E5")
+        await{app.go.games(id).singleOrNull()?.let{it.phase==GoPhase.YOURS && it.moves.size==2}==true}
+        // A letter written under the board, with a reply written for the guide (the chat fixture answers every letter
+        // alike) and the receipt of the picture she saw with it, as GoTalk keeps it.
+        val game=app.go.games(id).single()
+        val t=UUID.randomUUID().toString()
+        db.begin(id,t,GUIDE_GO_LETTER,false)
+        db.finish(id,t,true,GUIDE_GO_REPLY)
+        db.configure("go/saw/"+t,BoardSeen(game.id,2,boardPosition(game)).pack())
+        app.changed()
+        await{model.book?.letters?.lastOrNull()?.id==t && !model.busy}
+        // On a phone the letters start folded under the board, with the last lines of her latest reply.
+        shows("somewhere to retreat to")
+        Assert.assertTrue(ui.onAllNodes(hasContentDescription("Show letters")).fetchSemanticsNodes().isNotEmpty())
+        shot("312-go-board")
+        ui.runOnIdle{model.closePage()}
+        await{model.page==Page.CHAT}
+        shows("Go · your move")
+        shows("Tally saw the board · move 2")
+        shot("313-go-chat")
+    }
 }
 
 // The guide's fictional run: a bar chart in matplotlib's default look, as runs.plot.bar would save it.
@@ -791,3 +1126,98 @@ private class GuideErrandServices{
             .body(out.toResponseBody(type.toMediaType())).build()
     }.build()
 }
+
+// The chat provider for a scene that shows a written reply: one streamed answer to every letter.
+private class GuideChat(val reply:String){
+    @Volatile var calls=0
+    val client:OkHttpClient=OkHttpClient.Builder().addInterceptor{chain->
+        val req=chain.request()
+        check(req.url.host+req.url.encodedPath=="api.refuseless.com/v1/chat/completions"){"No guide fixture for "+req.url}
+        check(req.header("Authorization")=="Bearer test-chat")
+        calls++
+        val out="data: {\"choices\":[{\"delta\":{\"content\":"+JsonPrimitive(reply)+"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+        Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("fixture")
+            .body(out.toResponseBody("text/event-stream".toMediaType())).build()
+    }.build()
+}
+
+// The 0.13 scenes' fictional words.
+// Try a voice: the chat fixture answers a letter that ends with this question in two plain sentences.
+private const val GUIDE_KIOSK_LETTER="We have the lease on the old kiosk by platform two. Which name would suit a bookshop in a railway station?"
+private const val GUIDE_KIOSK_REPLY="A station already has a vocabulary of its own: platforms, departures, the last train, the waiting room. "+
+    "I’d borrow from it rather than invent. The Waiting Room has a warmth to it, and it tells people exactly where to find you."
+private const val GUIDE_TRIAL_LINE="This month, keep every letter short: two sentences at most, the practical answer first."
+// Enclosures.
+private const val GUIDE_CLAUSE_NAME="Lease, clause 7"
+private const val GUIDE_CLAUSE="Clause 7. Hours of trading.\n7.1 Retail units may trade until 00:30.\n7.2 Deliveries before 06:00 only, through the east gate.\n"+
+    "7.3 The tenant keeps the frontage lit during trading hours and clear of stock at all times.\n"+
+    "7.4 Signage above the fascia needs the station manager’s written consent."
+private const val GUIDE_CLAUSE_LETTER="The landlord sent the lease at last. Is clause 7 as harmless as it looks?"
+private const val GUIDE_CLAUSE_REPLY="Mostly. Trading until half past twelve covers your last train, and dawn deliveries suit a shop that sleeps late. "+
+    "Read 7.4 twice: the sign above the window needs the station manager’s consent in writing, so ask before the painter starts on the gold leaf."
+// Year in letters: one year of the shop, and a letter a year ago today.
+private class GuideDated(val month:Int,val day:Int,val hour:Int,val minute:Int,val me:String,val reply:String)
+private val GUIDE_YEAR=listOf(
+    GuideDated(1,12,21,10,"This is the year I open the bookshop. I have a name, a sister with opinions and no shop.",
+        "That’s the right order. The name comes first, and the shop catches up."),
+    GuideDated(2,2,20,55,"The station agreed to show me the old kiosk on Saturday.","Measure the window first. The window is the shop."),
+    GuideDated(3,7,21,5,"I signed the lease. Twelve feet of counter and a radiator that knocks.","Name the radiator. Every good shop needs a ghost."),
+    GuideDated(4,18,21,30,"The shelves came today, an inch too tall.","Then the books get a little headroom, and so do you."),
+    GuideDated(5,9,21,15,"Opening night. Eleven customers, and one of them was the nurse.","Of course she came. Did she buy anything, or only read standing up?"),
+    GuideDated(5,10,21,40,"She came back tonight and asked whether we’d be open when her shift ends.","Then you know your hours. Stay open for the 2:40."),
+    GuideDated(5,11,21,5,"New sign on the door: Open until the last train.","The best sign in the station."),
+    GuideDated(6,21,22,5,"The longest day of the year, and I barely saw it from behind the counter.","Then you had the best seat for the longest dusk."),
+    GuideDated(7,14,9,20,"A morning letter for once. The delivery came early and I’m wide awake.","Mornings suit you more than you admit."),
+    GuideDated(8,3,21,20,"The heat has made everyone strange. A man came in at midnight and asked whether we had anything about lighthouses. "+
+        "He stood by the window for an hour reading about the keepers who went mad from the light and the waiting, then put the book back "+
+        "and bought a cookbook instead. I keep thinking about him, and about what he was going to cook, and for whom.",
+        "He bought it for the keeper who didn’t go mad. Every lighthouse had one."),
+    GuideDated(9,14,20,50,"The first cold night. People stay longer when it’s cold.","Put a kettle behind the counter. Warmth sells books."),
+    GuideDated(10,31,21,45,"Halloween on the late platform. Three witches bought poetry.","Naturally. Witches read poetry for the meter."))
+private const val GUIDE_ANNIVERSARY="The snow came early this year. I keep thinking about a shop of my own."
+private const val GUIDE_ANNIVERSARY_REPLY="Then the lamps go on early too. What kind of shop?"
+private const val GUIDE_LOOKBACK="What a year to look back on. It opened with a name and no shop, and lately three witches have been buying poetry "+
+    "on the late platform. In between came a lease for twelve feet of counter, shelves an inch too tall and an opening night with eleven customers. "+
+    "You wrote most often around nine in the evening, which I take to be the hour the shop goes quiet. Your longest letter was about the man who "+
+    "read about lighthouse keepers for an hour and bought a cookbook. I still think he bought it for the keeper who didn’t go mad. "+
+    "Here’s to another year of late trains."
+// Post it later.
+private const val GUIDE_POST_LETTER="I finished the window display tonight: the old departures board, with our hours chalked in where the trains used to be. "+
+    "Read this with your coffee and tell me honestly whether it’s too clever."
+private const val GUIDE_POST_REPLY="Not too clever. A departures board tells people the shop keeps the station’s hours, which is the whole idea. "+
+    "I’d chalk one more line under the last train: Still open."
+// Chapters: four runs of letters with weeks of quiet between them, and the titles Tally gives them.
+private class GuideAgo(val days:Long,val hour:Int,val minute:Int,val me:String,val reply:String)
+private val GUIDE_CHAPTERS=listOf(
+    listOf(GuideAgo(130,21,5,"Help me name a bookshop that only opens after dark. Nothing too cute.",
+            "The Night Shelf. I’m picturing a nurse on the second shift finding a good novel at two in the morning."),
+        GuideAgo(129,21,30,"Keep the nurse. Put the shop inside a railway station. What changes?",
+            "Then it becomes The Last Platform. The hours can follow the departures board, and the nurse reads while she waits for the 2:40."),
+        GuideAgo(127,20,50,"My sister says the name should be practical, something people can find on a map.",
+            "She has a point. A practical name can still carry a mood. What would people say when they give directions to it?"),
+        GuideAgo(126,21,15,"They would say: the bookshop by platform two. Maybe that is the name.",
+            "Then you already have it. Paint it small, and let the lamp do the rest.")),
+    listOf(GuideAgo(95,21,0,"The station showed me the old kiosk today. It still has its ticket window.",
+            "Keep the window. People will want to buy a book through it."),
+        GuideAgo(94,21,40,"I signed the lease. Twelve feet of counter and a radiator that knocks.","Name the radiator. Every good shop needs a ghost."),
+        GuideAgo(92,20,35,"The shelves came, an inch too tall for the ceiling.","Then the books get a little headroom, and so do you."),
+        GuideAgo(91,21,20,"The sign painter wants gold on green. I want a lamp over the i.",
+            "Have both. Gold for the name, and the lamp for the people who look twice.")),
+    listOf(GuideAgo(60,22,10,"We opened tonight. Eleven customers, and one of them was a nurse, I swear.",
+            "Of course she came. Did she buy anything, or only read standing up?"),
+        GuideAgo(59,21,25,"She bought a novel and asked whether we’d be open when her shift ends.","Then you know your hours. Stay open for the 2:40."),
+        GuideAgo(57,21,5,"A man asked for books about lighthouses and bought a cookbook.",
+            "He was buying it for the keeper who didn’t go mad. Every lighthouse had one."),
+        GuideAgo(56,21,50,"The till balanced on the first try. I may frame the receipt.","Frame it next to the lease. Those two are the whole story so far.")),
+    listOf(GuideAgo(20,21,15,"The first cold night. People stay longer when it’s cold.","Put a kettle behind the counter. Warmth sells books."),
+        GuideAgo(18,20,40,"The kettle worked. Someone read a whole chapter by the radiator.","The radiator is earning its name."),
+        GuideAgo(17,21,35,"Snow on the tracks tonight, and the last train came in late and full.",
+            "Then the shop was the warmest room in the station. That was the idea.")))
+private val GUIDE_CHAPTER_TITLES=listOf("A shop with no name","The kiosk by platform two","Eleven customers and a nurse","When the cold came")
+private val GUIDE_CHAPTER_NAMES="""{"chapters":[{"start":1,"title":"A shop with no name"},{"start":5,"title":"The kiosk by platform two"},"""+
+    """{"start":9,"title":"Eleven customers and a nurse"},{"start":13,"title":"When the cold came"}]}"""
+private const val GUIDE_CHAPTER_NOTE="The first nights behind the counter."
+// Go and the conversation as one.
+private const val GUIDE_GO_LETTER="What do you make of my opening?"
+private const val GUIDE_GO_REPLY="A sensible start. The center is never wasted on nine by nine. I went to the corner because it’s quieter there, "+
+    "and I like to have somewhere to retreat to. Your move, and take your time."

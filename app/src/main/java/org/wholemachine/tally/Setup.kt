@@ -189,6 +189,7 @@ import kotlinx.coroutines.*
             textStyle=TextStyle(fontFamily=Serif,fontSize=18.sp,lineHeight=28.sp,color=Ink),placeholder={Text("Write in your own words…")},
             colors=TextFieldDefaults.colors(focusedContainerColor=Paper,unfocusedContainerColor=Paper,focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent))
         HorizontalDivider(color=Rule)
+        TryVoice(vm)
         Row(Modifier.fillMaxWidth().padding(horizontal=12.dp), verticalAlignment=Alignment.CenterVertically) {
             TextButton(onClick={local=""}) { Text("Clear") }
             TextButton(onClick={confirm=true}, enabled=local!=vm.seed) { Text("Restore Tally") }
@@ -217,9 +218,12 @@ import kotlinx.coroutines.*
                 Spacer(Modifier.height(19.dp)); Label("Profiles")
                 Spacer(Modifier.height(9.dp))
                 Minor("Each profile has its own prompt, letters, memory, meetings, Agenda and connected records. Chat and voice keys are shared.")
+                OutboxRow(vm)
                 if(vm.app.allows(Module.BROWSER))Options("Kernel browser","Open a temporary browser",Icons.Outlined.Public){vm.openBrowser()}
                 if(vm.app.allows(Module.WAGERS))Options("The tally","Wagers with a date, and the score",Icons.Outlined.EmojiEvents){vm.page=Page.TALLY}
                 Options("Bound volume","This correspondence as a typeset book",Icons.Outlined.AutoStories){vm.page=Page.BOOK}
+                if(vm.app.allows(Module.CHAPTERS))Options("Chapters","The parts of this correspondence, named",Icons.Outlined.Toc){vm.page=Page.CHAPTERS}
+                Options("Year in letters","A look back at a year of writing",Icons.Outlined.HistoryEdu){vm.page=Page.YEAR}
                 if(vm.app.allows(Module.WORKSHOP))Options("Workshop","A temporary computer for one task",Icons.Outlined.Build){vm.openWorkshop(null)}
                 // Kept results stay readable with the workshop off. Their page disables Run again and Ask.
                 Options("Workshop results","Saved runs and where they came from",Icons.Outlined.Inventory2){vm.page=Page.RESULTS}

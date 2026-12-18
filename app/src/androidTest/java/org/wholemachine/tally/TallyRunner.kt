@@ -256,6 +256,7 @@ class Fixtures:TallyApp() {
                     }
                     system.startsWith(WORKSHOP_DRAFTER.substringBefore('\n'))->{workshopRequest=raw;WORKSHOP_DRAFT}
                     system.contains("writer selected saved records")->"Friday is a proposal [1]. The calendar still shows an invitation [2]. I’d confirm the date before booking the van."
+                    system.startsWith(CHAPTER_NAMER.substringBefore('\n'))->{ChapterFixture.request=raw;ChapterFixture.reply}
                     system.startsWith("Decide whether a live web search")->{
                         webDecisions++
                         webDecisionBody=last.jsonPrimitive.content

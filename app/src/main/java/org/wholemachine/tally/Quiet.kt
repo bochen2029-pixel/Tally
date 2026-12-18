@@ -269,7 +269,7 @@ private fun heldText(t:Long,now:Long):String{
             Label("Every profile on this phone")
             Spacer(Modifier.height(7.dp))
             Text("While you’re away",fontFamily=Serif,color=Ink,fontSize=26.sp)
-            Minor("Some paid requests start without you: letters by post, Write first plans and letters, Go moves made while you’re away, and errands and check-agains. These settings hold them. Anything you start yourself never counts, such as a letter you send, Answer now or Retry.",
+            Minor("Some paid requests start without you: letters by post, Write first plans and letters, Go moves made while you’re away, and errands and check-agains. These settings hold them. Anything you start yourself never counts, such as a letter you send or set to post later, Answer now or Retry.",
                 Modifier.padding(top=6.dp))
             Spacer(Modifier.height(6.dp))
             ChoiceRow("Quiet hours","Nothing paid starts in the background during these hours. Tally’s notifications arrive silently, with no sound, vibration or pop-up. Letters still arrive and the Lit window still lights.",
