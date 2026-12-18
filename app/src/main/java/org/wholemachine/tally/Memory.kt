@@ -31,6 +31,10 @@ data class MemoryItem(
     val canRecall get()=restriction==null && mark!=Marking.EXCLUDE && mark!=Marking.CLOSED
     val unfinished get()=reason==RecallReason.UNFINISHED || pending!=null
 }
+// The one restriction that is only a guess from later wording. Keep and Unfinished lift it
+// (memoryItems), so it must not lock those two marks the way the others do.
+internal const val SETTLED="A later message appears to settle this thought."
+fun MemoryItem.mayMark(choice:Marking)=restriction==null || restriction==SETTLED || choice==Marking.AUTO || choice==Marking.CLOSED
 fun Exchange.sizeInContext()=user.toByteArray().size+answer.orEmpty().toByteArray().size+48
 val MemoryItem.category:String get()=when {
     mark==Marking.EXCLUDE -> "Excluded"
@@ -125,7 +129,7 @@ fun LetterBook.memoryItems(plans:List<Plan> = emptyList(),index:HistoryIndex?=nu
         if(e.generation==versions.size && info.closed && m!=Marking.EXCLUDE)resolved.add(info.mine)
         val restriction=info.restriction ?: when {
             outdated -> "A newer preference uses the same subject."
-            settled && m!=Marking.OPEN -> "A later message appears to settle this thought."
+            settled && m!=Marking.OPEN -> SETTLED
             else -> null
         }
         result.add(MemoryItem(e,m,reason,sample,restriction,booked[e.id]))
@@ -135,14 +139,31 @@ fun LetterBook.memoryItems(plans:List<Plan> = emptyList(),index:HistoryIndex?=nu
 
 // A denied pair and any dependent outreach immediately following it also stay
 // out of the recent window, even if the optional retrieval switch is off.
+// So do the unanswered letters that went along in its request (inSequence):
+// left in, they would ride along again with a later exchange or the new letter.
 fun LetterBook.visibleHistory():List<Exchange> {
     if(Marking.EXCLUDE !in memory.marks.values)return letters
+    val carried=mutableListOf<String>()
+    val gone=hashSetOf<String>()
+    for(e in letters)when{
+        e.unanswered -> carried.add(e.id)
+        e.abandoned || e.canResume -> {}
+        else -> {
+            if(memory.marks[e.id]==Marking.EXCLUDE)gone.addAll(carried)
+            carried.clear()
+        }
+    }
     var hidden=false
     return letters.filter {
         if(!it.outgoing)hidden=memory.marks[it.id]==Marking.EXCLUDE
-        !hidden && memory.marks[it.id]!=Marking.EXCLUDE
+        !hidden && memory.marks[it.id]!=Marking.EXCLUDE && it.id !in gone
     }
 }
+
+// Check again repeats a reply's request and quotes the reply. Nothing of an excluded exchange
+// goes into a new request, so its check isn't made until the writer restores it.
+fun checkWithheld(book:LetterBook,reply:String):String? =
+    if(book.memory.marks[reply]==Marking.EXCLUDE)"That reply is excluded from context. Restore it in Memory to check it again." else null
 
 private fun List<Exchange>.recentPairs(limit:Int):List<Exchange> {
     if(limit<=0)return this
@@ -174,7 +195,9 @@ fun conversation(book:LetterBook, fresh:String, allow:Boolean, jpeg:String?=null
         val preference=if(linked==null)asksFavorite.find(fresh.lowercase(Locale.ROOT)) else null
         if(linked==null && q.isEmpty() && preference==null)return recent
         val index=lane?.read(book)
-        if(lane!=null && index==null && book.letters.size>32 && linked==null)return recent
+        // A send never waits for a large index that is on its way. Where none was asked for
+        // (a letter by post written while the app is closed) the tape is read here instead.
+        if(lane!=null && index==null && book.letters.size>32 && linked==null && lane.expects(book))return recent
         val hits=book.memoryItems(index=index).asSequence().filter {
             it.canRecall && it.source.id !in seen && (it.source.user to it.source.answer) !in same
         }.mapNotNull { item ->

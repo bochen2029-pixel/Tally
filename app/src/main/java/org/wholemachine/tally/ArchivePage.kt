@@ -58,6 +58,8 @@ import kotlinx.coroutines.*
             }
         }catch(e:CancellationException){throw e}
         catch(_:IllegalArgumentException){problem="Check the dates. Use the earlier date first."}
+        // A day or an hour that doesn't exist, such as 2026-12-0 while typing, is a date to check too.
+        catch(_:java.time.DateTimeException){problem="Check the dates. Use the earlier date first."}
         catch(_:Exception){problem="Search unavailable. Your recordings are still on this phone."}
         loading=false
     }

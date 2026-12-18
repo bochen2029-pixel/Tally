@@ -236,7 +236,12 @@ class MeetingService:Service() {
                             stream.cancel();pipe=null
                             coach.add(writer.ms,"gap","Captions turned off. Local recording continues.")
                         }else if(stream!=null) {
-                            try {stream.feed(buffer,n)}
+                            try {
+                                stream.feed(buffer,n)
+                                // A reconnected stream that has carried a minute of audio has recovered.
+                                // Four drops in a row end captions, not four across a long meeting.
+                                if(attempts>0 && now-nextConnection>=60000)attempts=0
+                            }
                             catch(_:Exception){
                                 stream.cancel();pipe=null;attempts++;nextConnection=now+15000
                                 coach.invalidate()
@@ -280,7 +285,8 @@ class MeetingService:Service() {
                     attempts=0;nextConnection=0L
                 }
             }
-            if(!stop.get() && warning==null)warning="Four-hour session limit reached."
+            // Switching Meetings off while paused also ends the loop. Only the clock is the limit.
+            if(!stop.get() && warning==null && SystemClock.elapsedRealtime()-startWall>=checkLimit)warning="Four-hour session limit reached."
         }catch(_:Throwable){
             damaged=true
             warning="Recording interrupted. Check microphone access and available space."

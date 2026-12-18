@@ -53,6 +53,19 @@ open class TallyApp : Application(), androidx.work.Configuration.Provider {
         .build()
 }
 
+// Some services answer with a status that means something else: Gemini and xAI send 400 for a key
+// they do not accept, and OpenAI 429 for an account without credit. The short error body tells them
+// apart. It is only read here, never shown or kept.
+internal fun Response.meaning():Int{
+    if(code!=400 && code!=429)return code
+    val note=runCatching{peekBody(4096).string()}.getOrDefault("")
+    return when{
+        code==400 && ("API_KEY_INVALID" in note || "Incorrect API key" in note)->401
+        code==429 && "insufficient_quota" in note->402
+        else->code
+    }
+}
+
 class Transport(private val client: OkHttpClient) {
     @Volatile private var active: Call? = null
     @Volatile private var webJudge:SpeechApi?=null
@@ -111,8 +124,8 @@ class Transport(private val client: OkHttpClient) {
         try {
             if (stopped) throw RequestIssue("Reply stopped.")
             return call.execute().use { response ->
-                if (!response.isSuccessful) throw rejection(response.code,account.route.host.label)
-                val stream = ProviderStream(account.route.protocol)
+                if (!response.isSuccessful) throw rejection(response.meaning(),account.route.host.label)
+                val stream = ProviderStream(account.route.protocol,frame.jsonOnly)
                 val data = response.body
                 val source=data.source()
                 val json=data.contentType()?.subtype?.endsWith("json")==true

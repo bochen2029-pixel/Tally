@@ -69,7 +69,8 @@ private fun goClock(time:Long):String {
     var numbering by remember{mutableStateOf(false)}
     var zoom by remember{mutableStateOf(false)}
     var error by remember{mutableStateOf("")}
-    var export by remember{mutableStateOf<GoGame?>(null)}
+    // The game's id outlives a screen rebuilt behind Android's save dialog (a rotation there), so the file isn't left empty.
+    var export by androidx.compose.runtime.saveable.rememberSaveable{mutableStateOf<String?>(null)}
     var now by remember{mutableLongStateOf(System.currentTimeMillis())}
     val active=games?.firstOrNull{it.active}
     val current=if(selected==null)active else games?.firstOrNull{it.id==selected}
@@ -83,6 +84,7 @@ private fun goClock(time:Long):String {
     val scoring=current!=null && !reviewing && (current.phase==GoPhase.COUNT || current.phase==GoPhase.FINISHED && current.result.endsWith(".5"))
     val score=if(scoring)grid.area(current!!.dead) else null
     val own=current?.phase==GoPhase.YOURS && !reviewing
+    val talk=rememberGoTalk() // the letters under the board (GoTalkUi.kt)
     fun resetPanel(){
         preview=null;position=null;note="";numbering=false;zoom=false;error="";controls=false;history=false
     }
@@ -105,6 +107,22 @@ private fun goClock(time:Long):String {
                 }
                 delay(1000)
             }
+        }
+    }
+    // The move is asked for by a background job that Android can hold back (offline, or on a network it hasn't
+    // validated), which left the board waiting with no reason and no Retry. With the board open it asks here after
+    // a few seconds instead, unless quiet hours or the budget hold the move. The claim in wake keeps it to one call.
+    var offline by remember{mutableStateOf(false)}
+    LaunchedEffect(current?.id,current?.rev){
+        offline=false
+        val g=current?.takeIf{it.phase==GoPhase.READY} ?:return@LaunchedEffect
+        while(true){
+            delay(5000)
+            val held=withContext(Dispatchers.IO){runCatching{Unattended.held(app).any{it.ref=="go/"+g.id+"/"+g.rev && it.at>System.currentTimeMillis()}}.getOrDefault(false)}
+            offline=!held && runCatching{context.getSystemService(android.net.ConnectivityManager::class.java)?.activeNetwork==null}.getOrDefault(false)
+            if(held || offline)continue
+            withContext(Dispatchers.IO){runCatching{desk.wake(g.id,g.rev,true,Transport(app.client))}}
+            break
         }
     }
     fun write(old:GoGame?,next:GoGame,after:()->Unit={}){
@@ -137,7 +155,8 @@ private fun goClock(time:Long):String {
         val g=export
         if(uri!=null && g!=null)scope.launch{
             val ok=withContext(Dispatchers.IO){runCatching{
-                requireNotNull(context.contentResolver.openOutputStream(uri)).bufferedWriter().use{it.write(GoSgf.export(g))}
+                val text=GoSgf.export(requireNotNull(desk.get(g)))
+                requireNotNull(context.contentResolver.openOutputStream(uri)).bufferedWriter().use{it.write(text)}
             }.isSuccess}
             vm.info=if(ok)"Game saved as SGF." else "Couldn’t save the file."
         }
@@ -169,7 +188,7 @@ private fun goClock(time:Long):String {
                     DropdownMenuItem({Text("How to play")},{click();rules=true})
                     DropdownMenuItem({Text("Open SGF for review")},{click();read.launch(arrayOf("*/*"))})
                     if(current!=null){
-                        DropdownMenuItem({Text("Save SGF")},{click();export=current;save.launch("Tally-Go-"+current.id.take(8)+".sgf")})
+                        DropdownMenuItem({Text("Save SGF")},{click();export=current.id;save.launch("Tally-Go-"+current.id.take(8)+".sgf")})
                         if(current.active && !reviewing){
                             if(steps.indices.any{sideOf(it)==current.human})
                                 DropdownMenuItem({Text("Take back a turn")},{click();confirm="Undo"})
@@ -232,6 +251,7 @@ private fun goClock(time:Long):String {
                 }
                 Minor(book.displayName+" can reply now or within 3 days. You have no clock. Chinese area · White +6.5.",Modifier.fillMaxWidth().padding(6.dp))
                 Minor("One call per turn to "+(route?.host?.label?:"your provider")+" with this profile’s prompt, the board and game notes. Calls can run in the background and cost credit.",Modifier.fillMaxWidth().padding(6.dp))
+                GoTalkSwitches(vm,book)
             }else{
                 if(reviewing && steps.isNotEmpty()){
                     Row(verticalAlignment=Alignment.CenterVertically){
@@ -253,18 +273,21 @@ private fun goClock(time:Long):String {
                             maxLines=4,shape=fieldShape,colors=lineColors(),placeholder={Text("Leave a note with this stone…")})
                     }
                     if(current.phase==GoPhase.FAILED)Minor(current.problem,Modifier.fillMaxWidth().padding(7.dp),Clay)
+                    // Offline, the game bar's one state line says so (goStateLine, GoTalkUi.kt).
                     if(current.phase==GoPhase.READY)QuietGoNote(app,current,revision)
                     if(score!=null){
                         Text(score.caption,fontFamily=Serif,fontSize=22.sp,color=Ink)
                         Minor("Black "+score.black+"   ·   White "+score.white+" + 6.5")
                         if(current.phase==GoPhase.COUNT)Minor("Tap dead groups to mark or restore them. Resume play if the position is unsettled.",Modifier.padding(9.dp))
                     }
-                    if(current.clock)Minor("Deadline · "+whenText(current.deadline)+"\n"+goClock(current.deadline-now)+" left on this turn",Modifier.fillMaxWidth().padding(10.dp))
+                    // A sealed move is already chosen and can't run out of time: the game bar's state line says when it
+                    // arrives, and no deadline shows.
+                    if(current.clock && current.phase!=GoPhase.SEALED)Minor("Deadline · "+whenText(current.deadline)+"\n"+goClock(current.deadline-now)+" left on this turn",Modifier.fillMaxWidth().padding(10.dp))
                 }
             }
         }
         HorizontalDivider(color=Rule)
-        Row(Modifier.padding(horizontal=14.dp,vertical=11.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+        Row(Modifier.goBar(talk).padding(horizontal=14.dp,vertical=11.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
             when{
                 current==null -> {
                     TextButton(onClick={rules=true}){Text("Rules")}
@@ -293,18 +316,19 @@ private fun goClock(time:Long):String {
                     }
                 }
                 current.phase==GoPhase.COUNT->{
-                    TextButton(onClick={write(current,current.copy(reset=steps.size).next(now,route?.boardDestination().orEmpty()))},enabled=!busy){Text("Resume play")}
+                    TextButton(onClick={write(current,current.copy(reset=steps.size).next(System.currentTimeMillis(),route?.boardDestination().orEmpty()))},enabled=!busy){Text("Resume play")}
                     Box(Modifier.weight(1f)){
                         MainButton("Accept count",!busy,false){write(current,current.end(score!!.result))}
                     }
                 }
                 else->{
-                    Text(current.describe(),fontFamily=Serif,fontSize=19.sp,color=Leaf,modifier=Modifier.weight(1f).padding(10.dp))
+                    Text(goStateLine(app,current,now,revision,offline),fontFamily=Serif,fontSize=19.sp,color=Leaf,modifier=Modifier.weight(1f).padding(10.dp))
                     if(current.phase==GoPhase.FAILED)TextButton(onClick={confirm="Retry"},enabled=!busy && route!=null){Text("Retry")}
                     else TextButton(onClick=vm::closePage){Text("Back to chat")}
                 }
             }
         }
+        GoTalk(vm,book,current,talk)
     }
     if(confirm.isNotBlank() && current!=null)AlertDialog(onDismissRequest={confirm=""},title={Text(confirm+"?",fontFamily=Serif)},
         text={Text(when(confirm){

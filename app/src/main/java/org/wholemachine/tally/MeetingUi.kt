@@ -36,8 +36,14 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
 
 private val recordingRed=Color(0xffc44529)
+// The brief being prepared outlives rotation and process death. Room consent is asked again at each start.
+internal val briefSaver=listSaver<Brief,Any>({b->listOf(b.title,b.name,b.focus,b.notes,b.mode.name,b.judge,b.kbps,
+    b.plan.role.name,b.plan.initiative.name,b.plan.scope.name,b.plan.instruction)},{v->
+    Brief(v[0] as String,v[1] as String,v[2] as String,v[3] as String,MeetingMode.valueOf(v[4] as String),v[5] as Boolean,v[6] as Int,
+        MeetingPlan(Participation.valueOf(v[7] as String),Initiative.valueOf(v[8] as String),FocusPolicy.valueOf(v[9] as String),v[10] as String))})
 @Composable fun MeetingStrip(vm:HomeModel,s:MeetingState) {
     Row(Modifier.fillMaxWidth().background(Tint).clickable {vm.page=Page.MEET}
         .padding(horizontal=18.dp,vertical=11.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -58,7 +64,7 @@ private val recordingRed=Color(0xffc44529)
     var showing by rememberSaveable{mutableStateOf("")}
     var past by rememberSaveable{mutableStateOf(false)}
     var last by rememberSaveable{mutableStateOf("")}
-    var config by remember(book){mutableStateOf(invitationBrief(vm.app,book,vm.meetingSeed,vm.meetingInvite,vm.latest?.jev==true))}
+    var config by rememberSaveable(book,stateSaver=briefSaver){mutableStateOf(invitationBrief(vm.app,book,vm.meetingSeed,vm.meetingInvite,vm.latest?.jev==true))}
     var error by remember{mutableStateOf<String?>(null)}
     DisposableEffect(book){
         onDispose {
@@ -73,14 +79,19 @@ private val recordingRed=Color(0xffc44529)
                 .onFailure{ error="Couldn’t load meeting history. Your chat is still available." }
             val saved=state.stoppedId
             if(saved!=null && last!=saved && rows.any{it.id==saved}) {
-                vm.meetingInvite=null;vm.meetingSeed=""
-                config=invitationBrief(vm.app,book,"",null,vm.latest?.jev==true)
                 last=saved
-                showing=saved
                 vm.app.meeting.value=MeetingState()
+                // An invitation that arrived after that recording stopped keeps its plan in front.
+                // The recording waits in History.
+                if(vm.meetingInvite==null && vm.meetingSeed.isEmpty()){
+                    config=invitationBrief(vm.app,book,"",null,vm.latest?.jev==true)
+                    showing=saved
+                }
             }
             state.problem?.let{ vm.info=it }
         }
+        // The plan is in the recording now, so the invitation it came from is spent.
+        else {vm.meetingInvite=null;vm.meetingSeed=""}
     }
     fun back(){
         if(showing.isNotEmpty()) {showing="";past=true}

@@ -72,7 +72,9 @@ class ReplyReviewer(private val app:TallyApp) {
     fun deliver(book:LetterBook,turn:String,undated:Frame,api:Transport,secret:ChatAccount,spoke:Boolean,
                 stage:(String)->Unit,emit:(String)->Unit):Delivered {
         val opts=book.replies
-        val base=undated.dated(book,opts.dateline && app.allows(Module.DATELINE))
+        // While a Go game is open the letter also carries the board (GoTalk.kt): a note in words, at most one picture.
+        // Such a letter skips the optional review below, which can't see the board and would doubt what she says of it.
+        val base=app.boarded(book,turn,undated,secret.route).dated(book,opts.dateline && app.allows(Module.DATELINE))
         val mode=if(app.allows(Module.STYLE))opts.length else LengthMode.ORIGINAL
         val style=runCatching{chooseStyle(book,base,mode,spoke,app.allows(Module.MEMORY))}
             .getOrDefault(StyleDecision(Pace.FREE,""))
@@ -80,11 +82,11 @@ class ReplyReviewer(private val app:TallyApp) {
         val stamp=epoch.get()
         val pacing=style.pace
         fun note(outcome:Outcome,pick:Verdict?=null)=ReplyNote(turn,pacing,outcome,pick)
-        fun streamed(outcome:Outcome)=Delivered(api.receive(first,secret,emit),first,note(outcome))
+        fun streamed(outcome:Outcome)=Delivered(api.letter(app,turn,first,secret,emit),first,note(outcome))
         if(base.archiveNote.isNotEmpty())return streamed(Outcome.SKIP)
         if(opts.review==ReviewMode.OFF || !app.allows(Module.REVIEW) || (spoke && !opts.speech))
             return streamed(Outcome.STREAM)
-        if(base.jpeg!=null || base.jsonOnly || base.fresh.length>4000 || privateText(base.fresh))
+        if(base.jpeg!=null || base.jsonOnly || !base.board?.note.isNullOrEmpty() || base.fresh.length>4000 || privateText(base.fresh))
             return streamed(Outcome.SKIP)
         val key=runCatching{db.serviceKey("jev")}.getOrNull() ?:return streamed(Outcome.MISSING)
         if(SystemClock.elapsedRealtime()<cooldown.get())return streamed(Outcome.PAUSED)

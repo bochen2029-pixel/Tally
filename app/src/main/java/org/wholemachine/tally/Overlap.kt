@@ -6,13 +6,24 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 private fun normalized(s:String)=s.lowercase().replace(Regex("[^\\p{L}\\p{N}']+")," ").trim()
 private val pauseCue=Regex("""^(?:(?:oh|hey|tally|but|uh|um|ok|okay|please|no) )*(?:wait|hold on|hang on|one second|pause|stop|let me|actually|sorry to interrupt|just a second|can i interrupt)\b""")
-private val fillers=setOf("mm","mhm","mm hm","mm hmm","hmm","uh huh","yeah","yes","ok","okay","right","i see","got it","sure","ah","oh","um","uh")
+private val fillers=setOf("mm","mhm","mhmm","mm hm","mm hmm","hmm","uh huh","yeah","yes","ok","okay","right","i see","got it","sure","ah","oh","um","uh")
+// Nothing but acknowledgments, however many: "Yeah, okay" and "Mm-hmm. Right. Yeah."
+private val acknowledged=Regex("(?:(?:"+fillers.sortedByDescending{it.length}.joinToString("|")+")(?: |$))+")
 fun pauseOnly(text:String)=normalized(text).replace(Regex("""\b(?:oh|hey|tally|but|uh|um|ok|okay|please|wait|hold on|hang on|one second|pause|stop|just a second)\b"""),"").isBlank()
+
+// One Nova socket hears the whole reply, so its text still carries every acknowledgment already let pass.
+// Only the words after those are being said now: "Yeah." then "Okay." then "Right." is three acknowledgments,
+// not three words of interruption, and a "wait" after a "yeah" is still a "wait".
+fun spokenAfter(text:String,passed:String):String {
+    val all=normalized(text)
+    val old=normalized(passed)
+    return if(old.isNotEmpty() && (all==old || all.startsWith("$old ")))all.drop(old.length).trim() else all
+}
 
 enum class Floor { IGNORE, MAYBE, GIVE }
 fun floor(words:String,reply:String):Floor {
     val s=normalized(words)
-    if(s.isBlank() || s in fillers)return Floor.IGNORE
+    if(s.isBlank() || acknowledged.matches(s))return Floor.IGNORE
     val spoken=normalized(reply)
     val parts=s.split(" ")
     val cue=pauseCue.containsMatchIn(s)
@@ -40,6 +51,7 @@ class Overlap(
     @Volatile private var endAt=Long.MAX_VALUE
     @Volatile private var answer=""
     @Volatile private var heard=""
+    @Volatile private var passed=""
     @Volatile private var lastChange=0L
     @Volatile private var captured:String?=null
     @Volatile var failure=false
@@ -94,8 +106,9 @@ class Overlap(
             val stream=LiveAsr(app,key){ text ->
                 if(!cancelled){
                     val now=SystemClock.elapsedRealtime()
-                    val pick=floor(text,answer)
-                    if(pick==Floor.IGNORE && !cut) {heard="";speaker.duck(false)}
+                    val said=spokenAfter(text,passed)
+                    val pick=floor(said,answer)
+                    if(pick==Floor.IGNORE && !cut) {if(said.isEmpty() || acknowledged.matches(said))passed=text;heard="";speaker.duck(false)}
                     else {
                         heard=text;lastChange=now
                         if(pick==Floor.MAYBE && endAt==Long.MAX_VALUE)checkShortPhrase(text)
@@ -129,7 +142,7 @@ class Overlap(
                 if(lowered!=0L && now-lowered>650){speaker.duck(false);lowered=0L}
                 stream.feed(s,n)
                 val elapsed=now-lastChange
-                if(cut && heard.isNotBlank() && !pauseOnly(heard) &&
+                if(cut && heard.isNotBlank() && !pauseOnly(spokenAfter(heard,passed)) &&
                     quiet>=RATE*pause && elapsed>=420)break
                 if(now>=endAt && (!cut || elapsed>maxOf(2000L,(pause*1000).toLong())) &&
                     (quiet>=RATE*.7 || heard.isBlank() || now>=endAt+6000)) break
@@ -138,8 +151,9 @@ class Overlap(
             if(cancelled)return
             input.stop()
             val line=removeWake(stream.finish())
-            if(!cancelled && line.isNotBlank() && !pauseOnly(line) &&
-                (cut || floor(line,answer)!=Floor.IGNORE)) captured=line
+            val fresh=spokenAfter(line,passed)
+            if(!cancelled && fresh.isNotBlank() && !pauseOnly(fresh) &&
+                (cut || floor(fresh,answer)!=Floor.IGNORE)) captured=line
         }catch(_:Exception) { if(!cancelled) failure=true }
         finally {
             checking=false

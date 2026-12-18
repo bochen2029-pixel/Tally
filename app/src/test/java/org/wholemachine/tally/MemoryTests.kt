@@ -174,4 +174,111 @@ class MemoryTests {
         assertSame(previous,lane.read(next))
         assertEquals(conversation(next,query,true).body(),conversation(next,query,true,lane=lane).body())
     }
+
+    private val shelf=listOf(old)+(1..40).map{Exchange("s"+it,"Shop window no. "+it,"That one opens at noon.")}
+
+    // A letter left unanswered is pending again once Answer now, a delayed reply or a letter by
+    // post claims it. The prepared prefix has to fit that book too. In a profile too large to
+    // read on the spot the reply otherwise went without any recalled letter.
+    @Test fun aReplyToAWaitingLetterStillRecalls(){
+        val lane=HistoryLane(Executor{it.run()})
+        val rested=Exchange("rest",query,pause=Pause(Move.QUIET,Basis.CLOSING,1))
+        val waiting=book(shelf+rested)
+        assertNotNull(waiting.resting)
+        lane.prepare(waiting)
+        val claimed=book(shelf+rested.copy(pause=rested.pause!!.copy(state=PauseState.CLAIMED)))
+        assertEquals("rest",claimed.pending?.id)
+        lane.prepare(claimed)
+        assertNotNull(lane.read(claimed))
+        val f=conversation(claimed,query,true,lane=lane)
+        assertEquals(listOf(Recall("seed",RecallReason.UNFINISHED)),f.recalled)
+        assertEquals(conversation(claimed,query,true).body(),f.body())
+        // Answered, the exchange joins the prefix like any other.
+        val answered=book(shelf+claimed.letters.last().copy(answer="It is."))
+        lane.prepare(answered)
+        assertEquals(answered.letters.size,lane.read(answered)!!.through)
+        assertTrue("rest" in lane.read(answered)!!.compiled)
+        // The writer goes on with a new letter instead. Hands-free read its book before saving that
+        // letter, and the chat has already prepared the prefix past the one left behind.
+        val other=HistoryLane(Executor{it.run()})
+        other.prepare(waiting)
+        val left=rested.copy(pause=rested.pause!!.copy(state=PauseState.CONTINUED))
+        other.prepare(book(shelf+left+Exchange("next",query)))
+        assertEquals(waiting.letters.size,other.read(waiting)!!.through)
+        assertEquals(listOf("seed"),conversation(waiting,query,true,lane=other).recalled.map{it.source})
+        val moved=book(shelf+left+Exchange("next",query,"It is."))
+        other.prepare(moved)
+        assertEquals(setOf("next"),other.read(moved)!!.compiled.keys-shelf.map{it.id}.toSet())
+    }
+
+    // A letter by post is written by a worker, often in a process that never opened the chat and
+    // so never asked for an index. It reads the tape itself. A send in the open app still does
+    // not wait for a large index that is on its way.
+    @Test fun aProcessWithoutAnIndexReadsTheTape(){
+        val queue=ArrayDeque<Runnable>()
+        val lane=HistoryLane(Executor{queue.add(it)})
+        val large=book(shelf)
+        assertEquals(listOf("seed"),conversation(large,query,true,lane=lane).recalled.map{it.source})
+        lane.prepare(large)
+        assertTrue(conversation(large,query,true,lane=lane).recalled.isEmpty())
+        queue.removeFirst().run()
+        assertEquals(listOf("seed"),conversation(large,query,true,lane=lane).recalled.map{it.source})
+        // Asked for another profile or prompt revision, that index is no promise for this one.
+        lane.prepare(large.copy(id="B"))
+        assertEquals(listOf("seed"),conversation(large,query,true,lane=lane).recalled.map{it.source})
+    }
+
+    // "Settled" is a guess from later wording. Keep and Unfinished are how the writer overrules
+    // it, so the Memory page must leave those two marks open. Other restrictions lock them.
+    @Test fun aMarkOverrulesAWrongGuessThatAThoughtWasSettled(){
+        val paint=Exchange("paint","We decided on the paint for the lantern garden fence.","Green it is.")
+        val b=book(listOf(old,paint)+recent)
+        val guessed=b.memoryItems().single{it.source.id=="seed"}
+        assertEquals(SETTLED,guessed.restriction)
+        assertFalse(conversation(b,query,true).recalled.any{it.source=="seed"})
+        for(choice in listOf(Marking.OPEN,Marking.KEEP)){
+            assertTrue(guessed.mayMark(choice))
+            val marked=b.copy(memory=b.memory.copy(marks=mapOf("seed" to choice)))
+            assertTrue(marked.memoryItems().single{it.source.id=="seed"}.canRecall)
+            assertTrue(conversation(marked,query,true).recalled.any{it.source=="seed"})
+        }
+        val photo=book(listOf(old.copy(photo="abc"))+recent).memoryItems().last()
+        assertNotNull(photo.restriction)
+        assertFalse(photo.mayMark(Marking.KEEP) || photo.mayMark(Marking.OPEN))
+        assertTrue(photo.mayMark(Marking.AUTO) && photo.mayMark(Marking.CLOSED))
+        val stale=book(listOf(Exchange("one","My favorite coffee blend is North Bay.","Noted."),
+            Exchange("two","My favorite coffee blend is Early Dock.","Noted."))+recent).memoryItems().last()
+        assertFalse(stale.mayMark(Marking.KEEP))
+    }
+
+    // Check again repeats a reply's request and quotes the reply to the provider. An exchange
+    // excluded in Memory stays out of that request as it does out of chat.
+    @Test fun anExcludedReplyIsNotCheckedAgain(){
+        val b=book().copy(memory=MemoryProfile(true,4,mapOf("seed" to Marking.EXCLUDE,"p1" to Marking.CLOSED)))
+        assertTrue(checkWithheld(b,"seed")!!.contains("excluded from context"))
+        assertNull(checkWithheld(b,"p1"))
+        assertNull(checkWithheld(b,"p2"))
+    }
+
+    // A letter Tally left unanswered went along in the request of the next exchange. Excluding
+    // that exchange takes the letter out with it. Left in, it rode along again with the following
+    // exchange in every later request, or went before the writer's new letter as if just written.
+    @Test fun anExcludedExchangeTakesTheLettersThatWentWithIt(){
+        val left=Exchange("left","Good night, Tally.",pause=Pause(Move.QUIET,Basis.CLOSING,1,state=PauseState.CONTINUED))
+        val went=Exchange("went","My sister's test results came back.","I'm here with you.")
+        val shown=book(recent+left+went)
+        assertEquals("Good night, Tally.\n\nMy sister's test results came back.",conversation(shown,"Any news?",false).pairs.last().user)
+        val excluded=shown.copy(memory=shown.memory.copy(marks=mapOf("went" to Marking.EXCLUDE)))
+        for(on in listOf(false,true))assertEquals(frame(prompt,recent,"Any news?").body(),conversation(excluded,"Any news?",on).body())
+        val later=Exchange("later","And the roses?","Prune them in March.")
+        val moved=excluded.copy(letters=excluded.letters+later)
+        assertEquals(frame(prompt,recent+later,"Any news?").body(),conversation(moved,"Any news?",false).body())
+        assertTrue(timingEvidence(moved,"Any news?").values.none{"Good night" in it})
+        // Its receipt still says it went with the next letter.
+        assertEquals("went",excluded.carrier("left")?.id)
+        // Another exchange excluded later leaves it where it went.
+        val other=book(recent+left+went+Exchange("other","Unrelated.","Noted."))
+            .copy(memory=MemoryProfile(true,4,mapOf("other" to Marking.EXCLUDE)))
+        assertEquals("Good night, Tally.\n\nMy sister's test results came back.",conversation(other,"Any news?",false).pairs.last().user)
+    }
 }

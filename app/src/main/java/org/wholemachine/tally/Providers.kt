@@ -14,20 +14,70 @@ enum class ModelHost(val label:String,val wire:Wire,val origin:String,val sugges
     CLAUDE("Anthropic",Wire.MESSAGES,"https://api.anthropic.com/v1","claude-fable-5-2"),
     GEMINI("Gemini",Wire.GEMINI,"https://generativelanguage.googleapis.com/v1beta","gemini-4-carbon"),
     GROK("Grok",Wire.RESPONSES,"https://api.x.ai/v1","grok-4.7"),
+    // Chat Completions hosts checked against their documentation on 2026-12-17. Hosts.kt has the sources.
+    OPENROUTER("OpenRouter",Wire.CHAT,"https://openrouter.ai/api/v1","~deepseek/deepseek-flash-latest"),
+    GROQ("Groq",Wire.CHAT,"https://api.groq.com/openai/v1","openai/gpt-oss-120b"),
+    MISTRAL("Mistral",Wire.CHAT,"https://api.mistral.ai/v1","mistral-large-latest"),
+    TOGETHER("Together AI",Wire.CHAT,"https://api.together.ai/v1","moonshotai/Kimi-K3.1-Pro"),
+    PERPLEXITY("Perplexity",Wire.CHAT,"https://api.perplexity.ai/orchestrator/v1","perplexity/deepseek-v4.1-flash"),
+    FIREWORKS("Fireworks AI",Wire.CHAT,"https://api.fireworks.ai/inference/v1","accounts/fireworks/models/glm-5p3-flash"),
+    CEREBRAS("Cerebras",Wire.CHAT,"https://api.cerebras.ai/v1","gpt-oss-120b"),
+    HUGGINGFACE("Hugging Face",Wire.CHAT,"https://router.huggingface.co/v1","deepseek-ai/DeepSeek-V4.1-Flash"),
     AZURE("Azure OpenAI",Wire.RESPONSES,"",""),
-    CUSTOM("Other",Wire.CHAT,"","")
+    CUSTOM("Other",Wire.CHAT,"","");
+    // A key pasted for a fixed host is checked once against its model list. Refuseless keeps its own default.
+    val picksModel get()=origin.isNotEmpty() && this!=REFUSELESS
 }
 
 // A prefix proposes a route. Never test a pasted secret against several hosts.
 fun hintFor(value:String):ModelHost?{
     val key=value.trim()
-    if(!validKey(key))return null
+    if(!validKey(key) || notAnApiKey(key,ModelHost.REFUSELESS)!=null)return null
     return when{
         key.startsWith("sk-ant-")->ModelHost.CLAUDE
+        key.startsWith("sk-or-")->ModelHost.OPENROUTER
         key.startsWith("sk-proj-") || key.startsWith("sk-svcacct-")->ModelHost.OPENAI
+        // OpenAI's older user keys carry this marker (base64 of "OpenAI"). DeepSeek keys are hex and cannot.
+        key.startsWith("sk-") && "T3BlbkFJ" in key->ModelHost.OPENAI
         key.startsWith("xai-")->ModelHost.GROK
         key.startsWith("AIza") || key.startsWith("AQ.")->ModelHost.GEMINI
         key.startsWith("abl_")->ModelHost.REFUSELESS
+        key.startsWith("gsk_")->ModelHost.GROQ
+        key.startsWith("tgp_v1_")->ModelHost.TOGETHER
+        key.startsWith("pplx-")->ModelHost.PERPLEXITY
+        key.startsWith("fw_")->ModelHost.FIREWORKS
+        key.startsWith("csk-")->ModelHost.CEREBRAS
+        key.startsWith("hf_")->ModelHost.HUGGINGFACE
+        else->null
+    }
+}
+
+// Formats several services share. Tally offers this short list and the owner picks; it never guesses.
+fun candidatesFor(value:String):List<ModelHost>{
+    val key=value.trim()
+    if(!validKey(key) || notAnApiKey(key,ModelHost.REFUSELESS)!=null)return emptyList()
+    hintFor(key)?.let{return listOf(it)}
+    return if(key.startsWith("sk-"))listOf(ModelHost.DEEPSEEK,ModelHost.OPENAI,ModelHost.CUSTOM)
+        else listOf(ModelHost.MISTRAL,ModelHost.TOGETHER,ModelHost.AZURE,ModelHost.CUSTOM)
+}
+
+// Credentials that are not API keys get a plain answer now instead of a failure later. Tally has no way
+// to use them. A JSON Web Token can be a real key at an Other host, so only Other accepts one.
+fun notAnApiKey(value:String,host:ModelHost):String?{
+    val key=value.trim()
+    fun signIn(where:String)="This is a sign-in token, not an API key. Tally needs an API key from $where."
+    return when{
+        listOf("sk-ant-oat","sk-ant-ort","sk-ant-sid","sk-ant-usr").any{key.startsWith(it)}->signIn("platform.claude.com/keys/api-keys")
+        key.startsWith("sk-ant-admin")->"This is an Anthropic admin key, which can’t write replies. Tally needs an API key from platform.claude.com/keys/api-keys."
+        key.startsWith("sk-admin-")->"This is an OpenAI admin key, which can’t write replies. Tally needs an API key from platform.openai.com/api-keys."
+        key.startsWith("sess-")->signIn("platform.openai.com/api-keys")
+        key.startsWith("ya29.") || key.startsWith("1//")->signIn("aistudio.google.com/apikey")
+        key.startsWith("hf_oauth_")->signIn("huggingface.co/settings/tokens")
+        key.startsWith("tgo_v1_")->"This is a Together AI organization key, which can’t write replies. Tally needs a project API key from api.together.ai/settings/api-keys."
+        listOf("ghp_","gho_","ghu_","ghs_","ghr_","github_pat_").any{key.startsWith(it)}->
+            "This is a GitHub token, not an API key. Tally needs an API key from your AI provider."
+        host!=ModelHost.CUSTOM && key.startsWith("eyJ") && key.count{it=='.'} in setOf(2,4)->
+            "This looks like a sign-in token, not an API key. Tally needs an API key from your AI provider. Choose Other only if your own service issues keys like this."
         else->null
     }
 }
@@ -62,6 +112,8 @@ data class ModelRoute(val host:ModelHost=ModelHost.REFUSELESS,val model:String=h
         ModelHost.GROK -> if(model.startsWith("grok-4.7"))listOf("auto","low","medium","high","xhigh") else listOf("auto")
         ModelHost.CLAUDE -> if(model.startsWith("claude-fable-5") || model.startsWith("claude-opus-5"))listOf("auto","low","medium","high","max") else listOf("auto")
         ModelHost.DEEPSEEK -> listOf("auto","none","low","high","max")
+        // OpenRouter normalizes reasoning.effort across its models and ignores it where a model has none.
+        ModelHost.OPENROUTER -> listOf("auto","low","medium","high")
         else->listOf("auto")
     }
     // Only offer levels actually advertised by the selected Refuseless model.
@@ -84,6 +136,9 @@ data class ModelRoute(val host:ModelHost=ModelHost.REFUSELESS,val model:String=h
     fun sameDestination(other:ModelRoute)=host==other.host && protocol==other.protocol &&
         runCatching{address()==other.address()}.getOrDefault(false)
     fun url(path:String)=base().newBuilder().addPathSegments(path).build()
+    // The model list. Fireworks documents its serverless catalog on the same host, outside /inference.
+    fun catalog():HttpUrl=if(host==ModelHost.FIREWORKS)base().newBuilder().encodedPath("/v1/accounts/fireworks/models").build()
+        else url("models")
     fun request(path:String,key:String):Request.Builder{
         require(validKey(key) && issue(false)==null)
         val r=Request.Builder().url(url(path))
@@ -104,6 +159,9 @@ class ChatAccount(val route:ModelRoute,val key:String){
 }
 data class RouteList(val active:ModelRoute?=null,val saved:List<ModelRoute> = emptyList()){
     fun route(host:ModelHost)=saved.firstOrNull{it.host==host} ?:ModelRoute(host)
+    // With no active connection (its key was removed), Settings starts from the Refuseless
+    // connection as it was saved, so saving again keeps its model and effort.
+    fun offered()=active ?:route(ModelHost.REFUSELESS)
 }
 class Accounts(val active:ModelHost?=null,val entries:Map<ModelHost,ChatAccount> = emptyMap()){
     val current get()=entries[active]

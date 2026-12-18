@@ -18,8 +18,12 @@ fun archiveBlocked(s:String)=optOut.containsMatchIn(s.replace('’','\''))
 private val skipWords=("a an are am was were is my the all and but with in your their for to on of it its at if do does did that this those they them us he she his her me we i can could would should will you please how which what where who when why now there find look up from since before after our ours some any regarding about out back again one once never tell said say talk listen discussed discuss talked recall remember recording recordings recorded meeting meetings transcript transcripts caption captions voice notes note through between until during check search show bring hear play give mention mentioned decide agree promise need know happened much than then had has have here like just think tally hey hi really something anything last first earlier time date recently by into around").split(" ").toSet()
 private val words=Regex("""[\p{L}\p{N}]+""")
 private val monthNames="jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
-private val dates=Regex("""\b(?:\d{4}-\d{1,2}-\d{1,2}|(?:$monthNames)\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|today|yesterday|(?:this|last) (?:week|month|year))\b(?:[ ,t]+(?:at )?(?:\d{1,2}:\d{2}(?:\s*[ap]\.?m\.?)?|\d{1,2}\s*[ap]\.?m\.?))?""")
-private val timeText=Regex("""[ ,t]+(?:at )?(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?$""")
+// A part of the day belongs to its day. Left as a search word, "yesterday evening" would only find
+// lines that say "evening". "Tonight" and "this evening" can mean a time still to come, so they stay
+// words. The T of an ISO time follows a digit, where there is no word boundary.
+private val dates=Regex("""\b(?:\d{4}-\d{1,2}-\d{1,2}|(?:$monthNames)\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|(?:today|yesterday)(?: (?:morning|afternoon|evening|night))?|this morning|last night|(?:this|last) (?:week|month|year))(?:\b|(?=t\d))(?:[ ,t]+(?:at )?(?:\d{1,2}:\d{2}(?:\s*[ap]\.?m\.?)?|\d{1,2}\s*[ap]\.?m\.?))?""")
+private val timeText=Regex("""(?:[ ,]|(?<=\d)t)+(?:at )?(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?$""")
+private val dayPart=Regex(""" (morning|afternoon|evening|night)$""")
 private val months="jan feb mar apr may jun jul aug sep oct nov dec".split(" ")
 // A day named without a year. Recordings are in the past, so "Dec 15" asked in
 // January is last month, not eleven months from now. The end of a range is the
@@ -34,7 +38,10 @@ private fun yearless(month:Int,day:Int,anchor:LocalDate,forward:Boolean):LocalDa
 }
 private fun period(s:String,now:LocalDate,zone:ZoneId,notBefore:LocalDate?=null):Pair<Long,Long>{
     val clock=timeText.find(s)?.takeIf{it.value.contains(':')||it.groupValues[3].isNotEmpty()}
-    val raw=if(clock==null)s else s.substring(0,clock.range.first).trim()
+    val whole=if(clock==null)s else s.substring(0,clock.range.first).trim()
+    // "This morning" is today. "Last night" is yesterday.
+    val part=dayPart.find(whole)
+    val raw=if(part==null)whole else when(val day=whole.substring(0,part.range.first)){"this"->"today";"last"->"yesterday";else->day}
     val first=when(raw){
         "today"->now
         "yesterday"->now.minusDays(1)
@@ -59,6 +66,13 @@ private fun period(s:String,now:LocalDate,zone:ZoneId,notBefore:LocalDate?=null)
         if(a[3].isNotEmpty()){require(h in 1..12);h=h%12+if(a[3].startsWith('p'))12 else 0}
         val at=first.atTime(h,a[2].toIntOrNull()?:0)
         return ms(at) to ms(if(a[2].isBlank())at.plusHours(1) else at.plusMinutes(1))
+    }
+    // Wide on purpose, so a recording a little outside the usual hours is still found.
+    if(part!=null)return when(part.groupValues[1]){
+        "morning"->ms(first.atStartOfDay()) to ms(first.atTime(12,0))
+        "afternoon"->ms(first.atTime(12,0)) to ms(first.atTime(18,0))
+        "evening"->ms(first.atTime(17,0)) to ms(first.plusDays(1).atStartOfDay())
+        else->ms(first.atTime(18,0)) to ms(first.plusDays(1).atTime(6,0))
     }
     val next=when{
         raw.endsWith("week")->first.plusWeeks(1)

@@ -26,6 +26,9 @@ import kotlinx.coroutines.*
     val known=vm.latest?.routes?.saved.orEmpty().any{it.sameDestination(selected)}
     var open by remember{mutableStateOf(false)}
     val unsure=k.isNotEmpty() && hintFor(k)!=selected.host && !vm.confirmedHost
+    // A sign-in token or an admin key gets a plain answer. A format several services share gets a short list.
+    val note=if(k.isEmpty())null else notAnApiKey(k,selected.host)
+    val choices=if(unsure && note==null)candidatesFor(k) else emptyList()
     val keyboard=LocalSoftwareKeyboardController.current
     if(vm.latest?.locked==true){
         Minor("The phone couldn't unlock the provider keys. Reset them to start again.",color=Clay)
@@ -37,16 +40,42 @@ import kotlinx.coroutines.*
         verticalAlignment=Alignment.CenterVertically){
         Mark(Modifier.size(21.dp),gap=Tint)
         Column(Modifier.weight(1f).padding(horizontal=12.dp)){
-            Text(if(unsure)"Choose the provider" else selected.host.label+
+            Text(if(note!=null)"Not an API key" else if(unsure)"Choose the provider" else selected.host.label+
                 (if(k.isNotBlank() && !vm.confirmedHost)" · Detected" else if(k.isBlank() && known)" · Saved" else ""),
-                color=if(unsure)Clay else Leaf,fontSize=15.sp,fontWeight=FontWeight.SemiBold)
-            Text(if(unsure)"The key format is ambiguous" else selected.model.ifBlank{"Set a model"}+
+                color=if(unsure || note!=null)Clay else Leaf,fontSize=15.sp,fontWeight=FontWeight.SemiBold)
+            Text(if(note!=null)"Paste an API key instead" else if(unsure)"Keys like this come from several services" else selected.model.ifBlank{"Set a model"}+
                 (if(selected.effort!="auto")" · "+selected.effort else ""),fontSize=12.sp,
                 color=Muted,maxLines=2,overflow=TextOverflow.Ellipsis)
         }
         Icon(Icons.Outlined.ChevronRight,null,tint=Leaf)
     }
+    if(note!=null)Minor(note,Modifier.padding(top=6.dp),Clay)
+    if(choices.isNotEmpty()){
+        Minor("Which service issued this key?",Modifier.padding(top=8.dp))
+        FlowRow(Modifier.fillMaxWidth().padding(top=2.dp),horizontalArrangement=Arrangement.spacedBy(7.dp)){
+            for(host in choices)FilterChip(false,{
+                vm.selectedRoute=vm.latest?.routes?.route(host) ?:ModelRoute(host)
+                // Azure and Other need an address first, so their choice is made in the panel.
+                if(host.origin.isEmpty()){keyboard?.hide();open=true} else vm.confirmedHost=true
+            },label={Text(host.label,fontSize=13.sp)},enabled=!vm.busy)
+        }
+    }
+    vm.listingFor?.let{label->
+        Minor("Asking "+label+" which models this key can use…",Modifier.padding(top=8.dp))
+        LinearProgressIndicator(Modifier.fillMaxWidth().padding(top=6.dp))
+    }
     if(open)ProviderPanel(vm){open=false}
+}
+
+// The one confirmation before a destination is saved. A key Tally recognized is checked against the model list here.
+@Composable fun ConnectDialog(vm:HomeModel,route:ModelRoute,dismiss:()->Unit){
+    val check=vm.checksModel()
+    val list=runCatching{route.catalog().toString()}.getOrDefault(route.host.label)
+    AlertDialog(onDismissRequest=dismiss,title={Text("Use "+route.host.label+"?",fontFamily=Serif)},
+        text={Text((if(check)"Tally first sends this key alone to "+list+" to choose a model it can use, with Auto effort. No letter, prompt or photo goes with it. " else "")+
+            "All profiles will use "+route.address()+" for future requests, including selected history and enabled background features. Existing letters stay on this phone. Confirm that you trust this destination.")},
+        confirmButton={TextButton(onClick={dismiss();vm.saveSettings()}){Text("Save connection")}},
+        dismissButton={TextButton(onClick=dismiss){Text("Cancel")}})
 }
 
 @Composable private fun ProviderPanel(vm:HomeModel,exit:()->Unit){
@@ -66,6 +95,7 @@ import kotlinx.coroutines.*
     val existing=routes.saved.firstOrNull{it.host==r.host}
     val saved=existing?.sameDestination(r)==true
     val warning=hintFor(supplied)?.takeUnless{it==r.host}
+    val note=notAnApiKey(supplied,r.host)
     val address=runCatching{r.address()}.getOrNull()
     fun select(next:ModelRoute){
         if(next.host!=r.host || next.endpoint!=r.endpoint || next.protocol!=r.protocol){
@@ -83,7 +113,7 @@ import kotlinx.coroutines.*
                 val remote=withContext(Dispatchers.IO){lookup.list(auth)}
                 ids=remote
                 levels=lookup.effortOptions
-                val choice=recommended(target.host,remote)
+                val choice=chooseModel(target.host,remote,r.model)
                 if(r.model !in remote && (r.model.isBlank() || r.model==r.host.suggested) && choice!=null)
                     select(r.copy(model=choice,effort="auto"))
                 status=remote.size.toString()+" models listed. Listing does not test generation."
@@ -125,11 +155,12 @@ import kotlinx.coroutines.*
                 }
                 Text(address ?: "Enter a trusted endpoint",fontSize=14.sp,fontWeight=FontWeight.Medium,color=Leaf)
                 Minor(when{
+                    note!=null->note
                     warning!=null->"The pasted key looks like "+warning.label+". Clear it before changing providers."
                     supplied.isNotBlank()->"The pasted key will be used here."
                     saved->"A saved key is available here."
                     else->"Paste a new key on the previous screen."
-                },Modifier.padding(top=4.dp),if(warning!=null)Clay else Muted)
+                },Modifier.padding(top=4.dp),if(warning!=null || note!=null)Clay else Muted)
                 Spacer(Modifier.height(13.dp))
                 OutlinedTextField(r.model,{select(r.copy(model=it.trim().take(190),effort="auto"))},
                     modifier=Modifier.fillMaxWidth().testTag("model-id"),singleLine=true,shape=fieldShape,enabled=!working,
@@ -138,7 +169,7 @@ import kotlinx.coroutines.*
                 if(r.host==ModelHost.AZURE)Minor("Use the deployment name you chose in Azure.",Modifier.padding(top=8.dp))
                 else {
                     Row(verticalAlignment=Alignment.CenterVertically){
-                        TextButton(onClick={confirm=true},enabled=!working && warning==null && r.issue(false)==null &&
+                        TextButton(onClick={confirm=true},enabled=!working && warning==null && note==null && r.issue(false)==null &&
                             ((supplied.isNotEmpty() && validKey(supplied)) || (supplied.isBlank() && saved))){Text("List models")}
                         if(ids.isNotEmpty())TextButton(onClick={picking=true}){Text("Choose model")}
                     }
@@ -161,8 +192,8 @@ import kotlinx.coroutines.*
                 Spacer(Modifier.height(14.dp))
             }
             Box(Modifier.padding(horizontal=edge,vertical=12.dp)){
-                MainButton("Use this provider",!working && r.issue()==null && warning==null,false){
-                    vm.selectedRoute=r;vm.confirmedHost=true;exit()
+                MainButton("Use this provider",!working && r.issue()==null && warning==null && note==null,false){
+                    vm.selectedRoute=r;vm.confirmedHost=true;vm.modelChosen=true;exit()
                 }
             }
         }

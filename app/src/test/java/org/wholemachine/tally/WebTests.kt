@@ -140,6 +140,46 @@ class WebTests {
         assertFalse(WebIntent(false,"my secret key").valid())
         assertFalse(WebIntent(false,"x".repeat(601)).valid())
     }
+    // A link is screened as a link. Slugs such as elon-musk-…, a long post id or the word password are
+    // ordinary in public addresses, and the private-words screen for letters used to refuse them.
+    @Test fun ordinaryArticleLinksCanBeRead(){
+        for(url in listOf("https://www.example.com/2026/12/elon-musk-launch-dates","https://example.org/blog/risk-registers-101",
+            "https://social.example/@writer/113456789012345678","https://www.example.com/story/best-password-managers/")){
+            val asked=requestedWeb("Read "+url+" and summarize")
+            assertEquals(WebIntent(true,url),asked)
+            assertTrue(url,asked!!.valid())
+            assertNull(url,asked.blocked(both,true))
+            assertEquals("/v1/tools/fetch",asked.request(ChatAccount(ModelRoute(ModelHost.DEEPSEEK),"deep-fixture")).url.encodedPath)
+        }
+        // Credentials and private hosts are still refused, and so are private words in a search.
+        for(url in listOf("https://host.example/reset?password=hunter2","https://host.example/k/xai-abcdefgh12345678","https://host.example/?token=x","http://box.local/a"))
+            assertFalse(url,WebIntent(true,url).valid())
+        assertFalse(WebIntent(false,"my password is hunter2").valid())
+        assertFalse(WebIntent(false,"card 4111111111111111").valid())
+    }
+    // Talking about a search asks for nothing. Only "Web search is…" was recognized before.
+    @Test fun talkingAboutSearchIsNotARequest(){
+        for(s in listOf("The web search was really helpful, thank you!","The web search you did yesterday was great.","Google search is getting worse every year.",
+            "A web search should be enough.","Web search is slow today.","So, the online search was a dead end.","A web search would settle it.",
+            "Google search results are full of ads now."))assertNull(s,requestedWeb(s))
+        for(s in listOf("Web search for moon rocks","Web search: moon rocks","Do a google search for moon rocks","Run an online search on moon rocks",
+            "Use the web search to find moon rocks"))assertEquals(s,"moon rocks",requestedWeb(s)?.term)
+    }
+    // "Look up" toward something is a letter. Read as a search, it was refused outright when web search was off.
+    @Test fun lookingUpAtTheSkyIsALetter(){
+        for(s in listOf("Look up at the sky tonight, the meteors are out!","Look up from your book and wave.","Well, look up into the trees!"))
+            assertNull(s,requestedWeb(s))
+        assertEquals("atmospheric rivers",requestedWeb("Look up atmospheric rivers")?.term)
+        assertEquals("today's tide times",requestedWeb("Look up today's tide times")?.term)
+        assertEquals("moon rocks",requestedWeb("Look it up: moon rocks")?.term)
+    }
+    // Enter at the end of a question is not a second line.
+    @Test fun aTrailingLineBreakChangesNothing(){
+        val q="What was the exact speed of Apollo 13 on reentry?"
+        assertTrue(canCheckSearch(q+"\n",auto))
+        assertFalse(canCheckSearch(q+"\nDetails",auto))
+        assertEquals("moon rocks",requestedWeb("Look up moon rocks\n")?.term)
+    }
     @Test fun sourcesComeFromTheWebService(){
         val found=parseWeb("""{"results":[{"title":"North","url":"https://example.com/map","snippet":"Short","summary":"Extended"},{"url":"javascript:void(0)","snippet":"skip"},{"url":"https://example.com/map","snippet":"Duplicate"}]}""",WebIntent(false,"map"))
         assertEquals(1,found.size)

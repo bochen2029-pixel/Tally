@@ -83,6 +83,25 @@ class ConnectionTests {
         assertEquals("Open today.",api.receive(prompt.withWeb(page),auth){})
         assertEquals(3,locations.size)
     }
+    // Error bodies as the services document them, not from a live run. By status alone Tally blamed
+    // the letter for a key Gemini does not accept, and called an OpenAI account without credit busy.
+    @Test fun aStatusThatMeansSomethingElse(){
+        val gemini=ChatAccount(ModelRoute(ModelHost.GEMINI),"fixture")
+        val openai=ChatAccount(ModelRoute(ModelHost.OPENAI),"fixture")
+        val badKey="""{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"API_KEY_INVALID","domain":"googleapis.com"}]}}"""
+        val noCredit="""{"error":{"message":"You exceeded your current quota, please check your plan and billing details.","type":"insufficient_quota","param":null,"code":"insufficient_quota"}}"""
+        fun said(code:Int,body:String,account:ChatAccount)=
+            assertThrows(RequestIssue::class.java){Transport(client{code to body}).receive(prompt,account){}}.human
+        assertEquals(rejection(401,"Gemini").human,said(400,badKey,gemini))
+        assertEquals(rejection(402,"OpenAI").human,said(429,noCredit,openai))
+        // xAI lists 400 for an incorrect key as well.
+        val wrongKey="""{"code":"Client specified an invalid argument","error":"Incorrect API key provided: xa***re. You can obtain an API key from https://console.x.ai."}"""
+        assertEquals(rejection(401,"Grok").human,said(400,wrongKey,ChatAccount(ModelRoute(ModelHost.GROK),"fixture")))
+        assertTrue(assertThrows(RequestIssue::class.java){ModelDirectory(client{400 to badKey}).list(gemini)}.human.contains("Check the key"))
+        // Any other 400 or 429 keeps its own meaning.
+        assertEquals(rejection(400,"Gemini").human,said(400,"""{"error":{"code":400,"message":"Request contains an invalid argument.","status":"INVALID_ARGUMENT"}}""",gemini))
+        assertEquals(rejection(429,"OpenAI").human,said(429,"""{"error":{"message":"Rate limit reached.","type":"requests","code":"rate_limit_exceeded"}}""",openai))
+    }
     @Test fun unauthorizedOrTruncatedNeverRetriesElsewhere(){
         val auth=ChatAccount(ModelRoute(ModelHost.OPENAI),"fixture")
         var seen=0

@@ -40,6 +40,9 @@ object Wakes {
     }
     fun notify(app:Context,p:Plan,letter:Boolean) {
         val m=app.getSystemService(NotificationManager::class.java)
+        // A hands-free reply notifies here too, on a phone that never set a reminder or turned on Write first. Every
+        // caller (hands-free replies, delayed replies, reminders and Write first letters) relies on this creation.
+        m.createNotificationChannel(NotificationChannel(CHANNEL,"Agenda and letters",NotificationManager.IMPORTANCE_DEFAULT))
         if(!m.areNotificationsEnabled()) return
         val id=p.id.hashCode()
         val open=Intent(app,MainActivity::class.java).apply {
@@ -119,6 +122,12 @@ class AgendaWorker(ctx:Context, params:WorkerParameters):Worker(ctx,params) {
         val now=System.currentTimeMillis()
         val target=inputData.getString("item")
         if(!app.allows(Module.SCHEDULE))return@run Result.success()
+        // An item's own worker can start a little before its time, when the phone's clock was set back after the
+        // item was scheduled. It comes back at that time instead of leaving the item to the next sweep.
+        if(target!=null)db.agenda().firstOrNull{it.id==target && it.state=="open" && (it.due ?:0L)>now}?.let{
+            Wakes.schedule(app,it)
+            return@run Result.success()
+        }
         var retry=false
         for(p in db.agenda(onlyDue=now).filter { target==null || target==it.id }.sortedBy { it.mode=="wake" }) {
             if (isStopped || !app.allows(Module.SCHEDULE)) break
@@ -144,7 +153,7 @@ class AgendaWorker(ctx:Context, params:WorkerParameters):Worker(ctx,params) {
             }
             if(!app.allows(Module.FIRST))continue
             val secret=db.account()
-            if (secret==null || book.pending!=null || book.queued.isNotEmpty() || book.resting?.pause?.live==true) continue
+            if (secret==null || !book.openToALetter()) continue
             val net=app.getSystemService(android.net.ConnectivityManager::class.java)
             if (net.activeNetwork==null) { retry=true; continue }
             // Quiet hours and the daily budget hold the letter. The item stays open and is tried again then: its own
@@ -161,7 +170,8 @@ class AgendaWorker(ctx:Context, params:WorkerParameters):Worker(ctx,params) {
                     db.closePlan(p,"superseded")
                     continue
                 }
-                val request=followUp(book,p,now,app.allows(Module.MEMORY))
+                // A Write first letter knows about an open Go game too: the board note in words, never the picture.
+                val request=app.boarded(book,p.id,followUp(book,p,now,app.allows(Module.MEMORY)),null)
                 val msg=api.receive(request,secret){}.trim()
                 val last = book.visibleHistory().lastOrNull{it.answer!=null}
                 if (msg.startsWith("[PASS]") || !app.allows(Module.FIRST) || (p.source.isNotBlank() && !app.allows(Module.MEMORY))) db.closePlan(p,"quiet")

@@ -76,6 +76,8 @@ class ConsultPassage(val label:String,val text:String)
 private fun side(s:String)=if(s.length>CONSULT_SIDE)s.take(CONSULT_SIDE)+" […]" else s
 // Only exchanges the page can list: one excluded from context in Memory after it was ticked stays out.
 fun consultChosen(b:LetterBook,picked:Collection<String>)=b.visibleHistory().filter{it.id in picked && it.answer!=null && !it.abandoned}.takeLast(CONSULT_EXCHANGES)
+// Retry sends the kept request as it was built. That holds only while every exchange in it is still in context.
+fun consultIntact(b:LetterBook,sent:Collection<String>)=consultChosen(b,sent).size==sent.size
 fun consultEvidence(draft:String,exchanges:List<Exchange>,passage:String):List<ConsultPassage>{
     require(exchanges.size<=CONSULT_EXCHANGES && passage.length<=CONSULT_PASSAGE && exchanges.all{it.answer!=null && !it.abandoned})
     val out=mutableListOf<ConsultPassage>()
@@ -274,12 +276,13 @@ class ConsultModel(application:Application):AndroidViewModel(application){
             .getOrElse{warning="Check the question and the evidence.";return}
         val record=Consultation(UUID.randomUUID().toString(),System.currentTimeMillis(),r.host,r.model,specialistName(r),q,
             consultWords(withDraft,chosen.size,passage.isNotBlank()),"asking",draft=withDraft)
-        retained[record.id]=Pending(frame,r,picked,passage,withDraft)
+        retained[record.id]=Pending(frame,r,chosen.map{it.id},passage,withDraft)
         question="";picked=emptyList();passage="";useDraft=false
         start(record)
     }
-    fun canRetry(c:Consultation)=c.id in retained && running==null
-    fun retry(c:Consultation){if(canRetry(c) && app.allows(Module.CONSULT))start(c)}
+    // An exchange excluded in Memory since the request was built ends Retry. Edit and ask again leaves it out.
+    fun canRetry(c:Consultation,b:LetterBook)=retained[c.id]?.let{consultIntact(b,it.picked)}==true && running==null
+    fun retry(c:Consultation,b:LetterBook){if(canRetry(c,b) && app.allows(Module.CONSULT))start(c)}
     // Put the question back in the form. The evidence comes back too unless Tally closed in between.
     fun again(c:Consultation){
         val p=retained[c.id]
@@ -540,7 +543,7 @@ class ConsultModel(application:Application):AndroidViewModel(application){
                 else->{
                     Minor(c.failure.ifBlank{"This request didn’t finish."},color=Clay)
                     Row(verticalAlignment=Alignment.CenterVertically){
-                        if(desk.canRetry(c))TextButton(onClick={desk.retry(c)},enabled=vm.app.allows(Module.CONSULT)){Text("Retry")}
+                        if(desk.canRetry(c,book))TextButton(onClick={desk.retry(c,book)},enabled=vm.app.allows(Module.CONSULT)){Text("Retry")}
                         TextButton(onClick={desk.again(c)},enabled=desk.running==null){Text("Edit and ask again")}
                     }
                 }

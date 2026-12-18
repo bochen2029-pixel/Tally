@@ -64,6 +64,9 @@ class ConsultTests {
         assertEquals(listOf(other),consultChosen(hidden,setOf("a","b")))
         assertTrue(consultChosen(hidden,setOf("a")).isEmpty())
         assertEquals(listOf(old,other),consultChosen(book,setOf("a","b")))
+        // A failed request kept for Retry was built before the exclusion. It is not sent again as it was.
+        assertTrue(consultIntact(book,listOf("a","b")) && consultIntact(hidden,listOf("b")) && consultIntact(hidden,emptyList()))
+        assertFalse(consultIntact(hidden,listOf("a","b")))
     }
     // List models asks for the catalog with the key alone, so it works while the Model ID is empty or unfinished.
     @Test fun listingNeedsNoModel(){

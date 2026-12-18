@@ -3,7 +3,8 @@ package org.wholemachine.tally
 // Only use a request authored in this turn. A pasted quote, earlier reply,
 // retrieved page or previous question cannot silently become a search.
 private val greetingWeb=Regex("""(?i)^(?:hey tally|hey, tally|hi tally|tally|actually|okay|ok|well|so|now|instead|then|wait|yes|sure|please|just|go ahead and|i was wondering if you could|would you be able to|could you please|can you please|could we|would you mind|could you|can you|will you|would you|i want you to|i need you to|i'd like you to|let's|do me a favor and)[\s,:;!?.–—]+""")
-private val directWeb=Regex("""(?i)^(?:search (?:the )?(?:web|internet|net|online|google)|(?:use |do |run )?(?:the )?(?:a |an )?(?:web|online|internet|google) search|look (?:it )?up(?: (?:online|on the web))?|check (?:online|the web|the internet)|find (?:out )?online|browse the (?:web|internet)|google for|search for)(?=$|[ ,:!?])""")
+// "Look up at the sky tonight" is a letter: up at, from, to or into points somewhere.
+private val directWeb=Regex("""(?i)^(?:search (?:the )?(?:web|internet|net|online|google)|(?:use |do |run )?(?:the )?(?:a |an )?(?:web|online|internet|google) search|look (?:it up|up(?! (?:at|from|to|into)\b))(?: (?:online|on the web))?|check (?:online|the web|the internet)|find (?:out )?online|browse the (?:web|internet)|google for|search for)(?=$|[ ,:!?])""")
 private val queryIntro=Regex("""(?i)^(?:(?:and |to )(?:find(?: out)?|look (?:up|for)|check|see|tell me|give me|get|show me|bring me|report)(?: me)? |for |about |on |please |and )(?:\s*)""")
 private val pageRequest=Regex("""(?i)^(?:read|fetch|open|summarize|summarise|review|look at|check out)(?: (?:the|this))?(?: (?:url|link|page|article|website))?[ :]+(https?://[^\s]+)(?:\s+.*)?$""")
 private val onlineTail=Regex("""(?i)^(?:find(?: out)?|check|look up|get|search for|research|see|verify|tell me|give me|show me) (.{2,625}?) (?:online|on the (?:web|internet)|on google|up online|up on the web)$""")
@@ -11,6 +12,8 @@ private val appendSearch=Regex("""(?i)^(.{2,610}?)[?.!,;:]\s+(?:(?:please|can yo
 private val negatedWeb=Regex("""(?i)\b(?:no|don't|do not|never|without|not to|no need to|stop|cancel|don't actually|do not actually)\s+(?:\w+\s+){0,2}(?:search\w*|look\w* up|google|fetch\w*|browse|read\w*|go online|use the web|check\w* online)\b|\b(?:stay offline|keep (?:it|this) offline|never mind|nevermind|cancel that|actually don't|scratch that)\b""")
 private val referenceOnly=Regex("""(?i)^(?:(?:it|that|this|that one|this one|the above|that question|this question|this topic|that topic|the last one|your last answer|the previous message)(?: for me)?|for|about|and|please|on|for me|and tell me|for that)$""")
 private val capabilityWeb=Regex("""(?i)\b(?:can you|do you|are you able to|why can't you|can tally|have you|is (?:your )?(?:web|internet)|you can|you have)\b.{0,72}\b(?:access the internet|access the web|browse|browser|search online|web search|search the (?:web|internet)|internet access|web access|go online|fetch (?:a )?(?:page|url))\b""")
+// "The web search was a help" and "Google search is slower now" talk about searching. They ask for nothing.
+private val searchAsTopic=Regex("""(?i)^(?:the (?:web|online|internet|google) search\b|(?:a |an )?(?:web|online|internet|google) search (?:is|isn't|was|wasn't|are|were|does|doesn't|did|didn't|has|had|can|can't|could|would|will|won't|should|seems|seemed|works|worked|helped|results)\b)""")
 private val deepSeekName=Regex("""(?i)\bdeep seek\b(?= (?:ai|model|api|flash|v\d|llm)\b|$)""")
 private val wideSpace=Regex("""[\t \p{Zs}]+""")
 
@@ -52,8 +55,7 @@ fun requestedWeb(text:String):WebIntent? {
     }
     val term=tidySearch(asked)
     if(term.isBlank() || referenceOnly.matches(term) || term.startsWith("how to search",true) ||
-        term.equals("me",true) || Regex("""(?i)^(?:is|was|does|isn't|doesn't|should|seems)\b""").containsMatchIn(term)
-        && bare.startsWith("web search ",true))return null
+        term.equals("me",true) || searchAsTopic.containsMatchIn(bare))return null
     if(term.startsWith("my ",true) && Regex("""(?i)^my (notes|calendar|email|messages|meetings|recordings|transcripts|tasks|contacts|photos|history|passwords)\b""").containsMatchIn(term))return null
     return WebIntent(false,term)
 }

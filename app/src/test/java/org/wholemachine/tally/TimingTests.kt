@@ -46,6 +46,23 @@ class TimingTests {
         assertThrows(IllegalArgumentException::class.java){storeParts(listOf(" "))}
         assertThrows(IllegalArgumentException::class.java){storeParts(List(MAX_PARTS+1){"x"})}
     }
+    // Answer now keeps the draft in the box. When that answer failed or was stopped, Edit message used to
+    // replace the kept draft with the old letter.
+    @Test fun editMessageKeepsADraftLeftInTheBox(){
+        val letter="Hang on, I have one more detail…"
+        assertEquals(letter,setAsideDraft(letter,""))
+        assertEquals(letter,setAsideDraft(letter," \n"))
+        assertEquals("$letter\n\nnew words",setAsideDraft(letter,"new words"))
+        // The same words, in the same order, as if the draft had been sent with the letter going along.
+        val book=LetterBook("a","Voice.",listOf(Exchange("w",letter,pause=Pause(Move.WAIT,Basis.MORE,1000,16000,state=PauseState.HELD))),
+            0,listOf("Voice."),replies=ReplySettings(chooseTurn=true))
+        assertEquals(conversation(book,"new words",false).fresh,setAsideDraft(letter,"new words"))
+        // A photo sent without words leaves the draft as it is, and the box never holds more than one letter.
+        assertEquals("new words",setAsideDraft("","new words"))
+        assertEquals(MAX_LETTER,setAsideDraft("a".repeat(MAX_LETTER-11),"new words").length)
+        val full="a".repeat(MAX_LETTER-10)
+        assertEquals(full,setAsideDraft(full,"new words"))
+    }
     @Test fun exactlyOneUserRoleNoReceiptOrPauseMetadata(){
         val p=listOf("A bookshop.","Only at night.","What would you call it?")
         val e=Exchange("x",p.asLetter(),"The Night Shelf.",parts=p)

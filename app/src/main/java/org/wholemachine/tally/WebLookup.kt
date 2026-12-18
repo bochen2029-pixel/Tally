@@ -17,6 +17,10 @@ fun TallyApp.webAccess(book:String)=WebAccess(
     allows(Module.AUTO_SEARCH) && webPrefs().getBoolean("auto/"+book,false),
     webPrefs().getInt("threshold/"+book,90).coerceIn(85,99),
     allows(Module.WEB_CHECK) && webPrefs().getBoolean("judge/"+book,false))
+// What the profile chose, whatever the breakers allow right now. The settings page edits these, so a save
+// made while a breaker is off keeps the choice for when it is back on.
+fun Context.webChoices(book:String)=WebAccess(webPrefs().getBoolean("search/"+book,false),webPrefs().getBoolean("fetch/"+book,false),
+    webPrefs().getBoolean("auto/"+book,false),webPrefs().getInt("threshold/"+book,90).coerceIn(85,99),webPrefs().getBoolean("judge/"+book,false))
 
 
 
@@ -33,8 +37,11 @@ fun publicLink(raw:String):HttpUrl?{
 
 data class WebIntent(val fetch:Boolean,val term:String){
     val verb get()=if(fetch)"Read page" else "Search web"
-    fun valid():Boolean=term.isNotBlank() && !privateText(term) && !keyLike.containsMatchIn(term) &&
-        if(fetch)publicLink(term)!=null else term.length<=600 && !term.contains("://") && '\n' !in term
+    // A link is screened as a link. The private-words screen for letters refuses ordinary article addresses:
+    // its sk- pattern meets task-, risk- or musk- in a slug, a 13-digit post id reads as a card, and
+    // /best-password-managers names a password.
+    fun valid():Boolean=term.isNotBlank() && !keyLike.containsMatchIn(term) &&
+        if(fetch)publicLink(term)!=null else !privateText(term) && term.length<=600 && !term.contains("://") && '\n' !in term
 }
 data class WebHit(val title:String,val url:String,val words:String="",val date:String="")
 fun parseWeb(json:String,intent:WebIntent):List<WebHit>{

@@ -110,7 +110,9 @@ class Listener(private val app:TallyApp,val session:Session,private val service:
         heardChangeUntil=SystemClock.elapsedRealtime()+15000L
         local{it.copy(direction="")}
     }
-    fun endDirection(){heardChangeUntil=0L}
+    // A caption is final about a second after its words. Closing at once sent a sentence spoken
+    // just before Finish listening to the transcript instead of the change.
+    fun endDirection(){heardChangeUntil=minOf(heardChangeUntil,SystemClock.elapsedRealtime()+2000L)}
     @Synchronized fun leaveEditor(){
         heardChangeUntil=0L
         local{it.copy(changing=false,direction="")}
@@ -158,7 +160,10 @@ class Listener(private val app:TallyApp,val session:Session,private val service:
         val manual=reason==Trigger.MANUAL
         val direct=reason==Trigger.DIRECT || manual
         if(!direct && (start-lastAt<4300L || start-lastAuto<brief.plan.interval))return
-        if(!manual && start-lastCall<1500L)return
+        // Model calls stay 1.5 seconds apart. A direct question that comes sooner waits for its turn.
+        // Its arrival has already cancelled the earlier call, so dropping it too left no cue at all.
+        val due=if(manual)0L else lastCall+1500L
+        if(!direct && start<due)return
         if(!busy.compareAndSet(false,true))return
         lastAt=start
         val ticket=fence.invalidate()
@@ -168,6 +173,7 @@ class Listener(private val app:TallyApp,val session:Session,private val service:
         if(direct)local{it.copy(evaluating=true,question=reason==Trigger.DIRECT)}
         pool.execute {
             try {
+                while(SystemClock.elapsedRealtime()<due && active(ticket,start))Thread.sleep(30)
                 if(!active(ticket,start))return@execute
                 var odds:Map<String,Double>?=null
                 val judgeKey=if(useJev && app.inMeeting(Module.WATCH)) app.tape.serviceKey("jev") else null

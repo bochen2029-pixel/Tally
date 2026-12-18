@@ -188,7 +188,7 @@ import kotlinx.coroutines.*
     if(m!=Marking.EXCLUDE){
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)){
             for((choice,label) in listOf(Marking.AUTO to "Auto",Marking.KEEP to "Keep",Marking.OPEN to "Unfinished",Marking.CLOSED to "Close")){
-                FilterChip(selected=m==choice,label={Text(label)},enabled=!vm.busy && (item.restriction==null || choice==Marking.AUTO || choice==Marking.CLOSED),
+                FilterChip(selected=m==choice,label={Text(label)},enabled=!vm.busy && item.mayMark(choice),
                     onClick={if(choice!=m)vm.mark(e.id,choice)},colors=FilterChipDefaults.filterChipColors(selectedContainerColor=Leaf,selectedLabelColor=OnLeaf))
             }
         }

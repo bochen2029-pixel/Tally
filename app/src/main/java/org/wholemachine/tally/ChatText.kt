@@ -31,9 +31,12 @@ private fun ReplySettings.dashes(raw:String):String {
         out.setLength(end)
         if(i==raw.length || raw[i] in "\r\n,.!?;:…)]}。，！？、")continue
         val prev=out.last()
-        if(prev in "([{")continue
-        if(prev !in ",.!?;:…。！？、" && raw[i] !in "”’\"")out.append(',')
-        if(hadGap || raw[i] !in "”’\"")out.append(' ')
+        // An opening bracket or quote takes the next words as they are.
+        if(prev in "([{“‘" || (prev=='"' && (end==1 || out[end-2].isWhitespace() || out[end-2] in "([{")))continue
+        // A quote after the dash closes the words before it, unless a letter follows and it opens the next ones.
+        val closing=raw[i]=='”' || (raw[i] in "’\"" && raw.getOrNull(i+1)?.isLetterOrDigit()!=true)
+        if(prev !in ",.!?;:…。！？、" && !closing)out.append(',')
+        if(hadGap || !closing)out.append(' ')
     }
     return out.toString()
 }

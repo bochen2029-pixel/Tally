@@ -46,7 +46,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         val id=book?.id ?:return
         if(page!=Page.CHAT || !app.allows(Module.CAMERA) || camera!=null || snapshot!=null)return
         pauseDispatch()
-        stopWaiting()
+        if(book?.cameraHoldsReturn()==true)stopWaiting()
         photoMenu=false
         camera=Shutter(id,order)
     }
@@ -61,8 +61,14 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     var prompt by mutableStateOf(seed)
     var key by mutableStateOf("")
     var selectedRoute by mutableStateOf<ModelRoute?>(null)
-    var confirmedHost by mutableStateOf(false)
-    val route get()=selectedRoute ?:latest?.routes?.active ?:ModelRoute()
+    private var hostConfirmed by mutableStateOf(false)
+    // Clearing the confirmed provider also clears a model chosen under Provider and model (see checksModel).
+    var confirmedHost:Boolean
+        get()=hostConfirmed
+        set(v){hostConfirmed=v;if(!v)modelChosen=false}
+    var modelChosen by mutableStateOf(false)
+    var listingFor by mutableStateOf<String?>(null)
+    val route get()=selectedRoute ?:latest?.routes?.offered() ?:ModelRoute()
     fun updatedKey(text:String){
         val newKey=text.trim()
         val suggested=hintFor(newKey)
@@ -78,6 +84,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         val r=route
         val k=key.trim()
         if(k.isNotBlank() && !validKey(k))return "Paste the key only, without spaces."
+        if(k.isNotBlank())notAnApiKey(k,r.host)?.let{return it}
         if(k.isNotBlank() && hintFor(k)!=r.host && !confirmedHost)return "Choose the provider for this key."
         val issue=r.issue()
         if(issue!=null)return issue
@@ -152,7 +159,8 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         if(id==null || !app.allows(Module.GO))return
         if(book==null){openGoBook=id;return}
         if(id!=book?.id){info="A Go game is waiting in another profile.";return}
-        if(sending || busy || app.meeting.value.active)return
+        // A reply being written no longer keeps the board shut: letters are written on the board too (GoTalkUi.kt).
+        if(busy || app.meeting.value.active)return
         if(consume)changeDraft("")
         pauseDispatch()
         stopPhotoListening()
@@ -233,6 +241,9 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             if(app.allows(Module.GO))launch(io){runCatching{app.go.recover()}}
+            // WorkManager starts on demand in this app. Starting it when Tally opens puts back the reminders, the
+            // sweep and the returns Android cancelled with a force stop.
+            if(!app.switches.plain)launch(Dispatchers.IO){runCatching{WorkManager.getInstance(app)}}
             app.revision.collect {
                 if (!busy && !sending) runCatching { refresh() }.onFailure { fatal=true }
             }
@@ -287,6 +298,8 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         viewModelScope.launch {
             try { action() }
             catch (e: CancellationException) { throw e }
+            // Provider settings this phone can't unlock say what to do (remove the saved keys), not to check storage.
+            catch (e:RequestIssue) { problem=e.human }
             catch (e:Exception) { problem="Couldn’t save the change. Check storage and try again." }
             finally { busy=false }
         }
@@ -383,10 +396,13 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         info="Reply style saved for this profile."
         page=Page.CHAT
     }
-    fun editPrompt() { returnTo=page;page=Page.PROMPT }
-    fun newBook() { prompt=seed; profileName=""; key=""; page=Page.NEW }
+    // The editor's unsaved text lives here, so a rotation or a theme change that rebuilds the page doesn't revert it.
+    var promptEdit by mutableStateOf("")
+    fun editPrompt() { returnTo=page;promptEdit=prompt;page=Page.PROMPT }
+    // A provider chosen in Settings but never saved must not ride along into a new correspondence.
+    fun newBook() { prompt=seed; profileName=""; key=""; selectedRoute=null; confirmedHost=false; page=Page.NEW }
     fun openMemory(target:String?=null) {
-        if(busy || sending || !app.allows(Module.MEMORY) || app.voice.value.mode.isNotBlank())return
+        if(busy || sending || !app.allows(Module.MEMORY) || app.voice.value.busy())return
         memoryFrom=page
         memoryTarget=target
         page=Page.MEMORY
@@ -439,15 +455,18 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         val text=prompt
         if(text.isBlank() || text.length>MAX_PROMPT) { problem="Enter a system prompt of up to 100,000 characters.";return }
         val current=if (page==Page.NEW || page==Page.START) null else book?.id
+        val listing=given?.takeIf{checksModel()}
         runLocal {
             val original=book
             saveDraft?.cancel()
+            // A pasted key is checked once: the key alone asks for the model list and a listed model is kept.
+            val checked=listing?.let{settleModel(provider,it)}
             withContext(io) {
                 if(original!=null) db.putDraft(original.id,draft)
                 app.reviewer.interrupt()
                 db.settings(current,text,given,profileName,
                     if(current==null && text==seed)ReplySettings(LengthMode.AUTO,dateline=true) else null,
-                    if(given==null && latest?.routes?.active==provider)null else provider)
+                    if(given==null && latest?.routes?.active==provider)null else checked?.route ?:provider)
             }
             key=""
             selectedRoute=null;confirmedHost=false
@@ -455,6 +474,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
             refresh()
             page=Page.CHAT
             if (original!=null && current!=null) info="Changes saved on this phone."
+            checked?.let{if(it.confirmed)info=it.note else problem=it.note}
         }
     }
     fun clearKey()=runLocal {
@@ -487,8 +507,8 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         try {photo=withContext(io){pictures.add(uri)}}
         catch (_:Exception){problem="Couldn’t read that image. Try another photo."}
     }
-    private fun canDispatch()=page==Page.CHAT && !busy && !sending && playing==null && app.delayedTurn.value==null &&
-        app.voice.value.let{it.mode.isEmpty() || (it.mode==VoiceService.PHOTOS && it.status.startsWith("Hey Tally"))} &&
+    private fun canDispatch()=(page==Page.CHAT || page==Page.GO) && !busy && !sending && playing==null && app.delayedTurn.value==null &&
+        !app.voice.value.busy() &&
         !app.meeting.value.active && book?.pending==null
 
     fun submitText(){
@@ -503,8 +523,10 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         if(photo==null && b.queued.isEmpty() && app.allows(Module.CONSULT)){
             consultInvitation(draft)?.let{openConsult(it);return}
         }
-        if(photo==null && b.queued.isEmpty() && app.allows(Module.GO) && wantsGo(draft)){
-            openGo(b.id,true);return
+        // A Go phrase opens the board and still goes to Tally as an ordinary letter. When it can't go now
+        // (no key, parts waiting) the board opens and the words stay in the composer.
+        if(photo==null && app.allows(Module.GO) && wantsGo(draft)){
+            openGo(b.id);if(page==Page.GO && b.queued.isEmpty() && latest?.keySet==true)send();return
         }
         if(photo==null && b.queued.isEmpty() && app.allows(Module.RECORDS) && recordQuestion(draft)){
             openRecords();return
@@ -756,9 +778,11 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         val b=book ?: return
         val pending=b.pending ?:return
         runLocal {
-            withContext(io) { db.aside(b.id,pending.id,pending.user) }
-            draft=pending.user
-            photo=pending.photo.takeIf {app.allows(Module.PHOTO)}
+            // Answer now keeps the draft and a photo waiting in the box. If that answer failed, they stay.
+            val restored=setAsideDraft(pending.user,draft)
+            withContext(io) { db.aside(b.id,pending.id,restored) }
+            draft=restored
+            photo=pending.photo.takeIf {app.allows(Module.PHOTO)} ?:photo
             refresh()
         }
     }
@@ -801,8 +825,10 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         refresh()
     }
     fun verify()=runLocal {
-        val count=withContext(io) {db.checkChain()}
-        info="Verified $count linked entries."
+        // A failed check says so. It isn't a change that couldn't be saved.
+        withContext(io) {runCatching{db.checkChain()}}.onSuccess{info="Verified $it linked entries."}.onFailure{
+            problem=it.message?.takeIf{m->m.startsWith("Tape verification failed")} ?:"Couldn’t read the tape. Reopen Tally to try again."
+        }
     }
     fun preview()=runLocal {
         val b=book ?: return@runLocal
@@ -836,6 +862,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                 if(next.isNotBlank() && f.withCue(decision.pace.cue)!=f)append("\n\nOne-turn cue\n\n").append(decision.pace.cue)
                 val stamp=f.dated(b,b.replies.dateline && app.allows(Module.DATELINE)).dateline
                 if(next.isNotBlank() && stamp.isNotEmpty())append("\n\nDate line\n\n").append(stamp)
+                if(next.isNotBlank())app.boardPreview(b,f).let{if(it.isNotEmpty())append("\n\nGo board\n\n").append(it)}
                 if(f.archiveNote.isNotEmpty())append("\n\nFrom your recordings\n\n").append(f.archiveNote)
                 if(next.isNotBlank())append("\n\nYour next message\n\n").append(f.fresh)
                 else if(b.resting!=null && f.fresh.endsWith("\n\n…"))append("\n\nUnanswered text for your next message\n\n").append(f.fresh.removeSuffix("\n\n…"))

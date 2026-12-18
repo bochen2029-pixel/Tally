@@ -41,6 +41,39 @@ class StyleTests {
         assertEquals(Pace.FREE,pick(s,b=b.copy(letters=b.letters+Exchange("reset","Back to normal.","Okay.")),allow=true).pace)
         assertEquals(Pace.DIRECT,pick("Now go deeper.",b=b,allow=true).pace)
     }
+    // “Just sit with that” can be left quiet (Room for quiet). It then goes along with the next text, and its
+    // wording used to pick the cue for that text: a question a day later was told to leave out advice.
+    @Test fun aLetterLeftQuietDoesNotSetThePaceOfTheNextOne(){
+        val vent=Exchange("v","Just sit with that a second. I don’t need advice.",pause=Pause(Move.QUIET,Basis.SPACE,10000))
+        val b=book.copy(letters=book.letters+vent)
+        val next="Thanks for that. Could you recommend a good book on gardening?"
+        val f=conversation(b,next,true)
+        assertEquals(vent.user+"\n\n"+next,f.fresh)
+        assertEquals(Pace.FREE,chooseStyle(b,f,LengthMode.AUTO).pace)
+        assertEquals(Pace.SHORT,chooseStyle(b,f,LengthMode.BRIEF).pace)
+        assertEquals(Pace.LONG,chooseStyle(b,f,LengthMode.DETAILED).pace)
+        assertEquals("A greeting needs no extra guidance.",chooseStyle(b,conversation(b,"hi",true),LengthMode.AUTO).reason)
+        // The words just written still decide, in either direction.
+        assertEquals(Pace.LISTEN,chooseStyle(b,conversation(b,"Don't try to fix it.",true),LengthMode.DETAILED).pace)
+        assertEquals(Pace.DIRECT,chooseStyle(b,conversation(b,"Answer in one line.",true),LengthMode.DETAILED).pace)
+        // Answered on request, the quiet letter is the one being answered.
+        val asked=book.copy(letters=book.letters+vent.copy(pause=vent.pause!!.copy(state=PauseState.CLAIMED)))
+        assertEquals(Pace.LISTEN,chooseStyle(asked,conversation(asked,vent.user,true),LengthMode.AUTO).pace)
+        // An unfinished thought is one letter with what follows, after a quiet one or not.
+        val open=Exchange("w","Help me weigh the trade-offs here…",pause=Pause(Move.WAIT,Basis.MORE,10000,25000,state=PauseState.CONTINUED))
+        val rest="Should the station stay open all night."
+        for(c in listOf(book.copy(letters=book.letters+open),book.copy(letters=book.letters+vent+open))){
+            val sent=conversation(c,rest,true)
+            assertTrue(sent.fresh.endsWith(open.user+"\n\n"+rest))
+            assertEquals(Pace.LONG,chooseStyle(c,sent,LengthMode.AUTO).pace)
+        }
+        val closed=book.copy(letters=book.letters+open+vent)
+        assertEquals(Pace.FREE,chooseStyle(closed,conversation(closed,next,true),LengthMode.AUTO).pace)
+        // A standing preference in a quiet letter is still sent along, and no default cue contradicts it.
+        val settled=Exchange("s","Good night. From now on, keep your replies short.",pause=Pause(Move.QUIET,Basis.CLOSING,10000))
+        val after=book.copy(letters=book.letters+settled)
+        assertEquals(Pace.DIRECT,chooseStyle(after,conversation(after,next,true),LengthMode.DETAILED).pace)
+    }
     @Test fun guidanceIsEphemeral(){
         val f=normal.withCue(Pace.SHORT.cue)
         val messages=Json.parseToJsonElement(f.body()).jsonObject["messages"]!!.jsonArray

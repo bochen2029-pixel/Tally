@@ -24,6 +24,23 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.activity.compose.BackHandler
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
+
+// Rotation rebuilds this screen without leaving it. The open session, its client, the viewer link and what was
+// read wait here meanwhile, as the workshop's do, so turning the phone doesn't end a paid session. In memory only.
+class BrowserSeat:ViewModel(){
+    var viewer by mutableStateOf("")
+    var control by mutableStateOf(false)
+    var lease by mutableStateOf<BrowserLease?>(null)
+    var api by mutableStateOf<KernelApi?>(null)
+    var hosts by mutableStateOf(emptyList<String>())
+    var until by mutableLongStateOf(0)
+    var excerpt by mutableStateOf("")
+    var origin by mutableStateOf("")
+    var question by mutableStateOf("")
+    var started by mutableStateOf(false)
+}
 
 @Composable private fun KernelLive(url:String,control:Boolean,hide:()->Unit,end:()->Unit){
     val ctx=LocalContext.current
@@ -87,19 +104,21 @@ private fun privateMessage(e:Exception)=(e as? RequestIssue)?.human ?:"Couldn’
     var minutes by remember(id){mutableIntStateOf(5)}
     var busy by remember(id){mutableStateOf("Checking setup…")}
     var warning by remember(id){mutableStateOf("")}
-    var viewer by remember(id){mutableStateOf("")}
-    var control by remember(id){mutableStateOf(false)}
-    var lease by remember(id){mutableStateOf<BrowserLease?>(null)}
-    var api by remember(id){mutableStateOf<KernelApi?>(null)}
-    var hosts by remember(id){mutableStateOf(emptyList<String>())}
+    val seat=viewModel<BrowserSeat>()
+    val activity=LocalContext.current as? android.app.Activity
+    var viewer by seat::viewer
+    var control by seat::control
+    var lease by seat::lease
+    var api by seat::api
+    var hosts by seat::hosts
     var now by remember{mutableLongStateOf(System.currentTimeMillis())}
-    var until by remember{mutableLongStateOf(0)}
+    var until by seat::until
     var stale by remember{mutableStateOf<BrowserLease?>(null)}
     var prompt by remember{mutableStateOf("")}
-    var excerpt by remember{mutableStateOf("")}
-    var origin by remember{mutableStateOf("")}
-    var question by remember{mutableStateOf("")}
-    var started by remember{mutableStateOf(false)}
+    var excerpt by seat::excerpt
+    var origin by seat::origin
+    var question by seat::question
+    var started by seat::started
     val site=kernelSite(address)
     val also=extraSites(extra)
     val extrasOK=also.size<=5 && also.all{kernelSite(it)?.host==it}
@@ -154,10 +173,22 @@ private fun privateMessage(e:Exception)=(e as? RequestIssue)?.human ?:"Couldn’
                 }
                 if(lease!=current){store.enqueue(current,true);return@launch}
                 api=reader
-                withContext(Dispatchers.IO){reader.create(current,target,approved)}
+                withContext(Dispatchers.IO){
+                    try{reader.create(current,target,approved)}
+                    catch(e:Exception){
+                        // Kernel refused to make the browser (a rejected key, no credit): nothing is open, and a delete
+                        // with that key would be refused too, which left the session unconfirmed and the key locked in.
+                        if(reader.refused)runCatching{store.release(current)}
+                        throw e
+                    }
+                }
                 if(lease==current){started=true;busy=""}else store.enqueue(current,true)
-            }catch(e:CancellationException){store.enqueue(current,true);throw e}
-            catch(e:Exception){
+            }catch(e:CancellationException){
+                // A rotation while the browser opens: the cleanup job closes it, so the rebuilt screen has no session.
+                store.enqueue(current,true)
+                if(lease==current){lease=null;api=null}
+                throw e
+            }catch(e:Exception){
                 if(lease==current){
                     api=null;lease=null;busy="";warning=privateMessage(e)
                     stale=store.pending(id)
@@ -204,7 +235,10 @@ private fun privateMessage(e:Exception)=(e as? RequestIssue)?.human ?:"Couldn’
             finally{busy=""}
         }
     }
-    LaunchedEffect(id){reload()}
+    LaunchedEffect(id){
+        if(lease?.book?.let{it!=id}==true)leave()
+        reload()
+    }
     LaunchedEffect(session){
         if(session!=null)while(lease==session){
             now=System.currentTimeMillis()
@@ -213,10 +247,13 @@ private fun privateMessage(e:Exception)=(e as? RequestIssue)?.human ?:"Couldn’
             delay(500)
         }
     }
-    DisposableEffect(id){onDispose{leave()}}
+    // Rotation keeps the session. Leaving the page or the app ends it.
+    DisposableEffect(id){onDispose{if(activity?.isChangingConfigurations!=true)leave()}}
     LifecycleEventEffect(Lifecycle.Event.ON_STOP){
-        if(lease!=null)stop()
-        supplied="";viewer="";excerpt="";origin="";prompt=""
+        if(activity?.isChangingConfigurations!=true){
+            if(lease!=null)stop()
+            supplied="";viewer="";excerpt="";origin="";prompt=""
+        }
     }
     BackHandler{if(viewer.isNotBlank())viewer="" else exit()}
     if(viewer.isNotBlank()){

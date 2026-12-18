@@ -11,6 +11,22 @@ import java.util.UUID
  * Unlike a desktop Tape file this layout works with API 26's built-in SQLite.
  */
 const val TAPE_VERSION = 6
+// The words of a tape line as SQLite will keep them. Android hands it text as UTF-16, and SQLite drops a byte-order
+// mark at the start (pasted from a file saved with one) and joins half of a surrogate pair (an emoji cut in two) to
+// the next character. The line would then differ from the words its hash was taken over and fail every later check,
+// and Keep a copy with it. So the mark goes and the half becomes U+FFFD before the hash is taken.
+fun tapeText(s:String):String {
+    val t=s.trimStart(Char(0xFEFF),Char(0xFFFE))
+    if(t.none{it.isSurrogate()})return t
+    val out=StringBuilder(t.length)
+    var i=0
+    while(i<t.length){
+        val c=t[i]
+        if(c.isHighSurrogate() && i+1<t.length && t[i+1].isLowSurrogate()){out.append(c).append(t[i+1]);i+=2}
+        else{out.append(if(c.isSurrogate())Char(0xFFFD) else c);i++}
+    }
+    return out.toString()
+}
 class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(context, name, null, TAPE_VERSION) {
     init { setWriteAheadLoggingEnabled(true) }
 
@@ -82,8 +98,8 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         val (seq, previous) = rawQuery("SELECT seq,hash FROM tape ORDER BY seq DESC LIMIT 1",null).use {
             if (it.moveToFirst()) it.getLong(0)+1 to it.getBlob(1) else 1L to ByteArray(32)
         }
-        val row = Entry(seq,System.currentTimeMillis(),book,turn,voice,kind,text,image)
-        execSQL("INSERT INTO tape VALUES(?,?,?,?,?,?,?,?,?)",arrayOf(seq,row.stamp,book,turn,voice,kind,text,image,row.hash(previous)))
+        val row = Entry(seq,System.currentTimeMillis(),book,turn,voice,kind,tapeText(text),image)
+        execSQL("INSERT INTO tape VALUES(?,?,?,?,?,?,?,?,?)",arrayOf(seq,row.stamp,book,turn,voice,kind,row.text,image,row.hash(previous)))
         if (kind=="reply" || kind=="outreach") put("offset/$seq",localDate(row.stamp).offset.id)
     }
     fun checkChain(): Int {
@@ -427,7 +443,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
 
     fun add(p: Plan, expected: Long? = null): Boolean = edit {
         if (expected!=null && (latest(p.book)!=expected || !awake(p.book) || currentId()!=p.book)) return@edit false
-        if (p.origin=="model" && agenda(p.book).any { it.state=="open" && it.mode=="wake" }) return@edit false
+        if (secondFollowUp(p,agenda(p.book))) return@edit false
         if(p.source.isNotBlank()) {
             if(p.mode!="wake" || !awake(p.book) || currentId()!=p.book || getValue("recall/"+p.book)!="1" ||
                 agenda(p.book).any{it.state=="open" && it.source==p.source} ||
@@ -439,7 +455,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         true
     }
     fun claim(p: Plan, now: Long): Boolean = edit {
-        if(p.mode=="wake" && (holding(p.book) || lastPause(p.book)?.second?.live==true))return@edit false
+        if(p.mode=="wake" && (holding(p.book) || !errandMayFollow(tail(p.book)?.second,lastPause(p.book)?.second)))return@edit false
         execSQL("UPDATE agenda SET attempt=? WHERE id=? AND state='open' AND attempt=0 AND due<=?",
             arrayOf<Any>(now,p.id,now))
         rawQuery("SELECT changes()",null).use { it.moveToFirst(); it.getInt(0)==1 }
@@ -447,8 +463,10 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
     fun closePlan(p: Plan, state: String, letter: String? = null, expected: Long? = null,selected:List<Recall> = emptyList()): Boolean = edit {
         val live = agenda(p.book).firstOrNull { it.id==p.id } ?: return@edit false
         if (live.state!="open") return@edit false
-        val usable = expected==null || (latest(p.book)==expected && currentId()==p.book && awake(p.book) && !holding(p.book) &&
-            lastPause(p.book)?.second?.live!=true)
+        // A letter goes on the tape between turns only, never inside an exchange still open: pending, claimed by
+        // Answer now or a return (neither writes a tape line), failed and awaiting Retry, or with parts waiting.
+        val between = letter==null || (!holding(p.book) && errandMayFollow(tail(p.book)?.second,lastPause(p.book)?.second))
+        val usable = between && (expected==null || (latest(p.book)==expected && currentId()==p.book && awake(p.book)))
         val outcome = if (usable) state else "superseded"
         execSQL("UPDATE agenda SET state=? WHERE id=?",arrayOf(outcome,p.id))
         record(p.book,p.id,"closed","system",outcome)

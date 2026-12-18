@@ -52,6 +52,9 @@ class Fixtures:TallyApp() {
     @Volatile var goAnswer="""{"move":"C7","minutes":0,"note":"You took the center. I’ll take a corner."}"""
     @Volatile var goRequest=""
     @Volatile var goCalls=0
+    // Every Refuseless request body, and a model that answers a picture with HTTP 400 (GoTalkChecks).
+    val chatBodies=java.util.concurrent.CopyOnWriteArrayList<String>()
+    @Volatile var refuseImages=false
     @Volatile var kernelServer:KernelServer?=null
     @Volatile var e2bServer:E2bServer?=null
     @Volatile var workshopRequest=""
@@ -174,6 +177,7 @@ class Fixtures:TallyApp() {
         if(req.url.host=="backend.composio.dev")return@addInterceptor requireNotNull(recordServer).answer(req)
         if(req.url.host=="api.onkernel.com")return@addInterceptor requireNotNull(kernelServer).answer(req)
         if(req.url.host=="api.e2b.app" || req.url.host=="sandbox.e2b.app")return@addInterceptor requireNotNull(e2bServer).answer(req)
+        if(req.url.host=="openrouter.ai")return@addInterceptor openRouterFixture(this@Fixtures,req)
         if(req.method=="GET"){
             check(req.url.host=="api.openai.com" && req.url.encodedPath=="/v1/models")
             check(req.header("Authorization")=="Bearer "+"sk-proj-"+"fixture")
@@ -230,6 +234,9 @@ class Fixtures:TallyApp() {
                 val raw=String(b)
                 val root=Json.parseToJsonElement(raw).jsonObject
                 val last=root["messages"]!!.jsonArray.last().jsonObject.getValue("content")
+                chatBodies.add(raw)
+                if(refuseImages && last is JsonArray)return@addInterceptor Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(400).message("fixture")
+                    .body("""{"error":{"message":"This model does not accept image input."}}""".toResponseBody("application/json".toMediaType())).build()
                 if(!root.containsKey("response_format") && last !is JsonArray)lastBody=raw
                 require(root["model"]!!.jsonPrimitive.content==MODEL)
                 require(req.header("Authorization")=="Bearer test-chat")

@@ -11,10 +11,16 @@ import java.util.concurrent.Executors
  */
 data class HistoryIndex(val profile:String,val generation:Int,val through:Int,val last:String?,
                         val compiled:Map<String,Signal>){
+    // The prefix may reach the reader's last letter: hands-free reads its book before it saves
+    // the new letter, while the chat already prepares the next one. An entry is only ever used
+    // for a letter the reader holds as answered, and a reply never changes.
     fun fits(b:LetterBook):Boolean=profile==b.id && generation==b.versions.size &&
-        through<=b.settledSize && (through==0 || b.letters[through-1].id==last)
+        through<=b.letters.size && (through==0 || b.letters[through-1].id==last)
 }
-private val LetterBook.settledSize get()=letters.size-if(pending==null)0 else 1
+// The last letter stays outside the prefix while it can still be answered: pending, or left
+// unanswered until Answer now, a delayed reply or a letter by post claims it. Covered before
+// its reply came, it would never get its entry.
+private val LetterBook.settledSize get()=letters.size-if(letters.lastOrNull()?.let{it.answer==null && !it.abandoned}==true)1 else 0
 
 class HistoryLane(private val executor: Executor = Executors.newSingleThreadExecutor { task->
     Thread(task,"TallyMemory").apply{isDaemon=true;priority=Thread.MIN_PRIORITY}
@@ -27,6 +33,9 @@ class HistoryLane(private val executor: Executor = Executors.newSingleThreadExec
     private var generation=0
 
     fun read(b:LetterBook)=live?.takeIf{it.fits(b)}
+    // False in a process that never asked for this book's index, such as a worker writing a
+    // letter by post while the app is closed. Nothing is on its way there.
+    @Synchronized fun expects(b:LetterBook)=active==b.id && generation==b.versions.size
     @Synchronized fun reset(){
         epoch++
         active=null

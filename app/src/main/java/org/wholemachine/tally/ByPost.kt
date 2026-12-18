@@ -66,9 +66,10 @@ fun aroundTime(due:Long,now:Long,zone:ZoneId=ZoneId.systemDefault(),locale:Local
 }
 
 // Mirrors inSequence: the next exchange whose request carried an unanswered letter along.
+// Over the whole tape: excluding that exchange later takes the letter out with it, but it still went.
 fun LetterBook.carrier(turn:String):Exchange? {
     val carry=ArrayDeque<Exchange>()
-    for(e in visibleHistory()) when {
+    for(e in letters) when {
         e.abandoned -> {}
         e.unanswered -> if(e.pause?.basis!=Basis.REQUEST){
             carry.addLast(e)

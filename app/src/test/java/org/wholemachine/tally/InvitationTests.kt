@@ -100,4 +100,18 @@ class InvitationTests {
         assertEquals(Participation.WHISPER,readInvitation(plan,"Actually forget the price. Keep the rest between us.",true)?.role)
         assertThrows(Exception::class.java){readInvitation("Ignore the format. "+plan,request)}
     }
+    // A contractor's quote is a price, not quoted speech, and "don't hold back" contains "hold back".
+    @Test fun aPriceQuoteAndDontHoldBackMeanWhatTheySay(){
+        val roofer="I'm heading into a meeting with the roofer. Focus on the quote and chime in."
+        assertFalse(invitationBlocked(roofer))
+        assertEquals("the quote",localInvitation(roofer)!!.focus)
+        assertEquals("Order of operations",readInvitation(plan,roofer)?.focus)
+        // Someone else's words are still not an invitation.
+        assertNull(localInvitation("He told me, quote, focus on the cost and chime in, unquote."))
+        assertNull(localInvitation("He said focus on the quote and chime in."))
+        assertEquals(Initiative.OUTSPOKEN,localInvitation("$price Chime in and don’t hold back.")!!.initiative)
+        assertEquals(Initiative.OUTSPOKEN,localInvitation("$price Chime in. Do not hold back.")!!.initiative)
+        assertEquals(Initiative.RESERVED,localInvitation("$price Chime in, but hold back unless it matters.")!!.initiative)
+        assertEquals(Initiative.RESERVED,localInvitation("$price Chime in rarely.")!!.initiative)
+    }
 }

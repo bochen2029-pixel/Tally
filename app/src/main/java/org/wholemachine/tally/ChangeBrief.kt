@@ -25,7 +25,8 @@ import kotlinx.coroutines.*
     var hearing by remember{mutableStateOf(false)}
     DisposableEffect(Unit){onDispose{reader.stop()}}
     LaunchedEffect(state.direction){
-        if(live && hearing && state.direction.isNotEmpty())words=state.direction
+        // The last sentence can arrive a moment after Finish listening.
+        if(live && (hearing || (!busy && proposal==null)) && state.direction.isNotEmpty())words=state.direction
     }
     fun finish(){
         if(hearing)MeetingService.send(app,MeetingService.DONE)

@@ -43,7 +43,9 @@ private fun Frame.turns(wire:Wire)=buildJsonArray {
 }
 
 fun Frame.envelope(r:ModelRoute):String{
+    if(board!=null)return lowered().envelope(r) // the Go board note, picture and markers, as plain text and a photo (GoTalk.kt)
     if(r.host==ModelHost.REFUSELESS && r.model==MODEL && r.effort=="auto")return body()
+    r.host.dialect?.let{return strictChat(r,it)}
     return buildJsonObject {
         if(r.protocol!=Wire.GEMINI){
             put("model",r.model)
@@ -62,7 +64,8 @@ fun Frame.envelope(r:ModelRoute):String{
                 put("messages",messages())
                 // Several Refuseless models refuse "off" (HTTP 400). All list "low", which thinks inside the budget.
                 val thinks=jsonOnly && r.host==ModelHost.REFUSELESS && r.model!=MODEL && r.effort!="off"
-                put("max_tokens",if(thinks)cap else limit)
+                // An Other host cannot be told how much to think. Its decisions get the room the other wires give.
+                put("max_tokens",if(thinks || r.host==ModelHost.CUSTOM)cap else limit)
                 if(jsonOnly)putJsonObject("response_format"){put("type","json_object")}
                 if(r.host==ModelHost.DEEPSEEK){
                     if(jsonOnly || effort=="none")putJsonObject("thinking"){put("type","disabled")}
@@ -111,20 +114,23 @@ fun ChatAccount.post(frame:Frame):Request{
     }
     val request=route.request(path,key)
     if(route.protocol==Wire.GEMINI)request.url(route.url(path).newBuilder().addQueryParameter("alt","sse").build())
-    return request.header("Accept","text/event-stream")
+    val whole=frame.jsonOnly && route.host.dialect!=null
+    return request.header("Accept",if(whole)"application/json" else "text/event-stream")
         .header("Accept-Encoding","identity")
         .header("Cache-Control","no-cache, no-transform")
         .post(frame.envelope(route).toRequestBody("application/json; charset=utf-8".toMediaType())).build()
 }
 
-class ProviderStream(private val wire:Wire){
+// A decision (jsonOnly) is read leniently at the end: the first JSON object in the reply.
+class ProviderStream(private val wire:Wire,private val jsonOnly:Boolean=false){
     private val sse=SseLineParser()
     private val chat=AnswerStream()
+    private val thinking=ThinkFilter()
     private val visible=StringBuilder()
     private var complete=false
     val done get()=if(wire==Wire.CHAT)chat.done else complete
     fun line(s:String):String?{
-        if(wire==Wire.CHAT)return chat.line(s)
+        if(wire==Wire.CHAT)return chat.line(s)?.let(thinking::pass)?.takeIf{it.isNotEmpty()}
         var addition:String?=null
         for(signal in sse.line(s)){
             if(signal !is SseLineParser.Signal.Event || done)continue
@@ -136,12 +142,14 @@ class ProviderStream(private val wire:Wire){
         return addition
     }
     private fun incomplete():Nothing=throw RequestIssue("The provider did not finish the reply. Your message is saved.")
+    // Anthropic's refusal stop can cut a reply off after part of it has streamed. That part is not a letter.
+    private fun declined():Nothing=throw RequestIssue("The provider declined this request. Your message is saved.")
     private fun blocks(list:JsonArray,kind:String)=list.joinToString(""){b->
         val node=b as? JsonObject
         if(node?.stringAt("type")==kind)node.stringAt("text").orEmpty() else ""
     }
     fun consume(raw:String,event:String=""):String?{
-        if(wire==Wire.CHAT)return chat.consume(raw)
+        if(wire==Wire.CHAT)return chat.consume(raw)?.let(thinking::pass)?.takeIf{it.isNotEmpty()}
         if(complete)return null
         val root=try{Json.parseToJsonElement(raw).jsonObject}catch(_:Exception){incomplete()}
         val type=root.stringAt("type") ?:event
@@ -152,12 +160,14 @@ class ProviderStream(private val wire:Wire){
                 "content_block_delta"->root.block("delta")?.takeIf{it.stringAt("type")=="text_delta"}?.stringAt("text")
                 "message_delta"->{
                     val reason=root.block("delta")?.stringAt("stop_reason")
-                    if(reason!=null && reason !in listOf("end_turn","stop_sequence","refusal"))incomplete()
+                    if(reason=="refusal")declined()
+                    if(reason!=null && reason !in listOf("end_turn","stop_sequence"))incomplete()
                     null
                 }
                 "message_stop"->{complete=true;null}
                 "message"->{
-                    if(root.stringAt("stop_reason") !in listOf("end_turn","stop_sequence","refusal"))incomplete()
+                    if(root.stringAt("stop_reason")=="refusal")declined()
+                    if(root.stringAt("stop_reason") !in listOf("end_turn","stop_sequence"))incomplete()
                     complete=true
                     blocks(root.list("content"),"text")
                 }
@@ -196,8 +206,11 @@ class ProviderStream(private val wire:Wire){
         return part
     }
     fun finish():String{
-        if(wire==Wire.CHAT)return chat.finish()
-        if(!complete || visible.isBlank())incomplete()
-        return visible.toString()
+        val text=if(wire==Wire.CHAT)withoutThinking(chat.finish()).ifBlank{throw RequestIssue("The model returned no text. You can retry.")}
+        else{
+            if(!complete || visible.isBlank())incomplete()
+            visible.toString()
+        }
+        return if(jsonOnly)jsonPart(text) else text
     }
 }

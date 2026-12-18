@@ -60,7 +60,13 @@ internal fun Context.rememberCloseUps(id:String,on:Boolean){
         !vm.quietCamera && (photos || vm.app.briefsArmed(b.id))
     val ready=enabled && clear && state==Lifecycle.State.RESUMED && b.pending==null && b.queued.isEmpty()
     DisposableEffect(ready,b.id){
-        onDispose {if(ready)vm.stopPhotoListening()}
+        onDispose {
+            // A recording question this listener heard is now the letter waiting for its reply. Stopping the
+            // microphone service for that letter would cancel its own request.
+            val asking=vm.book?.pending!=null && !vm.sending && vm.app.delayedTurn.value==null &&
+                vm.app.voice.value.let{it.mode==VoiceService.PHOTOS && it.busy()}
+            if(ready && !asking)vm.stopPhotoListening()
+        }
     }
     LaunchedEffect(ready,b.id){
         if(!ready)return@LaunchedEffect

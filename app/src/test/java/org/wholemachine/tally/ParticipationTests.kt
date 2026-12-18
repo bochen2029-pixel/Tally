@@ -3,6 +3,7 @@ package org.wholemachine.tally
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
+import java.util.concurrent.Executor
 
 class ParticipationTests {
     private val profile=LetterBook("a","Remember the river.",emptyList(),0,listOf("Remember the river."),
@@ -54,6 +55,62 @@ class ParticipationTests {
         assertEquals(TurnPath.REQUESTED_QUIET,turnPath(b,"No need to reply"))
         assertEquals("3",b.pending!!.id)
         assertNull(profile.copy(letters=listOf(unanswered("q"))).pending)
+    }
+    // A failed try the writer set aside between two unanswered letters used to reset the count, so a third
+    // could be left unanswered and the first never went along with anything.
+    @Test fun aLetterSetAsideBetweenTwoUnansweredOnesStillForcesAnAnswer(){
+        val aside=Exchange("x","a failed try",failure="Offline.",abandoned=true)
+        val b=profile.copy(letters=listOf(unanswered("1"),aside,unanswered("2"),Exchange("3","another")))
+        assertEquals(TurnPath.NORMAL,turnPath(b,"There's more."))
+        assertEquals("part 1\n\npart 2\n\nanother",conversation(b,"another",true).fresh)
+        // One unanswered letter still reaches the decision, with or without a letter set aside beside it.
+        assertEquals(TurnPath.ASK,turnPath(profile.copy(letters=listOf(unanswered("1"),aside,Exchange("3","another"))),"There's more."))
+        assertEquals(TurnPath.ASK,turnPath(profile.copy(letters=listOf(Exchange("0","Hello","Hi"),aside,unanswered("2"),Exchange("3","another"))),"There's more."))
+    }
+    // With hands-free photos or meeting invitations armed, the open chat listens for "Hey Tally" all the time.
+    // That used to count as a busy microphone, so a wait never came back by itself while the chat was open.
+    // VoiceState.busy (PhotoCommand.kt) is the one rule for it. The listener's own start, which it goes through after
+    // every exchange, is idle too: it was "Starting…" (the photos review) and is now "Hey Tally · starting…" (voice).
+    @Test fun theOpenChatListenerDoesNotHoldAReturn(){
+        assertFalse(VoiceState().busy())
+        for(idle in listOf("Hey Tally · starting…","Hey Tally · photos only","Hey Tally · photos and recall","Hey Tally · meeting invitations and photos"))
+            assertFalse(idle,VoiceState(VoiceService.PHOTOS,idle).busy())
+        // Once it hears the phrase a turn is being heard or answered, and a return still waits or pauses.
+        for(heard in listOf("Listening to you…","Finishing the transcript…","Checking the turn…","Waiting for a reply…"))
+            assertTrue(heard,VoiceState(VoiceService.PHOTOS,heard).busy())
+        assertTrue(VoiceState(VoiceService.HOT,"Listening for Hey Tally or Hi Tally").busy())
+        assertTrue(VoiceState(VoiceService.ONCE,"Dictating · tap to finish").busy())
+    }
+    // A delayed reply, a letter by post and Answer now claim a waiting letter before answering it. The memory index
+    // built while the letter waited no longer fit it once claimed, and a return written by a process Android started
+    // for it had no index at all. Chat's fallback to recent letters then meant the reply recalled nothing older.
+    @Test fun aLetterAnsweredAfterWaitingStillRecalls(){
+        val old=Exchange("seed","I love the lantern garden in winter.","Let's revisit the lantern garden when the creek freezes.")
+        val since=(1..40).map{Exchange("p$it","Shop window no. $it","That one opens at noon.")}
+        val b=LetterBook("a","Remember the river.",listOf(old)+since,0,listOf("Remember the river."),memory=MemoryProfile(true,4))
+        val letter="Is the lantern garden still interesting?"
+        val wait=Pause(Move.WAIT,Basis.MORE,10000,40000)
+        val resting=b.copy(letters=b.letters+Exchange("r",letter,pause=wait))
+        val claimed=b.copy(letters=b.letters+Exchange("r",letter,pause=wait.copy(state=PauseState.AUTOMATIC)))
+        assertEquals("r",claimed.pending?.id)
+        // In the open app the index was prepared while the letter waited, and it still serves once the letter is claimed.
+        val warm=HistoryLane(Executor{it.run()})
+        warm.prepare(resting)
+        warm.prepare(claimed)
+        assertNotNull(warm.read(claimed))
+        val answered=conversation(claimed,letter,true,lane=warm)
+        assertEquals(listOf("seed"),answered.recalled.map{it.source})
+        assertEquals(conversation(claimed,letter,true).body(),answered.body())
+        // A process started for the return never built one. The return reads the letters directly.
+        val cold=HistoryLane(Executor{})
+        assertNull(cold.read(claimed))
+        // The memory review's fix reads the letters when no index was asked for, so the plain path recalls too.
+        assertEquals(listOf("seed"),conversation(claimed,letter,true,lane=cold).recalled.map{it.source})
+        assertEquals(answered.body(),returnFrame(claimed,letter,true,cold).body())
+        assertEquals(answered.body(),returnFrame(claimed,letter,true,warm).body())
+        // Long memory that is off stays off.
+        assertTrue(returnFrame(claimed,letter,false,cold).recalled.isEmpty())
+        assertTrue(returnFrame(claimed.copy(memory=MemoryProfile(false,4)),letter,true,cold).recalled.isEmpty())
     }
     @Test fun aHeldTurnDoesNotInventSpeechOrMetadata(){
         val b=profile.copy(letters=listOf(Exchange("x","One","Two"),unanswered("a"),unanswered("b",waiting),Exchange("c","final")))

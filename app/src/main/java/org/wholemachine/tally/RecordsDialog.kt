@@ -73,6 +73,7 @@ import kotlinx.coroutines.*
     var review by remember{mutableStateOf(false)}
     var query by remember{mutableStateOf(if(vm.page==Page.CHAT)vm.draft else "")}
     var question by remember{mutableStateOf(vm.draft)}
+    var suggested by remember{mutableStateOf("")}
     var chosen by remember{mutableStateOf(emptyList<RecordItem>())}
     var filter by remember{mutableStateOf<RecordSource?>(null)}
     var proposal by remember{mutableStateOf<String?>(null)}
@@ -113,11 +114,11 @@ import kotlinx.coroutines.*
             when{
                 view==null->if(!busy)TextButton(onClick={desk.reload()}){Text("Try again")}
                 receipt->{
-                    val saved=view.rows.associateBy{it.fingerprint}
+                    // A mail that was only read since is still the record the reply used, as Check again treats it.
+                    val used=remember(view,window.refs){window.refs.split('|').map{citedRecord(view.rows,it)}}
                     Column(Modifier.verticalScroll(rememberScrollState()).padding(edge),verticalArrangement=Arrangement.spacedBy(12.dp)){
                         Minor("Records used for this reply. A changed or removed record stays out of this view.")
-                        window.refs.split('|').forEachIndexed{i,ref->
-                            val row=saved[ref]
+                        used.forEachIndexed{i,row->
                             if(row==null)Minor("["+(i+1)+"] Changed or no longer saved.",color=Clay)
                             else RecordCard(row,i+1)
                         }
@@ -200,8 +201,12 @@ import kotlinx.coroutines.*
                                 TextButton(onClick={chosen=emptyList()}){Text("Clear selection")}
                             }
                             MainButton("Review with Tally",!busy && canAsk){
-                                if(question.isBlank())question=if(query.isNotBlank() && (query.contains('?') || recordQuestion(query)))query
-                                    else "What do these records tell us"+(if(query.isBlank())"" else " about "+query)+"?"
+                                // A question Tally suggested follows a new search. One you wrote stays.
+                                if(question.isBlank() || question==suggested){
+                                    question=if(query.isNotBlank() && (query.contains('?') || recordQuestion(query)))query
+                                        else "What do these records tell us"+(if(query.isBlank())"" else " about "+query)+"?"
+                                    suggested=question
+                                }
                                 review=true
                             }
                         }else{

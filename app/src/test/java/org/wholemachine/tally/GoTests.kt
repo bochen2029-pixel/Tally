@@ -10,6 +10,9 @@ class GoTests{
             assertTrue(s,wantsGo(s))
         for(s in listOf("What is Go?", "Don't play Go", "Let's go", "They said let's play Go.","Let's play golf.","Write a Go program","\"let’s play go\""))
             assertFalse(s,wantsGo(s))
+        // The owner's own words went to chat as a letter instead of opening the board.
+        for(s in listOf("Hey Tally, go play Go with me","Let's go play Go","Can we go play Go?"))assertTrue(s,wantsGo(s))
+        for(s in listOf("Let's go play golf.","Go away","Go play outside"))assertFalse(s,wantsGo(s))
     }
     @Test fun capturesAndSuicide(){
         val b=play("A2","A1","B1")

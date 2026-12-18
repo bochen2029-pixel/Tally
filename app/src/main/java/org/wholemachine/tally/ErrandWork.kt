@@ -251,6 +251,8 @@ class ErrandRunner(private val app:TallyApp,private val api:Transport){
 
     // What an errand needs before the gate is asked or anything is sent. A missing key or tool fails plainly.
     private fun preflight(e:Errand):String? = runCatching{
+        // A check repeats the request of a reply and quotes it. One excluded in Memory since then stays out.
+        if(e.check)checkWithheld(app.tape.load(e.book),e.reply)?.let{return@runCatching it}
         if(app.tape.accounts().current==null)return@runCatching "No AI provider key is saved. Add one in Settings, then Retry."
         if(e.web>0){
             val access=app.webAccess(e.book)
@@ -291,9 +293,9 @@ class ErrandRunner(private val app:TallyApp,private val api:Transport){
                 val byKey=rows.associateBy{recordKey(it)}
                 for(b in before)byKey[b.key]?.let{records+=errandRecord(it,e.question,today)}
                 val known=before.map{it.key}.toSet()
-                index.find(e.question,today=today).filter{recordKey(it) !in known && newSince(it)>e.replied}.take(3)
+                index.find(e.question,today=today,matching=true).filter{recordKey(it) !in known && newSince(it)>e.replied}.take(3)
                     .forEach{records+=errandRecord(it,e.question,today)}
-            }else index.find(e.question,today=today).take(if(e.web>0)2 else ERRAND_SOURCES).forEach{records+=errandRecord(it,e.question,today)}
+            }else index.find(e.question,today=today,matching=true).take(if(e.web>0)2 else ERRAND_SOURCES).forEach{records+=errandRecord(it,e.question,today)}
         }
         // A check compares the whole answer to the same request, so it keeps pages a relevance test would drop.
         val pages=if(e.check)web.filter{it.verifiable}.distinctBy{it.slot}.take(ERRAND_SOURCES)

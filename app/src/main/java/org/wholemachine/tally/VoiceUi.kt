@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
@@ -31,8 +32,10 @@ import android.os.Build
 
 @Composable fun rememberMicrophone(vm:HomeModel):(String)->Unit {
     val ctx=LocalContext.current
-    var request by remember { mutableStateOf("") }
-    var consent by remember { mutableStateOf(false) }
+    // Kept across rotation: Android's permission prompt can outlast the activity, and its answer starts this mode.
+    // Lost, the answer started a dictation of no mode that no Stop button showed for.
+    var request by rememberSaveable { mutableStateOf("") }
+    var consent by rememberSaveable { mutableStateOf(false) }
     fun launch(mode:String) {
         try { VoiceService.start(ctx,mode) }
         catch (_:Exception){vm.problem="Start the microphone again while Tally is open."}
@@ -73,7 +76,8 @@ import android.os.Build
             Icon(Icons.Outlined.GraphicEq,null,tint=Leaf,modifier=Modifier.size(20.dp))
             Minor(s.status,Modifier.weight(1f).padding(horizontal=8.dp),Ink)
             if(s.capturing)TextButton(onClick={VoiceService.start(ctx,VoiceService.FINISH)}){Text("Finish")}
-            if(vm.latest?.interrupt==true && vm.app.allows(Module.OVERLAP) && (s.status.startsWith("Reading") || s.status.startsWith("Replying")))
+            // Only the ear's session has a second audio path to cut in on. The open-chat listener answers a recording question without one.
+            if(s.mode==VoiceService.HOT && vm.latest?.interrupt==true && vm.app.allows(Module.OVERLAP) && (s.status.startsWith("Reading") || s.status.startsWith("Replying")))
                 TextButton(onClick={VoiceService.start(ctx,VoiceService.QUIET)}){Text("Cut in")}
             if(s.mode.isNotEmpty())TextButton(onClick={if(s.mode==VoiceService.PHOTOS)vm.quietCamera=true;VoiceService.start(ctx,VoiceService.STOP)}){Text("Stop")}
             else Action(Icons.Outlined.Close,"Dismiss"){vm.app.voice.value=VoiceState()}

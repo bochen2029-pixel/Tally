@@ -39,7 +39,8 @@ data class Shortcut(val seconds:Int=0,val meetingFocus:String?=null,val elapsed:
 fun secondsFor(text:String):Int? {
     val s=text.lowercase().trim().trimEnd('.','!','?').replace('-',' ').replace(Regex("\\s+")," ")
     if(Regex("""\b(not|don't|never|if|actually|cancel|or|except)\b""").containsMatchIn(s))return null
-    val command=s.removePrefix("please ").removePrefix("can you ").removePrefix("could you ")
+    // "Can you please set…" is said as often as "Please can you set…".
+    val command=s.removePrefix("please ").removePrefix("can you ").removePrefix("could you ").removePrefix("please ")
         .removeSuffix(" please").trimEnd(',')
     val time=Regex("""^(?:set|start)(?: me)? (?:a )?timer (?:for )?([a-z0-9 ]+) (seconds?|minutes?|hours?)$""").matchEntire(command)
         ?: Regex("""^(?:set|start)(?: me)? (?:an? )?([a-z0-9 ]+) (seconds?|minutes?|hours?) timer$""").matchEntire(command)
@@ -82,7 +83,8 @@ fun timerIntent(seconds:Int):Intent = Intent(AlarmClock.ACTION_SET_TIMER).apply 
     val voice by vm.app.voice.collectAsState()
     LaunchedEffect(request,voice.mode,vm.page) {
         val cmd=request?:return@LaunchedEffect
-        if(vm.page!=Page.CHAT || voice.mode.isNotBlank())return@LaunchedEffect
+        // Hands-free keeps listening while a Go phrase opens the board: its words go on to Tally as a letter (GoTalk.kt).
+        if(vm.page!=Page.CHAT || (voice.mode.isNotBlank() && !cmd.go))return@LaunchedEffect
         if(!vm.app.command.compareAndSet(cmd,null))return@LaunchedEffect
         if(SystemClock.elapsedRealtime()-cmd.elapsed>12000){
             vm.info="Voice request expired. Please repeat it with Tally open."

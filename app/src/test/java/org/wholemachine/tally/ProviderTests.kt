@@ -24,6 +24,18 @@ class ProviderTests {
         assertThrows(Exception::class.java){old.select(ModelRoute(ModelHost.OPENAI),null)}
         assertThrows(Exception::class.java){Accounts.decode("Tally connections 1\ncorrupt")}
     }
+    // After the active connection is removed, Settings offers Refuseless as it was saved, not the default model.
+    @Test fun aSavedChoiceSurvivesRemovingTheActiveConnection(){
+        val mine=ModelRoute(model="glm-5.3-flash-abliterated",effort="high")
+        val bank=Accounts().select(mine,"abl_fixture").select(ModelRoute(ModelHost.OPENAI),"sk-proj-fixed")
+        assertEquals(ModelHost.OPENAI,bank.visible().offered().host)
+        val left=bank.without(ModelHost.OPENAI).visible()
+        assertNull(left.active)
+        assertEquals(mine,left.offered())
+        assertEquals(mine,bank.without(ModelHost.OPENAI).select(left.offered(),null).current!!.route)
+        assertEquals(ModelRoute(),RouteList().offered())
+        assertEquals(ModelRoute(),bank.without(ModelHost.REFUSELESS).without(ModelHost.OPENAI).visible().offered())
+    }
     @Test fun aSavedKeyCannotTravel(){
         val a=ModelRoute(ModelHost.CUSTOM,"bot","https://a.example/v1")
         val bank=Accounts().select(a,"key-fixture")

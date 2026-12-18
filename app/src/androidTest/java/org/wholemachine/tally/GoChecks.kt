@@ -60,8 +60,10 @@ class GoChecks {
         ui.onNodeWithTag("letter").performTextReplacement("lets play Go")
         icon("Send")
         visible("New game")
-        assertEquals(before,app.callsByDestination.size)
-        assertTrue(db.load(id).letters.isEmpty())
+        // The phrase opens the board and still reaches Tally as a letter, even with parts grouped by hand.
+        await{db.load(id).letters.singleOrNull()?.answer!=null}
+        assertTrue(app.callsByDestination.size>before)
+        assertEquals("lets play Go",db.load(id).letters.single().user)
         tap("9 × 9")
         shot("141-start")
         tap("Start as Black")
@@ -78,7 +80,8 @@ class GoChecks {
         assertTrue(app.goRequest.contains("I’ll start in the middle."))
         assertTrue(app.goRequest.contains("Legal choices"))
         assertTrue(app.goRequest.contains(model.seed.take(20)))
-        assertTrue(db.load(id).letters.isEmpty())
+        assertTrue(app.goRequest.contains("Your latest letters with the writer") && app.goRequest.contains("lets play Go"))
+        assertEquals(1,db.load(id).letters.size)
         shot("142-board")
         icon("Back")
         ui.onNodeWithTag("letter").performTextReplacement("Let's play Go!")
@@ -135,7 +138,9 @@ class GoChecks {
         assertEquals(19,g.n)
         assertEquals(45*60000L,g.due-g.since)
         assertEquals(n+1,app.goCalls)
-        assertTrue(db.load(id).letters.isEmpty())
+        // Hands-free kept listening, and the words it heard went to Tally as a letter.
+        await{db.load(id).letters.singleOrNull()?.answer!=null}
+        assertEquals("let's play Go.",db.load(id).letters.single().user)
         val end=app.go.save(g,g.end("B+R"))!!
         app.go.refresh(g,g.due)
         assertEquals(end,app.go.get(g.id))

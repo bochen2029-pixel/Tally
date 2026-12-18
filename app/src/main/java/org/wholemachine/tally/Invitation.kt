@@ -44,7 +44,7 @@ data class MeetingPlan(val role:Participation=Participation.WHISPER,
 }
 
 private val probablyMeeting=Regex("""(?i)\b(meetings?|meet with|sit down|in a room|conversations?|discussion|discuss|talk with|talk to|talking to|phone call|about to|heading into|going into|interview|negotiat\w*|briefing|on a call|chime in|weigh in|listen (?:for|in|to|while)|pay attention|focus on|keep an? (?:eye|ear)|prompter|transcrib\w*|take notes|record (?:this|our|the|a)|roundtable|join (?:us|in)|flag (?:it|anything))\b""")
-private val negative=Regex("""(?i)\b(?:hypothetical\w*|what if|if i (?:say|said|ask|asked)|pretend|imagine|how (?:do|would|can) i|repeat (?:after me|the|this)|translate|example (?:phrase|of)|quoted?|(?:don't|do not|never|please don't) (?:record|start|listen|transcribe|join (?:this|the) meeting)|cancel (?:that|recording|the meeting)|(?:he|she|they|someone) (?:said|says|asked))\b""")
+private val negative=Regex("""(?i)\b(?:hypothetical\w*|what if|if i (?:say|said|ask|asked)|pretend|imagine|how (?:do|would|can) i|repeat (?:after me|the|this)|translate|example (?:phrase|of)|unquote|end quote|(?:don't|do not|never|please don't) (?:record|start|listen|transcribe|join (?:this|the) meeting)|cancel (?:that|recording|the meeting)|(?:he|she|they|someone) (?:said|says|asked))\b""")
 private val startNow=Regex("""(?i)\b(?:i(?:'m| am)|we(?:'re| are)) (?:just )?(?:about to|going (?:into|to|in)|heading (?:into|to)|having|joining|meeting with|getting on|walking (?:in|into)|on a call)|^(?:please )?(?:join (?:in|us)|transcribe|listen (?:in|while|for)|record (?:this|our|the)|take notes|pay attention to|focus on|sit in)\b""")
 private val askToHelp=Regex("""(?i)\b(?:focus on|watch (?:for|the)|listen for|follow along|chime in|weigh in|join in|jump in|speak up|take notes|transcribe|let me know|keep (?:an eye|an ear|track)|help me|tell me|pay attention|prompt me|flag)\b""")
 private val privateOnly=Regex("""(?i)\b(?:between us|private(?:ly)?|just (?:to|for) me|only (?:to|for) me|on (?:my |the )?screen|on my phone|text me|whisper|(?:don't|do not|never|without|no) (?:say|talk|spea\w*|chime|address|read aloud|out loud)|keep (?:it|this|that|the rest) quiet|silently|silent cues|mute yourself)\b""")
@@ -76,8 +76,9 @@ fun localInvitation(input:String,editing:Boolean=false):Invitation?{
         else->Participation.AUTO
     }
     val rate=when {
-        Regex("""(?i)\b(rarely|sparingly|only when|only if|hold back)\b""").containsMatchIn(text)->Initiative.RESERVED
-        Regex("""(?i)\b(often|frequently|be outspoken|be proactive|don't hold back)\b""").containsMatchIn(text)->Initiative.OUTSPOKEN
+        // "Don't hold back" asks for the opposite. It is on the outspoken line below.
+        Regex("""(?i)\b(rarely|sparingly|only when|only if|(?<!don't )(?<!do not )(?<!never )hold back)\b""").containsMatchIn(text)->Initiative.RESERVED
+        Regex("""(?i)\b(often|frequently|be outspoken|be proactive|(?:don't|do not|never) hold back)\b""").containsMatchIn(text)->Initiative.OUTSPOKEN
         else->Initiative.AUTO
     }
     return Invitation(input,subject,route,rate,if(strictly.containsMatchIn(text))FocusPolicy.STRICT else FocusPolicy.AUTO,true)

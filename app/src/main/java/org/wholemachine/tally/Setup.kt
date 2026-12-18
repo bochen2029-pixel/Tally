@@ -151,16 +151,13 @@ import kotlinx.coroutines.*
                 focus.clearFocus()
                 val issue=vm.providerProblem()
                 if(issue!=null)vm.problem=issue
-                else if((old!=null && !old.sameDestination(route)) || (route.host.origin.isEmpty() && (vm.key.isNotBlank() || old==null)))switching=true
+                else if((old!=null && !old.sameDestination(route)) || (route.host.origin.isEmpty() && (vm.key.isNotBlank() || old==null)) || vm.checksModel())switching=true
                 else vm.saveSettings()
             }
         }
     }
     if(vm.webSettings && editing)WebPanel(vm){vm.webSettings=false}
-    if(switching)AlertDialog(onDismissRequest={switching=false},title={Text("Use "+route.host.label+"?",fontFamily=Serif)},
-        text={Text("All profiles will use "+route.address()+" for future requests, including selected history and enabled background features. Existing letters stay on this phone. Confirm that you trust this destination.")},
-        confirmButton={TextButton(onClick={switching=false;vm.saveSettings()}){Text("Save connection")}},
-        dismissButton={TextButton(onClick={switching=false}){Text("Cancel")}})
+    if(switching)ConnectDialog(vm,route){switching=false}
     if(forget) AlertDialog(onDismissRequest={forget=false},title={Text("Remove all provider keys?")},text={Text("Letters and prompts stay on this phone. Automatic letters pause. Voice and JEV keys stay separate.")},
         confirmButton={TextButton(onClick={forget=false;vm.clearKey()}){Text("Remove")}},
         dismissButton={TextButton(onClick={forget=false}){Text("Cancel")}})
@@ -179,7 +176,7 @@ import kotlinx.coroutines.*
 }
 
 @Composable fun EditPrompt(vm:HomeModel) {
-    var local by remember { mutableStateOf(vm.prompt) }
+    var local by vm::promptEdit
     var history by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     val old=if(vm.returnTo==Page.SETTINGS) vm.book?.versions.orEmpty() else emptyList()

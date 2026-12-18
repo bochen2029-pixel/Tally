@@ -42,6 +42,8 @@ class GoStore(val app:TallyApp){
     private fun changed(g:GoGame){
         revision.value++
         runCatching{schedule(g)}
+        // An earlier alert (Your turn, Reply paused) no longer describes the game. notifyMove posts the next one.
+        runCatching{app.getSystemService(NotificationManager::class.java).cancel("board",g.id.hashCode())}
         refreshWidgets(app)
     }
     private fun schedule(g:GoGame){
@@ -65,7 +67,9 @@ class GoStore(val app:TallyApp){
         val moved=g.tick(now)
         if(moved===g)return g
         val final=save(g,moved) ?:return get(g.id) ?:g
-        if(final.phase!=GoPhase.FAILED)notifyMove(final)
+        // A request cut off by a closed app ends as Reply paused here. It is announced like any other failure,
+        // or nobody hears of it until the clock runs out.
+        notifyMove(final)
         return final
     }
     fun recover(){
@@ -91,9 +95,9 @@ class GoStore(val app:TallyApp){
         val response=try {
             val account=app.tape.account() ?:throw RequestIssue("Add a chat key in Settings, then retry.")
             if(account.route.boardDestination()!=claim.destination)throw RequestIssue("You changed providers. Retry to use the current one.")
-            val prompt=app.tape.load(game.book).prompt
+            val letters=app.tape.load(game.book)
             if(api.stopped || !app.allows(Module.GO) || get(id)?.rev!=claim.rev)return
-            val raw=api.receive(goFrame(claim,prompt),account){}
+            val raw=api.receive(goFrame(claim,letters.prompt,app.goTalk(letters)),account){}
             val move=goChoice(claim,raw)
             claim.seal(move,System.currentTimeMillis())
         }catch(e:Exception){

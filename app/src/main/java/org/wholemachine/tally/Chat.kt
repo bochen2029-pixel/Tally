@@ -34,7 +34,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 @Composable fun Chat(vm:HomeModel) {
     val book=vm.book ?: return
     val latest=vm.latest ?: return
-    var fullPhoto by remember {mutableStateOf<String?>(null)}
+    // Saved, so a photo opened from a letter stays open when the phone is turned to look at it.
+    var fullPhoto by androidx.compose.runtime.saveable.rememberSaveable {mutableStateOf<String?>(null)}
     var searchSheet by remember(book.id){mutableStateOf(false)}
     var sky by remember {mutableStateOf<Exchange?>(null)}
     val clear=fullPhoto==null && vm.recordsWindow==null && sky==null && !vm.photoMenu && vm.camera==null && vm.snapshot==null && !vm.roll && vm.problem==null && vm.archiveRefs==null && !searchSheet && !vm.webSettings
@@ -57,17 +58,25 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     val delayed by vm.app.delayedTurn.collectAsState()
     // A reply being read aloud holds back the other controls, never the writer:
     // typing stays open, and sending stops the playback first.
-    val writable=!vm.sending && !vm.busy && (voice.mode.isEmpty() || (voice.mode==VoiceService.PHOTOS && voice.status.startsWith("Hey Tally"))) && !meeting.active && delayed==null
+    val writable=!vm.sending && !vm.busy && !voice.busy() && !meeting.active && delayed==null
     val free=writable && vm.playing==null
     PhotoListening(vm,book,clear && !meeting.active && !vm.busy && !vm.sending && vm.playing==null && delayed==null)
     val waiting=book.queued.isNotEmpty() && !vm.sending
     val personal=vm.app.allows(Module.RECORDS) && vm.photo==null && !waiting && recordQuestion(vm.draft)
-    val playGo=!waiting && vm.photo==null && vm.app.allows(Module.GO) && wantsGo(vm.draft)
+    val playGo=vm.photo==null && vm.app.allows(Module.GO) && wantsGo(vm.draft)
     val useBrowser=!waiting && vm.photo==null && vm.app.allows(Module.BROWSER) && browserInvitation(vm.draft)!=null
     val useWorkshop=!waiting && vm.photo==null && vm.app.allows(Module.WORKSHOP) && workshopInvitation(vm.draft)!=null
     val useConsult=!waiting && vm.photo==null && vm.app.allows(Module.CONSULT) && consultInvitation(vm.draft)!=null
     val grouping=!useBrowser && !useWorkshop && !useConsult && !playGo && !personal && vm.timing!=MessageTiming.INSTANT && vm.photo==null && (waiting || requestedWeb(vm.draft)==null)
     LaunchedEffect(fullPhoto,sky) {if(fullPhoto!=null || sky!=null)vm.pauseDispatch()}
+    // Leaving Tally stops a reply that is being read aloud, and the screen's own timeout counts as leaving.
+    // So the screen stays on while one is read, as it does for the workshop.
+    val view=LocalView.current
+    DisposableEffect(view,vm.playing!=null){
+        val before=view.keepScreenOn
+        if(vm.playing!=null)view.keepScreenOn=true
+        onDispose{view.keepScreenOn=before}
+    }
     val mic=rememberMicrophone(vm)
     val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(vm::photo) }
     LaunchedEffect(vm.jump,book.id) { if(book.letters.isNotEmpty() || waiting) list.scrollToItem(0) }
@@ -153,6 +162,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                                 MessageReceipt(read,Modifier.align(Alignment.End))
                                 Spacer(Modifier.height(8.dp))
                             }
+                            if(!e.outgoing)BoardSeenLine(vm,e,Modifier.align(Alignment.End))
                             if(e.unanswered) {
                                 PauseReceipt(vm,e,book.resting?.id==e.id,free,delayed==e.id)
                             } else if(e.abandoned) {
@@ -262,7 +272,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
             }else if(useConsult){
                 Minor("Ask a specialist · Nothing is sent until you review",Modifier.padding(horizontal=edge,vertical=7.dp),Leaf)
             }else if(playGo){
-                Minor("Open the Go board · No chat request",Modifier.padding(horizontal=edge,vertical=7.dp),Leaf)
+                Minor(if(latest.keySet)"Opens the Go board · "+book.displayName+" gets your message too" else "Opens the Go board · Your message waits here for a key",Modifier.padding(horizontal=edge,vertical=7.dp),Leaf)
             }else if(personal){
                 Row(Modifier.fillMaxWidth().clickable(enabled=free){vm.openRecords()}.padding(horizontal=edge,vertical=9.dp),
                     verticalAlignment=Alignment.CenterVertically){
@@ -281,6 +291,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
             if(!useBrowser && !playGo && vm.app.allows(Module.WAGERS))WagerHint(vm,book,free)
             if(!useBrowser && !playGo && vm.app.allows(Module.ERRANDS))ErrandHint(vm,book,free)
         }
+        GoStrip(vm,book)
         Column(Modifier.fillMaxWidth().padding(start=13.dp,end=13.dp,top=5.dp,bottom=12.dp)
             .clip(RoundedCornerShape(25.dp)).background(Sheet).border(1.dp,Rule,RoundedCornerShape(25.dp)).padding(5.dp)) {
             if(attached!=null) Row(Modifier.fillMaxWidth().padding(horizontal=9.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically) {

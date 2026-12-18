@@ -60,6 +60,12 @@ class TurnTaking(private val app:TallyApp) {
     }
 }
 
+// A return can be written in a process Android started just for it, where the memory index was never built. Chat
+// then answers from recent letters rather than wait for it (Memory.kt). A return has the time, so it reads the
+// letters directly, as a Write first letter does.
+internal fun returnFrame(book:LetterBook,text:String,memory:Boolean,lane:HistoryLane):Frame =
+    conversation(book,text,memory,lane=lane.takeIf{it.read(book)!=null})
+
 object Delayed {
     // replace: a held return reschedules itself from inside its own run, which REPLACE ends.
     fun schedule(app:TallyApp,id:String,turn:String,due:Long,later:Boolean=false,replace:Boolean=false) {
@@ -91,9 +97,10 @@ object Delayed {
             if(now<due)return false
             val key=db.account()
             // A letter by post can wait out a stop by Android, a meeting, a voice session or a message being written.
-            if(post && now-due<=pause.grace && (stopped() || app.meeting.value.active || app.voice.value.mode.isNotEmpty() || app.writingIn==id))return false
+            // The open-chat listener waiting for its wake phrase is no voice session (VoiceState.busy, PhotoCommand.kt).
+            if(post && now-due<=pause.grace && (stopped() || app.meeting.value.active || app.voice.value.busy() || app.writingIn==id))return false
             if(stopped() || key==null || !app.allows(Module.TURNS) || app.meeting.value.active ||
-                app.voice.value.mode.isNotEmpty() || app.writingIn==id || !b.replies.chooseTurn ||
+                app.voice.value.busy() || app.writingIn==id || !b.replies.chooseTurn ||
                 (post && (!app.allows(Module.LATER) || !b.replies.later)) ||
                 b.queued.isNotEmpty() || b.draft.isNotBlank() || db.currentId()!=id || now-due>pause.grace) {
                 db.pauseReturn(id,turn)
@@ -126,16 +133,16 @@ object Delayed {
             val live=db.load(id)
             if(stopped() || !app.allows(Module.TURNS) || db.currentId()!=id || live.pending?.id!=turn ||
                 app.meeting.value.active || app.writingIn==id)throw RequestIssue("Return stopped.")
-            val request=app.recordingContext(live.id,conversation(live,e.user,app.allows(Module.MEMORY),lane=app.historyLane))
+            val request=app.recordingContext(live.id,returnFrame(live,e.user,app.allows(Module.MEMORY),app.historyLane))
             val result=app.reviewer.deliver(live,turn,request,api,key,false,{},{})
             if(stopped() || !app.allows(Module.TURNS))throw RequestIssue("Return stopped.")
             db.finish(id,turn,true,result.text,result.frame.recalled,result.note,result.frame.recordingRefs)
             recorded=true
             result.observe?.invoke()
+            // Write first reviews a delayed reply too, as it does every completed reply (Wakes.consider).
+            if(app.allows(Module.FIRST) && db.awake(id))runCatching{Wakes.consider(app,id,db.latest(id),System.currentTimeMillis())}
             if(db.currentId()==id && !app.meeting.value.active) {
                 if(post){ if(app.visibleChat!=id)notifyLetter(app,turn,live.displayName) } else {
-                    val manager=app.getSystemService(android.app.NotificationManager::class.java)
-                    manager.createNotificationChannel(android.app.NotificationChannel("letters","Agenda and letters",android.app.NotificationManager.IMPORTANCE_DEFAULT))
                     Wakes.notify(app,Plan(turn,id,"",null,"wake"),true)
                 }
             }

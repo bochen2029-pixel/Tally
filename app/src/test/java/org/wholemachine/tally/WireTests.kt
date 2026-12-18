@@ -57,6 +57,15 @@ class WireTests {
         assertEquals(JsonPrimitive("off"),field(low,other.copy(effort="off"),"reasoning_effort"))
         assertEquals(JsonPrimitive("off"),field(low,ModelRoute(effort="high"),"reasoning_effort"))
         assertEquals(JsonPrimitive(100),field(low,ModelRoute(effort="high"),"max_tokens"))
+        // A reasoning model behind Other counts its thinking in the budget and cannot be told to stop.
+        // Its decisions get the room every other wire gives. DeepSeek, with thinking disabled, keeps the short limit.
+        for(format in listOf(Wire.CHAT,Wire.RESPONSES,Wire.MESSAGES)){
+            val elsewhere=ModelRoute(ModelHost.CUSTOM,"foo","https://server.example",format)
+            val budget=if(format==Wire.RESPONSES)"max_output_tokens" else "max_tokens"
+            assertEquals(format.name,JsonPrimitive(2048),field(low,elsewhere,budget))
+            assertEquals(format.name,JsonPrimitive(8192),field(sample,elsewhere,budget))
+        }
+        assertEquals(JsonPrimitive(100),field(low,ModelRoute(ModelHost.DEEPSEEK),"max_tokens"))
     }
     private fun run(wire:Wire,vararg lines:String):String {
         val p=ProviderStream(wire)
@@ -107,6 +116,22 @@ class WireTests {
             """{"type":"message_delta","delta":{"stop_reason":"end_turn"}}""",
             """{"type":"message_stop"}"""))
         assertThrows(RequestIssue::class.java){run(Wire.MESSAGES,"""{"type":"message_delta","delta":{"stop_reason":"max_tokens"}}""")}
+        // A refusal can stop a reply after part of it has streamed. The part is never returned as the letter.
+        val cut=ProviderStream(Wire.MESSAGES)
+        val shown=listOf("""{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}""",
+            """{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Dear friend, the"}}""")
+            .flatMap{listOf("data: "+it,"")}.mapNotNull(cut::line).joinToString("")
+        assertEquals("Dear friend, the",shown)
+        val refused=assertThrows(RequestIssue::class.java){
+            listOf("""{"type":"message_delta","delta":{"stop_reason":"refusal","stop_sequence":null},"usage":{"output_tokens":5}}""",
+                """{"type":"message_stop"}""").flatMap{listOf("data: "+it,"")}.forEach{cut.line(it)}
+            cut.finish()
+        }
+        assertTrue(refused.human,refused.human.contains("declined"))
+        assertThrows(RequestIssue::class.java){
+            ProviderStream(Wire.MESSAGES).consume("""{"type":"message","stop_reason":"refusal","content":[{"type":"text","text":"Dear friend, the"}]}""")
+        }
+        assertEquals("Whole",ProviderStream(Wire.MESSAGES).consume("""{"type":"message","stop_reason":"end_turn","content":[{"type":"text","text":"Whole"}]}"""))
     }
     @Test fun geminiParts(){
         assertEquals("Hello",run(Wire.GEMINI,

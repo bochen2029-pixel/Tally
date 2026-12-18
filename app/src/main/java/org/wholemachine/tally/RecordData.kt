@@ -23,8 +23,12 @@ data class RecordItem(
     val link:String="",val modified:Long=0,val group:String="",val dateOnly:String=""
 ){
     val dayOnly get()=dateOnly.isNotEmpty()
+    // An all-day event ends at the start of the day after its last day. A task has no end.
+    fun lastDay():LocalDate?=runCatching{
+        LocalDate.parse(dateOnly).plusDays(if(end>at)maxOf(1L,Math.round((end-at)/86_400_000.0))-1 else 0L)
+    }.getOrNull()
     fun stamp():String=when{
-        dayOnly->dateOnly
+        dayOnly->lastDay()?.toString()?.takeIf{it>dateOnly}?.let{dateOnly+" to "+it} ?:dateOnly
         at<=0->""
         end<=at -> whenText(at)
         localDate(at).toLocalDate()==localDate(end).toLocalDate()->

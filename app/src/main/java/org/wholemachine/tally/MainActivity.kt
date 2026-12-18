@@ -79,7 +79,8 @@ class MainActivity:ComponentActivity() {
         super.onPause()
     }
     // Leaving from any page, not just chat, brings the lit window up to date (an Agenda change, a removed key).
-    override fun onStop() { vm.stopReading();vm.flush();refreshWidgets(vm.app); super.onStop() }
+    // Turning the phone is not leaving: a reply read aloud keeps playing while the activity is rebuilt around it.
+    override fun onStop() { if(!isChangingConfigurations)vm.stopReading();vm.flush();refreshWidgets(vm.app); super.onStop() }
 }
 
 val Ink @Composable get() = MaterialTheme.colorScheme.onBackground

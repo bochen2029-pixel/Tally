@@ -22,6 +22,14 @@ fun photoOrder(text:String):PhotoOrder? {
     return PhotoOrder(subject)
 }
 
+// The open-chat listener only waits for a wake phrase. Until it hears one the microphone is not
+// busy: typing, Memory and a reply that comes due go on as they do without it.
+fun VoiceState.busy()=mode.isNotEmpty() &&
+    !(mode==VoiceService.PHOTOS && (status.startsWith("Hey Tally") || status=="Starting…"))
+
+// Opening the camera stops a short wait. A letter by post stays planned: a picture is not a new letter.
+fun LetterBook.cameraHoldsReturn()=resting?.pause?.let{it.live && it.move!=Move.LATER}==true
+
 data class FocusCrop(val left:Int,val top:Int,val width:Int,val height:Int,val zoom:Float)
 
 // Calculate in upright image pixels. Fit the subject, including near an edge.

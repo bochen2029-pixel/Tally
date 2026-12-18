@@ -54,11 +54,14 @@ private fun preference(text:String):Pace? {
         .mapNotNull{(r,p)->r.findAll(plain).lastOrNull()?.let{it.range.first to p}}.maxByOrNull{it.first}?.second
 }
 fun chooseStyle(book:LetterBook,base:Frame,mode:LengthMode,spoken:Boolean=false,longMemory:Boolean=false):StyleDecision {
-    val text=base.fresh.trim().takeLast(5000).replace('’','\'')
+    // A letter left quiet goes along with the next one in its own words, but the cue follows the words just written.
+    // A standing preference in it ("from now on…") is sent all the same, so it still gives the directions.
+    val sent=base.fresh.trim().takeLast(5000).replace('’','\'')
+    val text=book.paceWords(base.fresh).trim().takeLast(5000).replace('’','\'')
     fun choose(p:Pace,why:String)=StyleDecision(p,why)
     if(mode==LengthMode.ORIGINAL || base.jpeg!=null || text.isEmpty() || text=="…")
         return choose(Pace.FREE,"No extra guidance.")
-    if(specified.containsMatchIn(text) || preference(text)!=null || text.contains("\u0060\u0060\u0060"))
+    if(specified.containsMatchIn(text) || preference(sent)!=null || text.contains("\u0060\u0060\u0060"))
         return choose(Pace.DIRECT,"The message already gives directions.")
     if(company.containsMatchIn(text))return choose(Pace.LISTEN,"You asked for company or space.")
     if(mode==LengthMode.BRIEF)return choose(Pace.SHORT,"Your default for this profile.")

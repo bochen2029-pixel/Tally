@@ -121,6 +121,6 @@ class GoGrid(val n:Int){
     }
 }
 
-private val goRequest=Regex("""(?i)^(?:(?:hey|hi)[ ,]+(?:tally|tali|talley)[,!. ]+)?(?:tally[, ]+)?(?:please[, ]+)?(?:(?:let'?s|let us|can we|shall we|want to|i want to|i'd like to|could we|would you like to)[ ,]+)?(?:play (?:a (?:game|round) of )?(?:correspondence )?go(?: (?:with me|together|again|now))?|(?:resume|continue|open|show|bring up|pull up) (?:our |my |the )?(?:game of go|go(?: game| board)?))(?:,? please)?[.!?]*$""")
+private val goRequest=Regex("""(?i)^(?:(?:hey|hi)[ ,]+(?:tally|tali|talley)[,!. ]+)?(?:tally[, ]+)?(?:please[, ]+)?(?:(?:let'?s|let us|can we|shall we|want to|i want to|i'd like to|could we|would you like to)[ ,]+)?(?:(?:go[ ,]+)?play (?:a (?:game|round) of )?(?:correspondence )?go(?: (?:with me|together|again|now))?|(?:resume|continue|open|show|bring up|pull up) (?:our |my |the )?(?:game of go|go(?: game| board)?))(?:,? please)?[.!?]*$""")
 fun wantsGo(raw:String)=raw.length in 6..150 && !raw.contains('\n') &&
     goRequest.matches(raw.trim().replace('’','\'').replace(Regex("""\s+""")," "))

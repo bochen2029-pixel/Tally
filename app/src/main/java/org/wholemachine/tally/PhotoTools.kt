@@ -25,7 +25,9 @@ import java.util.Date
                 if(vm.app.allows(Module.CAMERA))Options("Take a photo","Save the full frame on this phone",Icons.Outlined.PhotoCamera){vm.openCamera()}
                 Options("Choose from phone","Attach a picture to your draft",Icons.Outlined.Image){vm.photoMenu=false;pick()}
                 Options("Saved photos","Photos taken in this profile",Icons.Outlined.Collections){vm.photoMenu=false;vm.roll=true}
-                Options("Hands-free photos","Set up voice and automatic close-ups",Icons.Outlined.RecordVoiceOver){vm.photoMenu=false;vm.page=Page.PHOTO_SETUP}
+                // Back from this page lands on Settings, so open it the way Settings is opened:
+                // with this profile's name, prompt and connection, not what an earlier visit left.
+                Options("Hands-free photos","Set up voice and automatic close-ups",Icons.Outlined.RecordVoiceOver){vm.photoMenu=false;vm.toSettings();vm.page=Page.PHOTO_SETUP}
             }},
             confirmButton={TextButton(onClick={vm.photoMenu=false}){Text("Cancel")}})
         vm.camera!=null -> LensCamera(vm,vm.camera!!)

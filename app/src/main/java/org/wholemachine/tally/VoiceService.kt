@@ -42,9 +42,10 @@ class VoiceService: Service() {
         const val QUIET="quiet"
         private const val ID=9108
         private const val CHANNEL="microphone"
+        // Every start comes from the visible app, so a plain start is enough. After startForegroundService, a start
+        // declined below before startForeground ends the whole app, and one is declined while a waiting reply is written.
         fun start(ctx:Context,mode:String) {
-            val i=Intent(ctx,VoiceService::class.java).setAction(mode)
-            if (mode==ONCE || mode==HOT) ctx.startForegroundService(i) else ctx.startService(i)
+            ctx.startService(Intent(ctx,VoiceService::class.java).setAction(mode))
         }
     }
     private fun notification(s:String):Notification {
@@ -109,7 +110,9 @@ class VoiceService: Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        app.voice.value=VoiceState(mode,"Starting…")
+        // The open-chat listener holds nothing up while it loads, so typing goes on (Chat.writable reads "Hey Tally").
+        // It restarts after every exchange and after a reply read aloud, and "Starting…" switched the message box off mid-letter.
+        app.voice.value=VoiceState(mode,if(mode==PHOTOS)"Hey Tally · starting…" else "Starting…")
         task=Thread({runSession()},"TallyVoice").apply{start()}
         return START_NOT_STICKY
     }
@@ -154,10 +157,9 @@ class VoiceService: Service() {
                     app.command.compareAndSet(null,Shortcut(profile=id,browser=inviteBrowser.url))
                     break
                 }
-                if(mode==HOT && app.allows(Module.GO) && wantsGo(text) && app.visibleChat==id){
+                // The board opens, and the words still go to Tally below as a letter like any other (GoTalk.kt).
+                if(mode==HOT && app.allows(Module.GO) && wantsGo(text) && app.visibleChat==id)
                     app.command.compareAndSet(null,Shortcut(profile=id,go=true))
-                    break
-                }
                 val photo=photoOrder(text)
                 if(photo!=null){
                     if(mode==PHOTOS && !app.cameraArmed(id))continue
@@ -351,6 +353,8 @@ class VoiceService: Service() {
         val rec=app.microphone()
         recorder=rec
         val samples=ShortArray(640)
+        // A Finish tapped as the last utterance ended by itself must not end this one on its first frame.
+        endPhrase=false
         try {
             rec.start()
             var segment=if(engine==null) SpeechSegment(false) else null

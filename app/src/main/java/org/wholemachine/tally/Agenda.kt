@@ -73,6 +73,15 @@ fun linkReturn(plan:Plan?,book:LetterBook,memoryAllowed:Boolean):Plan? {
     }
 }
 
+// There is at most one open automatic follow-up per correspondence. A reminder or a to-do the writer asked for in a
+// letter is still saved while one is open.
+fun secondFollowUp(p:Plan,agenda:List<Plan>)=p.origin=="model" && p.mode=="wake" && agenda.any{it.state=="open" && it.mode=="wake"}
+
+// A Write first letter goes on the tape between turns only, by the rule an errand's letter follows (errandMayFollow).
+// It waits while a reply is being written, has failed or is still to come, while parts wait to be sent, and while a
+// paused return keeps its Answer now: a letter landing on that one would leave it unanswered for good.
+fun LetterBook.openToALetter()=pending==null && queued.isEmpty() && resting?.let{errandMayFollow("ask",it.pause)}!=false
+
 fun followUp(book:LetterBook,p:Plan,now:Long,allowMemory:Boolean=false):Frame {
     val note=buildJsonObject {
         put("topic",p.topic)

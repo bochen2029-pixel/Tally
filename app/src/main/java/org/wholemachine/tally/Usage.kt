@@ -57,6 +57,14 @@ fun usageService(host:String,path:String):Pair<String,Boolean>{
         h=="api.anthropic.com"->"Anthropic" to true
         h=="generativelanguage.googleapis.com"->"Gemini" to true
         h=="api.x.ai"->"Grok" to true
+        h=="openrouter.ai"->"OpenRouter" to true
+        h=="api.groq.com"->"Groq" to true
+        h=="api.mistral.ai"->"Mistral" to true
+        h=="api.together.ai"->"Together AI" to true
+        h=="api.perplexity.ai"->"Perplexity" to true
+        h=="api.fireworks.ai"->"Fireworks AI" to true
+        h=="api.cerebras.ai"->"Cerebras" to true
+        h=="router.huggingface.co"->"Hugging Face" to true
         under("openai.azure.com","services.ai.azure.com","cognitiveservices.azure.com")->"Azure OpenAI" to true
         h=="api.typesafe.ai"->"JEV" to false
         h=="api.deepgram.com" && path.startsWith("/v1/listen")->"Deepgram listen" to false
@@ -71,7 +79,8 @@ fun usageService(host:String,path:String):Pair<String,Boolean>{
 
 // A structured background call carries one of these markers. Inside a quoted letter the
 // same words are escaped, so the quote before the colon or brace never matches there.
-private val decisionMarks=listOf("\"response_format\":","\"json_object\"","\"responseMimeType\":","\"text\":{\"format\"").map{it.encodeUtf8()}
+// Letters always stream; a decision to one of the hosts in Hosts.kt arrives whole ("stream":false).
+private val decisionMarks=listOf("\"response_format\":","\"json_object\"","\"responseMimeType\":","\"text\":{\"format\"","\"stream\":false").map{it.encodeUtf8()}
 private const val PEEK_LIMIT=128L*1024L
 
 // Ordinary streamed replies are letters. A body is copied only when it can be written

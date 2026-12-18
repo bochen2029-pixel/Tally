@@ -49,6 +49,19 @@ class ChatTextTests {
         assertTrue(f.body().contains(words))
         assertEquals("and — this",f.fresh)
     }
+    // A dash against a quotation mark used to leave a comma inside an opening quote (“, and) or close up a
+    // straight quote that opens the next words (phrase"home).
+    @Test fun aDashBesideAQuoteKeepsTheQuoteReadable(){
+        assertEquals("“and that was that,” she said.",clean.forReader("“—and that was that,” she said."))
+        assertEquals("He said \"and that was that.\"",clean.forReader("He said \"—and that was that.\""))
+        assertEquals("That old phrase, \"home is where\", came back.",clean.forReader("That old phrase—\"home is where\"—came back."))
+        // A closing quote still stays against its word, and curly quotes read as before.
+        assertEquals("“I thought” she said.",clean.forReader("“I thought—” she said."))
+        assertEquals("\"I thought\" she said.",clean.forReader("\"I thought—\" she said."))
+        assertEquals("\"I thought\", and then nothing.",clean.forReader("\"I thought\"—and then nothing."))
+        assertEquals("He paused, “not yet.”",clean.forReader("He paused—“not yet.”"))
+        assertEquals("One word (enough) and no more.",clean.forReader("One word (—enough) and no more."))
+    }
     @Test fun emphasisIsLocalAndCodeRemainsLiteral(){
         val r=ReplySettings()
         val source="*done*. **Very** good. ***Yes!***"

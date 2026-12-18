@@ -19,6 +19,33 @@ class FocusTests {
             assertNull(line,photoOrder(line))
         }
     }
+    // With "Listen when chat opens" on, the microphone is held all the time the chat is open. Waiting
+    // for the wake phrase must not close the message box, Memory or a reply that comes due.
+    @Test fun waitingForTheWakePhraseIsNotABusyMicrophone(){
+        assertFalse(VoiceState().busy())
+        for(idle in listOf("Starting…","Hey Tally · photos only","Hey Tally · photos and recall","Hey Tally · meeting invitations and photos"))
+            assertFalse(idle,VoiceState(VoiceService.PHOTOS,idle).busy())
+        for(heard in listOf("Listening to you…","Finishing the transcript…","Listening for a meeting brief…","Checking the turn…","Waiting for a reply…"))
+            assertTrue(heard,VoiceState(VoiceService.PHOTOS,heard,heard=="Listening to you…").busy())
+        // The ear and dictation are sessions the writer started. They hold the microphone throughout.
+        assertTrue(VoiceState(VoiceService.HOT,"Starting…").busy())
+        assertTrue(VoiceState(VoiceService.HOT,"Listening for Hey Tally or Hi Tally").busy())
+        assertTrue(VoiceState(VoiceService.ONCE,"Dictating · tap to finish",true).busy())
+    }
+    // Taking a picture is not a new letter. It may end a short wait, never a letter by post.
+    @Test fun theCameraLeavesALetterByPostPlanned(){
+        val now=1_800_000_000_000L
+        fun book(p:Pause?)=LetterBook("b","prompt",listOf(Exchange("a","Hello","Hi"),Exchange("w","A long letter.",pause=p)),0,listOf("prompt"))
+        val post=Pause(Move.LATER,Basis.LETTER,now,now+4*3_600_000L)
+        val wait=Pause(Move.WAIT,Basis.MORE,now,now+30_000)
+        assertTrue(book(post).resting?.pause?.live==true)
+        assertFalse(book(post).cameraHoldsReturn())
+        assertTrue(book(wait).cameraHoldsReturn())
+        // Nothing is waiting to come back: a paused return, a quiet ending, an ordinary open exchange.
+        assertFalse(book(wait.copy(state=PauseState.HELD)).cameraHoldsReturn())
+        assertFalse(book(Pause(Move.QUIET,Basis.CLOSING,now)).cameraHoldsReturn())
+        assertFalse(book(null).cameraHoldsReturn())
+    }
     @Test fun lampAndVerySmallMatch(){
         val lamp=Region(102/562f,224/750f,208/562f,396/750f)
         val crop=closeUp(lamp,3000,4000,1080,1850)

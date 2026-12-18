@@ -1,4 +1,6 @@
 package org.wholemachine.tally
+import okhttp3.*
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.*
 import org.junit.Test
 class KernelTests {
@@ -29,6 +31,32 @@ class KernelTests {
         assertFalse(canSharePassage("Bearer fake"))
         assertFalse(canSharePassage("x".repeat(6001)))
         assertFalse(canSharePassage("api key"))
+    }
+    // A key Kernel rejects makes no browser. The page then releases the reservation instead of waiting on a
+    // delete that the same key can never confirm, which had left the session "open" and the key unremovable.
+    @Test fun aRefusedCreateLeavesNothingToClose(){
+        fun api(code:Int)=KernelApi(OkHttpClient.Builder().addInterceptor{chain->
+            val r=chain.request()
+            assertEquals("api.onkernel.com",r.url.host)
+            Response.Builder().request(r).protocol(Protocol.HTTP_1_1).code(code).message("fixture")
+                .body("""{"code":"fixture"}""".toResponseBody(null)).build()
+        }.build(),"test-browser")
+        val site=kernelSite("https://example.org/shop")!!
+        val lease=BrowserLease("a",until=System.currentTimeMillis()+60000)
+        for(code in listOf(401,403,402,429)){
+            val kernel=api(code)
+            assertFalse(kernel.refused)
+            assertThrows(RequestIssue::class.java){kernel.create(lease,site,listOf("example.org"))}
+            assertTrue(code.toString(),kernel.refused)
+        }
+        // An outage may still have made a browser, and a refused delete or view says nothing about the create.
+        val down=api(503)
+        assertThrows(RequestIssue::class.java){down.create(lease,site,listOf("example.org"))}
+        assertFalse(down.refused)
+        val later=api(401)
+        assertThrows(RequestIssue::class.java){later.delete(lease)}
+        assertThrows(RequestIssue::class.java){later.view(lease,false)}
+        assertFalse(later.refused)
     }
     @Test fun manualQuoteOnly(){
         val clip=BrowserQuote("a",ModelRoute(),"example.org","The shop closes at midnight.")

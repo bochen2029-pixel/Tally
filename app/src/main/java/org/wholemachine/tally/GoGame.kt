@@ -94,7 +94,7 @@ fun goChoice(game:GoGame,raw:String):GoOrder{
     }catch(_:Exception){throw RequestIssue("That reply didn’t contain a legal move. The board hasn’t changed.")}
 }
 
-fun goFrame(game:GoGame,prompt:String):Frame{
+fun goFrame(game:GoGame,prompt:String,talk:List<Exchange> = emptyList()):Frame{
     val b=game.grid
     val instructions="""You are playing correspondence Go as a side game with your correspondent. Stay in your established voice.
 You play ${stoneName(b.side)}. The rules are Chinese area, komi 6.5 to White, no suicide and positional superko.
@@ -118,6 +118,7 @@ Choose minutes as the delivery delay you want for THIS move, from 0 (right now) 
         game.moves.takeLast(16).forEachIndexed{i,m->
             if(m.note.isNotBlank())appendLine(stoneName(sideOf(game.moves.size-minOf(16,game.moves.size)+i))+" "+vertex(m.point,b.n)+" "+JsonPrimitive(m.note))
         }
+        append(goExcerpt(talk)) // the last three exchanges, so the note and the delay fit what was just said (GoTalk.kt)
     }
     return Frame(prompt+"\n\n"+instructions,emptyList(),state,0,limit=1500,jsonOnly=true)
 }

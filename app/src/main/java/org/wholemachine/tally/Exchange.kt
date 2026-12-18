@@ -34,7 +34,7 @@ data class LetterBook(val id: String, val prompt: String, val letters: List<Exch
 data class Frame(val prompt: String, val pairs: List<Exchange>, val fresh: String, val omitted: Int,
                  val jpeg: String? = null, val limit: Int = 8192, val jsonOnly: Boolean = false,
                  val recalled:List<Recall> = emptyList(),val archiveNote:String="",val recordingRefs:String="",val webRefs:String="",
-                 val webInstruction:String="",val dateline:String="") {
+                 val webInstruction:String="",val dateline:String="",val board:BoardView?=null) {
     fun body(): String = buildJsonObject {
         put("model", MODEL)
         put("stream", true)
@@ -174,8 +174,9 @@ class AnswerStream {
         val delta = choice["delta"] as? JsonObject ?: choice["message"] as? JsonObject
         val reason = (choice["finish_reason"] as? JsonPrimitive)?.contentOrNull
         if (!reason.isNullOrBlank()) {
-            if (reason == "length") throw RequestIssue("The reply reached its limit. Try a shorter request.")
-            if (reason != "stop") throw RequestIssue("The provider stopped before sending a complete text reply.")
+            // Mistral says model_length at the context limit. Together AI ends a reply with eos.
+            if (reason == "length" || reason == "model_length") throw RequestIssue("The reply reached its limit. Try a shorter request.")
+            if (reason !in setOf("stop","eos","eos_token","end_turn","stop_sequence")) throw RequestIssue("The provider stopped before sending a complete text reply.")
             finished = true
         }
         val content = (delta?.get("content") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull

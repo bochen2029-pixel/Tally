@@ -49,7 +49,8 @@ fun turnPath(book:LetterBook,text:String,enabled:Boolean=true,photo:Boolean=fals
     // A long letter or an invitation to take time may still be weighed for a later reply.
     if((!later || !book.considered(text)) && (text.length>3200 || privateText(text) || '?' in t || '？' in t || direct.containsMatchIn(t) ||
         t.contains("answer now",true) || t.contains("reply now",true)))return TurnPath.NORMAL
-    val preceding=book.letters.dropLastWhile{it.canResume || it.abandoned}.asReversed()
+    // A letter set aside between them carries nothing and answers nothing: both still wait for the next text.
+    val preceding=book.letters.filterNot{it.abandoned}.dropLastWhile{it.canResume}.asReversed()
     if(preceding.takeWhile{it.unanswered}.size>=2)return TurnPath.NORMAL
     return TurnPath.ASK
 }
@@ -142,4 +143,18 @@ fun LetterBook.inSequence(history:List<Exchange>,fresh:String,carryToNew:Boolean
         }
     }
     return combined to if(carryToNew)attach(fresh,versions.size) else fresh
+}
+
+/** The words that set the pace of a reply (ReplyStyle.kt): what was just written, with an unfinished thought
+ * that goes along. A letter left quiet closed its exchange, so it and anything before it are left out. */
+fun LetterBook.paceWords(sent:String):String {
+    if(letters.none{it.unanswered})return sent
+    val along=visibleHistory().filterNot{it.abandoned || it.canResume}.takeLastWhile{it.unanswered}
+        .filter{it.pause?.basis!=Basis.REQUEST}.takeLast(2)
+    for(n in along.size downTo 1){
+        val went=along.takeLast(n)
+        if(!sent.startsWith(went.joinToString(""){it.user+"\n\n"}))continue
+        return sent.removePrefix(went.take(went.indexOfLast{it.pause?.move==Move.QUIET}+1).joinToString(""){it.user+"\n\n"})
+    }
+    return sent
 }

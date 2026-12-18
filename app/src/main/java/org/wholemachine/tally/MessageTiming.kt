@@ -20,6 +20,15 @@ fun List<String>.withDraft(draft:String):List<String> =
 fun List<String>.fits(draft:String=""):Boolean =
     sumOf{it.length}+draft.length+2*(size-1).coerceAtLeast(0)+(if(isNotEmpty() && draft.isNotEmpty())2 else 0)<=MAX_LETTER
 
+// Edit message puts a failed letter back in the box. Answer now keeps the draft that was there, so after a failed
+// answer the box holds both: the letter first, as it would have gone along with the draft.
+fun setAsideDraft(letter:String,kept:String):String = when {
+    kept.isBlank() -> letter
+    letter.isBlank() -> kept
+    listOf(letter).fits(kept) -> listOf(letter).withDraft(kept).asLetter()
+    else -> letter
+}
+
 fun storeParts(parts:List<String>):String {
     require(parts.size in 1..MAX_PARTS && parts.all{it.isNotBlank()} && parts.fits())
     return JsonArray(parts.map{JsonPrimitive(it)}).toString()

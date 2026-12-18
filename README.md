@@ -2,9 +2,9 @@
 
 **Write to an AI today, pick up the conversation tomorrow, and see which earlier letters came back.** Tally keeps each correspondence in SQLite on your Android phone. You choose the voice, decide what stays in context and can look at the exact text before you send it.
 
-**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.12.2/Tally-0.12.2.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.12.2/Tally-0.12.2.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.12.2)
+**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.12.3/Tally-0.12.3.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.12.3/Tally-0.12.3.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.12.3)
 
-Android 8 or newer · Version 0.12.2 · MIT-licensed source
+Android 8 or newer · Version 0.12.3 · MIT-licensed source
 
 | A voice of your own | A remembered detail | Room for quiet |
 | :---: | :---: | :---: |
@@ -20,6 +20,12 @@ Android 8 or newer · Version 0.12.2 · MIT-licensed source
 </details>
 
 *Screenshots from the Android emulator use fictional conversations and simulated provider replies.*
+
+## New in 0.12.3
+
+**Go and the conversation are one.** While a game is open, every letter carries the board, so Tally knows the game whenever you write. “Let’s play Go” opens the board and still reaches her as a letter, you can write to her under the board while you play, and she sees a small picture of the board whenever the position has changed.
+
+**Every common AI provider from a pasted key.** OpenRouter, Groq, Mistral, Together AI, Perplexity, Fireworks AI, Cerebras and Hugging Face join the others. Tally recognizes the provider from the key’s format and sets it up with one confirmation. About seventy fixes from a functional review of the core come with them. The [release notes](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.12.3) list every change.
 
 ## New in 0.12.2
 
@@ -120,7 +126,7 @@ The [illustrated phone guide](docs/Tally-Phone-Guide.pdf) covers providers and w
 
 ## Start on your phone
 
-1. Download **Tally-0.12.2.apk** or extract it from **Tally-0.12.2.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
+1. Download **Tally-0.12.3.apk** or extract it from **Tally-0.12.3.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
 2. Open the APK in Downloads. If Android asks, allow installation from that source and turn the permission off again afterward.
 3. Bring your own AI provider key. [Refuseless](https://docs.refuseless.com/quickstart) is the default. Tally connects directly from the phone using your account and credit. No personal VM, VPN or relay is required.
 
@@ -134,10 +140,12 @@ Prefer fewer dashes? Turn on **Settings → Reply style → Remove em dashes**, 
 
 Tally keeps its original Refuseless default, `deepseek-v4.1-flash-abliterated-fast`. Upgrading preserves your saved connection. Use your own key for each service. No key ships with the app.
 
-1. Paste a key under **AI provider key**. A recognizable prefix suggests a provider locally. If several providers could issue a key like yours, tap the green row and choose the destination. A suggested provider still needs a valid key.
-2. Check the provider and endpoint. **List models → List now** asks that service for its catalog without sending your conversation. Choose an available chat model or type its ID. A listing does not guarantee access to a specific model or feature.
-3. Select **Use this provider**, then **Begin** or **Save changes**. The selection applies to every profile, including future automated requests. You can switch back to a saved provider. If a request fails, Tally never retries it at a different provider.
+1. Paste a key under **AI provider key**. Tally reads its prefix on the phone and shows the provider as **Detected**. Keys from OpenRouter, Groq, Together AI, Perplexity, Fireworks AI, Cerebras, Hugging Face, OpenAI, Anthropic, Gemini, Grok and Refuseless are recognized. Several services issue keys that start with a plain `sk-` or have no prefix at all, such as DeepSeek or Mistral. Tally doesn’t guess: it lists the few that fit, and you tap the one that issued your key.
+2. Tap **Begin** or **Save changes**. Tally asks once: **Save connection**. That one confirmation sends the key alone to the provider’s model list, keeps Tally’s suggested model if your key can use it, or else a general chat model from the list, and sets effort to Auto. A short note names the model. If the list doesn’t come, Tally keeps the suggestion and says it couldn’t confirm it. Either way you can change the model later under the green row. A Refuseless key keeps its default model without a check.
+3. To choose yourself, tap the green row instead. **List models → List now** asks that service for its catalog without sending your conversation. Choose an available chat model or type its ID, then **Use this provider**. A model you choose there is kept as it is. A listing does not guarantee access to a specific model or feature. The selection applies to every profile, including future automated requests. You can switch back to a saved provider. If a request fails, Tally never retries it at a different provider.
 4. **Auto** uses provider defaults for normal conversation. Selected models offer fixed reasoning levels. Short structured decisions may request lower effort. Account access, structured output, context length, streaming and image support vary. A high reasoning level can increase both latency and cost.
+
+A sign-in token is not an API key. Tally says so as soon as you paste one, such as a Claude or ChatGPT sign-in, a Google sign-in (`ya29.`), a GitHub token or an admin key, names where to create an API key, and won’t save it.
 
 | Provider | Connection |
 | --- | --- |
@@ -145,19 +153,30 @@ Tally keeps its original Refuseless default, `deepseek-v4.1-flash-abliterated-fa
 | OpenAI and Grok | Responses API |
 | Anthropic | Messages API |
 | Gemini | Google’s native streaming API |
+| OpenRouter | Chat Completions at openrouter.ai. Offers reasoning levels Low, Medium and High. |
+| Groq, Mistral, Together AI, Cerebras | Chat Completions at each service |
+| Perplexity | Chat Completions through Perplexity’s Orchestrator API. It writes from the model alone, without Perplexity’s web search. |
+| Fireworks AI | Chat Completions; the list shows its serverless models |
+| Hugging Face | Inference Providers with a Hugging Face access token that may call Inference Providers |
 | Azure OpenAI | Azure resource URL, API key and deployment name |
 | Other | A trusted HTTPS API base, model ID and the matching Chat Completions, Responses or Messages format |
+
+**What leaves the phone.** Recognizing a key happens on the phone. The one confirmation sends the key, and nothing else, to that provider’s model list. Letters then go to the provider you chose with your prompt, the selected conversation and any photo, as with every provider. Photos need a model that reads images. Tally asks the newer services for short decisions such as timing as one JSON object; where a service has no JSON mode, the request says so in words. Each counts on **Usage** under the service’s name.
 
 One encrypted connection per provider is kept on this phone, shared by profiles. **Other** holds one custom connection. A saved key stays tied to its destination and format. To remove a single connection, tap the provider row and choose its removal action. **Remove all provider keys** clears chat and DeepSeek web credentials, preserving letters and separate voice and JEV keys.
 
 ## Correspondence Go
 
-Type **let’s play Go** in chat or say **Hey Tally, let’s play Go** in general hands-free mode. You can also open **Library → Correspondence Go**. Opening the board is local. One current game belongs to each profile. The conversation and board have separate histories.
+Type **let’s play Go** in chat or say **Hey Tally, let’s play Go** in hands-free mode. The board opens, and your words still go to Tally as an ordinary letter, so she can answer them. Without a chat key, or while parts of a letter are waiting, the board opens and your words stay in the message box. You can also open **Library → Correspondence Go**, or tap the **Go** row above the message box while a game is open. It says whose move it is, or when Tally’s move arrives. One current game belongs to each profile. The game and the conversation are one story: Tally knows the game in every letter.
 
 - Choose 9 × 9 for a short game, 13 × 13 or the full 19 × 19. Black plays first. Choose White to let Tally open.
 - Tap an empty intersection and confirm the coordinate. Tap the preview again to clear it. Zoom in and drag for a closer look. Coordinates skip I. Add a short note before you play or pass.
-- Tally gets the active profile prompt, board, move history and recent game notes through the selected chat provider. The phone supplies legal points and group liberties. The model chooses its own move, note and delay in one call. It can play immediately or choose any time up to **72 hours** from the start of its turn. Pending replies stay out of replay and SGF. The app can request a move in the background. Each request can cost credit.
-- Allow notifications for your turn. Android can delay work or alerts. Check the board for a retry if a request failed or the provider changed. A retry costs another call and keeps the original deadline. If no valid reply is ready by the deadline, Tally loses on time. Your turns are untimed. Turning off **Correspondence Go** in Circuit breakers stops new requests and leaves the clock running.
+- **Talk while you play.** Under the board are your latest letters with Tally and a message box. A letter written there is the same as one written in chat: the same tape, the same reply, streaming as it arrives. The arrow shows more of the conversation or folds it away; folded, it shows the last lines of her latest reply. Notes left with stones appear among the letters, where they were played. Playing a stone never waits for a reply, and a reply never waits for a stone. **Back to chat** still opens the whole conversation.
+- **Tally follows the game.** While a game is open, every letter carries a short note for Tally: the board as text, captures, the last twelve moves, recent move notes and whose move it is. If she has already chosen her next move, the note tells her which one and when it will be played. She may mention it or keep it to herself, but she can’t change it. Typed and hands-free letters, delayed replies, letters by post and Write first letters all carry it. Stones are placed on the board only: a move named in a letter is just talk. Her own moves see your last three exchanges, so her notes and timing fit the conversation.
+- **Tally sees the board.** When the position has changed since she last saw it, the letter also carries a small picture of the board, drawn on the phone from the game record, never a screenshot: at the start, then at most once per position. Nothing appears in your message box and nothing asks to be confirmed. A photo of your own goes first, and the board waits for your next letter. Your letter then shows **Tally saw the board · move 12**. Tap it to see that position again. Earlier letters never send their picture again. If your provider or model refuses pictures, Tally sends that letter once more without it, shows no error, and sends no more pictures on that connection. Switch **Show Tally the board** off and on to let it try again.
+- **Switches.** The new-game screen and the sliders above the letters on the board hold **Tally follows the game in chat** and **Show Tally the board** for this profile. Both start on. While a game is open they add the note and, now and then, the picture to the input your provider bills for each letter. The only extra request is that single retry when a picture is refused.
+- For her moves, Tally gets the active profile prompt, board, move history, recent game notes and your last three exchanges through the selected chat provider. The phone supplies legal points and group liberties. The model chooses its own move, note and delay in one call. It can play immediately or choose any time up to **72 hours** from the start of its turn. Pending replies stay out of replay and SGF, and the board says about when one arrives. The app can request a move in the background. Each request can cost credit. Quiet hours and the daily budget can hold a move requested while Tally isn’t on screen, but never within 6 hours of the deadline.
+- Allow notifications for your turn. Android can delay work or alerts. With the board open, Tally is asked within seconds unless the move is held or the phone is offline. Check the board for a retry if a request failed or the provider changed. A retry costs another call and keeps the original deadline. If no valid reply is ready by the deadline, Tally loses on time. Your turns are untimed. Turning off **Correspondence Go** in Circuit breakers stops new requests and leaves the clock running.
 - Surround opposing groups to capture them. No suicide or repeated board positions. After two passes, mark dead groups and choose **Accept count** or **Resume play**. Chinese area counts live stones and surrounded empty points. White adds 6.5. The app leaves disputed groups to you. The three dots let you take back a turn, including its reply, or resign.
 - Tap **#** for numbers or the curved arrow for replay. The history clock lists earlier games. Use **Save SGF** to export moves and public move notes, or **Open SGF for review** to replay locally. The reader accepts one UTF-8 line of play, up to 300 KB and 1,200 moves, on one of the three board sizes with 6.5 komi. It rejects handicaps, setup stones and branches. Imported games never initiate a model call. Export is a simplified game record, so keep your original file.
 
@@ -308,7 +327,7 @@ To see recall at work, select **Last 4**, mention a lantern garden, exchange fou
 | Local recording | **Meetings → MP3** saves a private recording on the device. Captions send room audio to Deepgram. Prompter adds a brief and selected transcript passages for your AI provider, with optional text checks by JEV. |
 | Agenda | Ordinary to-dos and dated reminders are local. **Write first** permits additional paid planning and check-in requests. Android may delay scheduled work. |
 | Meeting invitations and Join | Your AI provider interprets a spoken or typed brief. For an authorized room, JEV checks a proposed sentence against recent lines and Deepgram synthesizes speech. |
-| Correspondence Go | The active provider receives the profile prompt, board, moves and recent notes. Each turn can trigger a paid request. |
+| Correspondence Go | For Tally’s moves, the active provider receives the profile prompt, board, moves, recent notes and your last three exchanges. Each turn can trigger a paid request. While a game is open, each letter also carries a short note on the game and, at most once per position, a small picture of the board. |
 | Kernel | Optional cloud browser sessions use your own API key. The site name and the passage you review can go to your chat provider after approval. |
 | Connected records | Composio handles account links and manual Google reads. Only the records you choose go to the chat provider with the normal chat context. |
 | Recording recall | Optional excerpts from this profile go to your AI provider with relevant questions. Local keyword searches and MP3 replay stay on the phone. |
@@ -383,12 +402,13 @@ The [app sources](app/src/main/java/org/wholemachine/tally) are Kotlin and Jetpa
 
 - `Invitation`, `InvitationReader`, `MeetingOptions` and `ChangeBrief` interpret owner requests. `Listener` and `RoomFloor` check current speech, time and authorization.
 
-- `Providers`, `ModelDirectory` and `ProviderWire` bind the chosen key, destination, model and protocol. `WebLookup` and `WebPanel` work with `WebRequests` and `WebDecision` to manage explicit and optional automatic lookups through [DeepSeek Search and Fetch](https://api-docs.deepseek.com/guides/search/).
+- `Providers`, `ModelDirectory` and `ProviderWire` bind the chosen key, destination, model and protocol. `Hosts` adds the Chat Completions services recognized from a pasted key, each with its documentation source and the conservative request it accepts. `WebLookup` and `WebPanel` work with `WebRequests` and `WebDecision` to manage explicit and optional automatic lookups through [DeepSeek Search and Fetch](https://api-docs.deepseek.com/guides/search/).
 
 - `ConnectedReader` checks [active Composio accounts](https://docs.composio.dev/reference/api-reference/connected-accounts/getConnectedAccounts) for this user and pins the account on each [tool execution](https://docs.composio.dev/reference/api-reference/tools/postToolsExecuteByToolSlug). Three allowed actions read [Gmail](https://docs.composio.dev/toolkits/gmail), [Calendar](https://docs.composio.dev/toolkits/googlecalendar) and [Tasks](https://docs.composio.dev/toolkits/googletasks). Each refresh uses a fixed tool and argument set. The model cannot provide a tool name or an endpoint.
 - `RecordCache` adds three tables in schema 3 without rewriting the tape. `RecordSearch` combines this bounded snapshot with Agenda. `RecordsDialog` shows what will accompany a question, then checks the content against the local snapshot again before sending. The source receipt uses fingerprints so clearing a source does not leave duplicate excerpts on the tape.
 
 - `GoRules`, `GoGame`, `Goban` and `GoSgf` implement the local referee, independent persona turn, native Compose board and [SGF game record](https://www.red-bean.com/sgf/go.html). The game table is additive in schema 4. `GoStore` checks the game revision before accepting a move and uses [WorkManager](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work) to deliver a pending reply. The player needs no separate Go engine or server.
+- `GoTalk`, `GoSight` and `GoTalkUi` make the game part of the correspondence: while a game is open, every letter’s request carries a note on the board and, at most once per position, a small picture drawn on the phone from the game record, and the Go page shows the letters. Nothing new goes on the tape.
 - `KernelBrowser` uses [Kernel’s API](https://api.onkernel.com/spec.json) for a named temporary session, fixed page reader, scoped [live view](https://www.kernel.sh/docs/browsers/live-view) and deletion. `KernelPage` holds only a temporary preview. [1Password’s Android autofill](https://support.1password.com/android-autofill/) is not integrated with the remote viewer.
 
 - `Dateline` gives a letter written two hours or a day after the last reply a dated first line. `ReplyReviewer.deliver` adds it to the request only; it is never saved. `ByPost` lets the Room for quiet decision answer a long or reflective letter 1 to 12 hours later through `Delayed` and its worker.

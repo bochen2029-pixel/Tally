@@ -112,7 +112,8 @@ internal fun hoshi(n:Int,x:Int,y:Int):Boolean{
                 drawRect(q,originMark,Size(a,a))
                 drawRect(ink,originMark,Size(a,a),style=Stroke(d*.035f))
             }
-            if(p in dead){
+            // Replay shows earlier positions, where a group marked dead at the count may not be on the board yet.
+            if(p in dead && stone){
                 val v=d*.27f
                 for(j in listOf(-1,1))drawLine(Color(0xFFE56239),loc-Offset(v,v*j),loc+Offset(v,v*j),d*.085f)
             }

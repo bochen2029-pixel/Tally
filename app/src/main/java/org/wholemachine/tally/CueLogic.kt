@@ -118,7 +118,10 @@ fun parseCue(raw:String,b:Brief,lines:List<Moment>,lastCue:String?,room:Boolean=
     require(text.isNotBlank() && text.length<=220 && text.split(" ").size<=29)
     val ref=result["source"]?.jsonPrimitive?.longOrNull
     val line=lines.firstOrNull{it.seq==ref && it.kind=="line"} ?:error("Unknown source")
-    if((room && settled(lines.last().text)) || !supportedRemark(text,lines))return null
+    // A figure from the listener's own brief is an approved fact for a private cue, not an invented one.
+    // A remark for the room keeps to what was said.
+    val known=if(room)lines else lines+Moment(0,0,"brief",b.notes+"\n"+b.focus+"\n"+b.plan.instruction)
+    if((room && settled(lines.last().text)) || !supportedRemark(text,known))return null
     val topic=(result["topic"]?.jsonPrimitive?.intOrNull ?:0).takeIf {it in 1..watchList(b).size} ?: 0
     if(b.plan.scope==FocusPolicy.STRICT && topic==0)return null
     if(room && (text.split(" ").size>22 || line.seq!=lines.lastOrNull()?.seq))return null

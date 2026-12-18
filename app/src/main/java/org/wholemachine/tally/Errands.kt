@@ -194,7 +194,7 @@ private fun openable(s:ErrandSource):String?=if(s.web)publicLink(s.link)?.takeIf
     val access=app.webAccess(book.id)
     val webKey=vm.latest?.routes?.saved?.any{it.host==ModelHost.DEEPSEEK}==true
     val provider=vm.latest?.routes?.active?.host?.label ?:"your AI provider"
-    val blocked=when{
+    val blocked=checkWithheld(book,e.id) ?: when{
         !usesWeb -> if(app.allows(Module.RECORDS))null else "My records is off in Circuit breakers."
         intent==null -> "This reply’s web request can’t be repeated as written."
         intent.fetch && !access.fetch -> "Read a page is off for this profile. Turn it on in Web access first."

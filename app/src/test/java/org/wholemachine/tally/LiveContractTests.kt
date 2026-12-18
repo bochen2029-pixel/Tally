@@ -11,20 +11,24 @@ import org.junit.Test
 import java.util.concurrent.TimeUnit
 
 /** Contract checks against the real services, driven through Tally's own request builders and parsers.
- * Each test reads its key from the environment and is skipped without it, so the normal suite stays offline.
- * Run one at a time with the keys exported (REFUSELESS_API_KEY, DEEPSEEK_API_KEY, OPENAI_API_KEY, JEV_API_KEY), for example
- * `./gradlew --no-daemon --offline :app:testDebugUnitTest --rerun --tests org.wholemachine.tally.LiveContractTests.jevChoice`.
+ * Each test runs only with TALLY_LIVE=1 and its key in the environment, and is skipped otherwise, so the normal suite stays
+ * offline even on a machine where a key such as OPENAI_API_KEY or CEREBRAS_API_KEY is set for other tools.
+ * Run one at a time with TALLY_LIVE=1 and the keys exported (REFUSELESS_API_KEY, DEEPSEEK_API_KEY, OPENAI_API_KEY, JEV_API_KEY,
+ * and for the hosts added in 0.13 OPENROUTER_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY, TOGETHER_API_KEY, PERPLEXITY_API_KEY,
+ * FIREWORKS_API_KEY, CEREBRAS_API_KEY, HF_TOKEN), for example
+ * `TALLY_LIVE=1 ./gradlew --no-daemon --offline :app:testDebugUnitTest --rerun --tests org.wholemachine.tally.LiveContractTests.jevChoice`.
  * Each test makes one or two small paid calls. Output goes to the test report (system-out). A key is never printed:
  * failures show the HTTP status and a redacted body. */
 class LiveContractTests {
     private val secrets=mutableListOf<String>()
     private fun key(name:String):String{
+        assumeTrue("TALLY_LIVE is not 1",System.getenv("TALLY_LIVE")=="1")
         val v=System.getenv(name)?.trim().orEmpty()
         assumeTrue("$name is not set",v.isNotEmpty())
         secrets+=v
         return v
     }
-    private val masks=Regex("""(?i)(?:sk-|abl_|xai-|AIza|Bearer\s+)[\w*.-]{6,}""")
+    private val masks=Regex("""(?i)(?:sk-|abl_|xai-|AIza|gsk_|tgp_v1_|pplx-|fw_|csk-|hf_|Bearer\s+)[\w*.-]{6,}""")
     private fun clean(s:String)=masks.replace(secrets.fold(s){t,k->t.replace(k,"[key]")},"[key]")
     private fun say(s:String)=println("LIVE "+clean(s))
 
@@ -84,7 +88,8 @@ class LiveContractTests {
         val directory=ModelDirectory(http)
         val ids=directory.list(account)
         say(account.route.host.label+" lists "+ids.size+" chat models: "+ids.joinToString(" "))
-        val rows=(Json.parseToJsonElement(seen.last().body).jsonObject.let{it["data"] ?:it["models"]} as? JsonArray).orEmpty()
+        val root=Json.parseToJsonElement(seen.last().body)
+        val rows=(root as? JsonArray ?:((root as? JsonObject)?.let{it["data"] ?:it["models"]} as? JsonArray)).orEmpty()
         say("first listed row: "+rows.firstOrNull())
         return ids to directory.effortOptions
     }
@@ -155,6 +160,27 @@ class LiveContractTests {
         say("effort $top: "+(result.exceptionOrNull()?.message ?:"completed"))
         assertEquals(200,seen.last().code)
     }
+
+    // The hosts added in 0.13, as a pasted key sets them up: one listing picks the model, then a streamed letter and a
+    // whole JSON decision. Listing is free; the letter and the decision are two small paid calls.
+    private fun pasted(host:ModelHost,env:String){
+        val k=key(env)
+        val (ids,_)=models(ChatAccount(ModelRoute(host),k))
+        val model=chooseModel(host,ids,host.suggested)
+        say(host.label+" suggestion "+host.suggested+(if(host.suggested in ids)" is listed" else " is NOT listed")+"; chosen: "+model)
+        assertNotNull(model)
+        val account=ChatAccount(ModelRoute(host,model!!),k)
+        stream(account)
+        timing(account)
+    }
+    @Test fun openrouterPasted()=pasted(ModelHost.OPENROUTER,"OPENROUTER_API_KEY")
+    @Test fun groqPasted()=pasted(ModelHost.GROQ,"GROQ_API_KEY")
+    @Test fun mistralPasted()=pasted(ModelHost.MISTRAL,"MISTRAL_API_KEY")
+    @Test fun togetherPasted()=pasted(ModelHost.TOGETHER,"TOGETHER_API_KEY")
+    @Test fun perplexityPasted()=pasted(ModelHost.PERPLEXITY,"PERPLEXITY_API_KEY")
+    @Test fun fireworksPasted()=pasted(ModelHost.FIREWORKS,"FIREWORKS_API_KEY")
+    @Test fun cerebrasPasted()=pasted(ModelHost.CEREBRAS,"CEREBRAS_API_KEY")
+    @Test fun huggingfacePasted()=pasted(ModelHost.HUGGINGFACE,"HF_TOKEN")
 
     // SpeechApi.judged needs TallyApp, so its request is rebuilt here with the same JSON shape
     // and the question Transport.judgeSearch asks. The score is read the way judged reads it.

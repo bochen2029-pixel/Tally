@@ -43,7 +43,7 @@ import androidx.compose.ui.window.*
     val routes=vm.latest?.routes ?:return
     val direct=routes.active?.host==ModelHost.DEEPSEEK
     val saved=routes.saved.any{it.host==ModelHost.DEEPSEEK}
-    val initial=app.webAccess(b.id)
+    val initial=app.webChoices(b.id)
     var search by remember(b.id){mutableStateOf(initial.search)}
     var fetch by remember(b.id){mutableStateOf(initial.fetch)}
     var auto by remember(b.id){mutableStateOf(initial.auto)}

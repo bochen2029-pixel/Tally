@@ -5,13 +5,22 @@ import java.text.Normalizer
 import kotlinx.serialization.json.*
 
 private val mentionsSources=Regex("""(?i)\b(?:my (?:e-?mail[s]?|inbox|calendar|tasks?|to-?dos?|agenda|records|appointments?|schedule)|(?:in|on|check|find|search|look (?:at|in|through)|from|across|using) (?:my )?(?:gmail|google (?:tasks|calendar)|inbox|e-?mails?|calendar|agenda|tasks|saved records))\b""")
-private val actionWords=Regex("""(?i)\b(?:what|which|how|where|why|who|when|is|are|any|did|do|show|tell|search|find|check|look|pull|scan|review|recap|summari[sz]e|compare|read|remind|consult|use)\b""")
+// A question or a request opens with one of these, after a greeting, "please" or "can you".
+private val actionWords=Regex("""(?i)^(?:(?:hey|hi|ok|okay|and|also|now|well|please|tally|can you|could you|would you|will you|i need you to|i want you to|i'd like you to)\b[\s,]*)*(?:what(?! an? )|which|where|why|who|is|are|any|anything|did|do|does|show|tell|search|find|check|look|pull|scan|review|recap|summari[sz]e|compare|read|remind|consult|use|how(?:'s| (?:many|much|often|long|is|are|was|were|do|does|did))|when(?:'s| (?:is|are|was|were|do|does|did|will)))\b""")
+// "I need to know what my calendar says", "Let me know if my inbox has…"
+private val askingWithin=Regex("""(?i)\b(?:(?:need|want|like|love) to know|let me know|wonder(?:ing)?|find out|tell me|remind me)\s+(?:what|which|whether|if|when|where|who|how)\b""")
 private val recordOptOut=Regex("""(?i)\b(?:don't|do not|no need to|without|avoid|never|skip)\b""")
+private val clauseBreak=Regex("""(?<=[.!?;:,])\s+""")
+// A question or a request about a source, judged clause by clause: it ends in a question mark, opens with an
+// asking word, or asks to know what the source says. "Work is crazy and my inbox is overflowing." and
+// "My calendar is packed, how do you manage?" are letters and go to Tally as written.
 fun recordQuestion(text:String):Boolean {
-    if(text.length !in 7..1000 || '\n' in text || text.contains("://"))return false
     val line=text.trim().replace('’','\'')
-    return mentionsSources.containsMatchIn(line) && !recordOptOut.containsMatchIn(line) &&
-        (actionWords.containsMatchIn(line) || line.endsWith("?"))
+    if(line.length !in 7..1000 || '\n' in line || line.contains("://") || recordOptOut.containsMatchIn(line))return false
+    return line.split(clauseBreak).any{c->
+        val source=mentionsSources.find(c) ?:return@any false
+        c.endsWith("?") || actionWords.containsMatchIn(c) || askingWithin.containsMatchIn(c.substring(0,source.range.first))
+    }
 }
 
 private val ignores=("my we our his her their i me am a an to on in at as for from the with do did does may is are has has got "+
@@ -19,7 +28,8 @@ private val ignores=("my we our his her their i me am a an to on in at as for fr
     "get have had than out up say says said summarize summarise check compare look scan search find through across "+
     "pull review today tomorrow yesterday week latest recent this these past next last due coming please include use regarding "+
     "e mail gmail email emails inbox calendar google tasks to dos task agenda connected saved records schedule events "+
-    "anything everything that yet related been already all agreed agree around decided decision commitments").split(" ").toSet()
+    "anything everything that yet related been already all agreed agree around decided decision commitments "+
+    "us of it").split(" ").toSet()
 private val wordPart=Regex("""[\p{L}\p{Nd}]+""")
 private fun String.foldedText()=Normalizer.normalize(lowercase(),Normalizer.Form.NFD)
     .replace(Regex("""\p{M}"""),"")
@@ -36,7 +46,9 @@ class RecordIndex(rows:List<RecordItem>){
         val whole=listOf(heading,people,body,row.stamp().lowercase(),row.state.lowercase()).joinToString(" ")
     }
     private val docs=rows.map(::Docs)
-    fun find(query:String,kind:RecordSource?=null,today:LocalDate=LocalDate.now()):List<RecordItem>{
+    // Browsing shows every record for a question made of common words only. With [matching], used where no one
+    // reviews the choice, such a question finds nothing.
+    fun find(query:String,kind:RecordSource?=null,today:LocalDate=LocalDate.now(),matching:Boolean=false):List<RecordItem>{
         val words=recordTerms(query)
         val at=when{
             Regex("""(?i)\btomorrow\b""").containsMatchIn(query)->today.plusDays(1)
@@ -44,9 +56,12 @@ class RecordIndex(rows:List<RecordItem>){
             Regex("""(?i)\btoday\b""").containsMatchIn(query)->today
             else->null
         }
+        if(matching && words.isEmpty() && at==null)return emptyList()
         val ranked=docs.asSequence().filter{kind==null || kind==it.row.kind}.filter{
             val r=it.row
-            at==null || (r.at>0 && localDate(r.at).toLocalDate()<=at && localDate(maxOf(r.at,r.end-1)).toLocalDate()>=at)
+            // An all-day event or a task keeps its own dates. Its instants were taken in the zone of the refresh.
+            at==null || (if(r.dayOnly)r.lastDay()?.let{last->LocalDate.parse(r.dateOnly)<=at && last>=at}==true
+                else r.at>0 && localDate(r.at).toLocalDate()<=at && localDate(maxOf(r.at,r.end-1)).toLocalDate()>=at)
         }.mapNotNull{d->
             var hits=0
             var points=0

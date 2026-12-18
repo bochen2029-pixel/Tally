@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
@@ -53,7 +54,7 @@ import java.time.format.DateTimeFormatter
     Column(Modifier.fillMaxSize()) {
         Header("Agenda",vm::closePage) {
             if(vm.app.allows(Module.RECORDS))Action(Icons.Outlined.Search,"Search my records",!vm.busy){vm.openRecords()}
-            Action(Icons.Outlined.Add,"New item",!vm.busy){vm.page=Page.ADD}
+            Action(Icons.Outlined.Add,"New item",!vm.busy){vm.invitation=null;vm.page=Page.ADD}
         }
         LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(horizontal=edge,vertical=17.dp)) {
             item {
@@ -123,7 +124,7 @@ import java.time.format.DateTimeFormatter
             }
         }
         Box(Modifier.padding(horizontal=edge,vertical=12.dp)){
-            MainButton("Add to agenda",!vm.busy){vm.page=Page.ADD}
+            MainButton("Add to agenda",!vm.busy){vm.invitation=null;vm.page=Page.ADD}
         }
     }
     if(enable) AlertDialog(onDismissRequest={enable=false},title={Text("Let Tally write first?",fontFamily=Serif)},
@@ -139,11 +140,12 @@ import java.time.format.DateTimeFormatter
     val context=LocalContext.current
     val ask=rememberAskNotifications(vm)
     val source=vm.invitation
-    var label by remember { mutableStateOf(source?.sample.orEmpty()) }
-    var what by remember { mutableIntStateOf(if(source==null)0 else 2) }
-    var letter by remember { mutableStateOf(source!=null) }
-    var minutes by remember { mutableStateOf("15") }
-    var then by remember { mutableStateOf(LocalDateTime.now().plusHours(1).withSecond(0).withNano(0)) }
+    // Kept through a rotation, which recreates the screen.
+    var label by rememberSaveable { mutableStateOf(source?.sample.orEmpty()) }
+    var what by rememberSaveable { mutableIntStateOf(if(source==null)0 else 2) }
+    var letter by rememberSaveable { mutableStateOf(source!=null) }
+    var minutes by rememberSaveable { mutableStateOf("15") }
+    var then by rememberSaveable { mutableStateOf(LocalDateTime.now().plusHours(1).withSecond(0).withNano(0)) }
     val future=then.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     val allow=vm.latest?.initiative==true && vm.app.allows(Module.FIRST)
     Column(Modifier.fillMaxSize()){

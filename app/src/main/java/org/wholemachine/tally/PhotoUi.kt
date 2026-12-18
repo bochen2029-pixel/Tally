@@ -70,14 +70,15 @@ import kotlin.math.roundToInt
         querying=true;box=null;status="Looking for "+thing+"…";close=false;search=false
         scope.launch {
             try {
-                val match=withContext(Dispatchers.IO){
+                val (match,kept)=withContext(Dispatchers.IO){
                     val bytes=shot?.forLookup() ?:vm.pictures.raw(id)
                     ensureActive()
                     if(vm.app.tape.currentId()!=book.id || !vm.app.allows(Module.LOCATE))throw CancellationException()
                     val r=api.locate(id,bytes,thing)
-                    if(shot!=null)runCatching{shot.describe(thing,r)}
-                    r
+                    r to shot?.let{s->runCatching{s.describe(thing,r)}.getOrNull()}
                 }
+                // The open photo follows what was saved, so a turned screen comes back to the same framing.
+                if(kept!=null && vm.snapshot===shot)vm.snapshot=kept
                 box=match
                 close=match!=null
                 status=if(match==null)"No confident match. Showing the whole photo." else ""

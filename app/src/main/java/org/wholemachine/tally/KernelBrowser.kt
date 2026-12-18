@@ -85,6 +85,10 @@ class KernelApi(private val client:OkHttpClient,private val key:String){
     init{require(validKey(key))}
     @Volatile private var stopped=false
     @Volatile private var running:Call?=null
+    // Kernel answered the create call with a 4xx (a rejected key, no credit, a limit): it made no browser, so
+    // nothing is left to close. A delete with that key would be refused the same way and never confirm closure.
+    @Volatile var refused=false
+        private set
     fun cancel(){stopped=true;running?.cancel()}
     private fun call(path:String,body:JsonObject?=null,delete:Boolean=false):JsonObject{
         if(stopped)throw RequestIssue("Stopped.")
@@ -106,6 +110,7 @@ class KernelApi(private val client:OkHttpClient,private val key:String){
             if(stopped)throw RequestIssue("Stopped.")
             return call.execute().use{res->
                 if(delete && (res.isSuccessful || res.code==404))return@use JsonObject(emptyMap())
+                if(path.isEmpty() && res.code in 400..499)refused=true
                 if(!res.isSuccessful)throw RequestIssue(when(res.code){
                     401,403->"Kernel declined access. Check your key and project."
                     402->"Check your Kernel balance."
@@ -172,6 +177,10 @@ class KernelSessions(private val app:TallyApp){
         require(app.allows(Module.BROWSER) && lease.book==app.tape.currentId() && pending(lease.book)==null)
         check(prefs.edit().putString(lease.book,lease.name+"|"+lease.until).commit())
         enqueue(lease,false)
+    }
+    // Kernel refused to make this browser: no session is open, so the reservation and its hold on the key end.
+    @Synchronized fun release(lease:BrowserLease){
+        if(pending(lease.book)?.name==lease.name)check(prefs.edit().remove(lease.book).commit())
     }
     fun enqueue(lease:BrowserLease,immediate:Boolean){
         val job=OneTimeWorkRequestBuilder<BrowserCleanupWorker>()

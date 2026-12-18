@@ -14,7 +14,7 @@ fun canCheckSearch(text:String,access:WebAccess):Boolean {
 }
 
 internal fun publicSearchSubject(text:String):Boolean {
-    if(!WebIntent(false,text).valid())return false
+    if(!WebIntent(false,text.trim()).valid())return false
     val p=text.trim().replace('’','\'').replace(Regex("""(?i)^(?:(?:please|actually|hey tally|tally|can you|could you|would you)[, ]+)*(?:(?:tell|give|show) me |explain to me )?"""),"")
     if(p.any{it in "@<>\"“”[]{}\r\n"} || p.contains("www.",true) ||
         exclude.containsMatchIn(p) || archiveBlocked(p))return false

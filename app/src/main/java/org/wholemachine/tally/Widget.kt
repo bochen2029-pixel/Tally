@@ -65,7 +65,8 @@ fun windowState(app:TallyApp,now:Long=System.currentTimeMillis()):WindowState{
             if(c.moveToFirst())GoGame.read(book,c.getString(0),c.getInt(1),c.getString(2)) else null
         }?.let{g->runCatching{g.tick(now)}.getOrDefault(g)}
     }.getOrNull()
-    val yourMove=when(game?.phase){GoPhase.YOURS,GoPhase.COUNT->true;else->false}
+    // A paused reply waits for your Retry on the board, so it reads Your move too, not All quiet.
+    val yourMove=when(game?.phase){GoPhase.YOURS,GoPhase.COUNT,GoPhase.FAILED->true;else->false}
     val moving=when(game?.phase){GoPhase.SEALED,GoPhase.ASKING,GoPhase.READY->true;else->false}
     val planned=app.allows(Module.SCHEDULE) && app.allows(Module.FIRST) &&
         text("SELECT 1 FROM agenda WHERE book=? AND mode='wake' AND state='open' LIMIT 1",book)!=null
