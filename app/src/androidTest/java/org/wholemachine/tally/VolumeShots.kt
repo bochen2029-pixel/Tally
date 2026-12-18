@@ -1,6 +1,5 @@
 package org.wholemachine.tally
 
-import android.content.ContentValues
 import androidx.compose.ui.test.*
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -44,15 +43,9 @@ class VolumeShots:GuideKit() {
     @Test fun y3_foreword(){
         val id=profile()
         bookshop(id)
-        // A game of Go over a day and an evening, ended last night by resignation, and the letters after it. Points count
-        // from A9 across each row: White holds the left, and her stones at G5 and G4 are in atari when she resigns.
-        val start=at(2,20,0)
-        val points=listOf(31,38,39,30,22,21,13,12,3,2,48,47,58,57,67,66,33,42,41,51,50,20,52,46,76,75,34,65,60)
-        val game=GoGame(id,9,'B',created=start,moves=points.mapIndexed{i,p->StoneMove(p,at=start+(i+1)*30*60_000L)},
-            phase=GoPhase.FINISHED,since=at(1,21,30),result="B+R")
-        db.writableDatabase.insertOrThrow("go_games",null,ContentValues().apply{
-            put("book",id);put("id",game.id);put("revision",0);put("active",0);put("body",game.pack())
-        })
+        // A finished game ended last night (its feature's part, GuideFixture.finishedGame; without it the book has no
+        // plate), and the letters after it.
+        guideFixtures().forEach{it.finishedGame(this,id)}
         past(id,at(1,21,48),"Good game. I didn’t see the corner coming.",
             "Neither did I, until you left it open. Another, when the shop is quiet?")
         past(id,at(1,22,10),"The landlord still hasn’t answered about the lease.",

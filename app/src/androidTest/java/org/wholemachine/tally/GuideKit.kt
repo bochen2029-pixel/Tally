@@ -149,6 +149,9 @@ interface GuideFixture {
     // This feature's part of the scene of Tally's world (GuideShots.x1_world), seeded in the profile: words the World page
     // shows once it has read them, or null.
     fun world(kit:GuideKit,book:String,today:LocalDate):String?=null
+    // This feature's part of the bound volume's plate scene (VolumeShots.y3_foreword): a finished game in the profile,
+    // ended last night. False when the feature has no such part.
+    fun finishedGame(kit:GuideKit,book:String):Boolean=false
 }
 fun guideFixtures():List<GuideFixture> = Features.all.mapNotNull{f->runCatching{
     Class.forName(GuideKit::class.java.name.substringBeforeLast('.')+"."+f::class.java.simpleName.removeSuffix("Feature")+"Guide")
