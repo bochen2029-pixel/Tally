@@ -150,7 +150,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
     fun configure(k:String,v:String)=edit { put("option/$k",v) }
     fun serviceKey(k:String) = setting(k)?.takeIf { it.isNotBlank() }?.let(KeyVault::open)
     fun setServiceKey(k:String,v:String) {
-        require(k=="deepgram" || k=="jev" || k.matches(Regex("(?:kernel|e2b)/[a-f0-9-]{36}")))
+        require(k=="deepgram" || k=="jev" || k=="gr" || k.matches(Regex("(?:kernel|e2b)/[a-f0-9-]{36}")))
         require(v.isBlank() || validKey(v))
         configure(k, if(v.isBlank()) "" else KeyVault.seal(v))
     }
@@ -179,11 +179,13 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         all
     }
 
+    // options: a new book's own settings (a way to begin it, HomeModel.newWay), written with it in this transaction.
     fun settings(book: String?, input: String, newKey: String?, display:String?=null, initialReplies:ReplySettings?=null,
-                 route:ModelRoute?=null): String {
+                 route:ModelRoute?=null, options:(String)->Map<String,String> = {emptyMap()}): String {
         require(input.isNotBlank() && input.length<=MAX_PROMPT)
         if(newKey!=null)require(validKey(newKey))
         val id = book ?: UUID.randomUUID().toString()
+        val own=if(book==null)options(id) else emptyMap()
         edit {
             val changed=if(route!=null || newKey!=null){
                 val bank=bank()
@@ -192,6 +194,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
                 newKey!=null || target!=bank.current?.route
             }else false
             if(book==null && initialReplies!=null)put("replies/$id",initialReplies.packed)
+            for((k,v) in own)put("option/$k",v)
             val old = rawQuery("SELECT body FROM tape WHERE book=? AND kind='prompt' ORDER BY seq DESC LIMIT 1",arrayOf(id)).use {
                 if (it.moveToFirst()) it.getString(0) else null
             }
@@ -378,7 +381,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
     }
 
     fun begin(id: String, turn: String, text: String, retry: Boolean, keepDraft: String = "", photo: String? = null,
-              waiting:List<String> = emptyList(), extra:String="",recordRefs:String="",browserTurn:Boolean=false,enclosure:String="") = edit {
+              waiting:List<String> = emptyList(), extra:String="",recordRefs:String="",browserTurn:Boolean=false,enclosure:String="",searchNext:Boolean=false) = edit {
         val tail = tail(id)
         check(loadParts(getValue("hold/$id"))==waiting)
         if (retry) {
@@ -397,6 +400,7 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
                 execSQL("DELETE FROM local WHERE k=?",arrayOf("hold/$id"))
             }
             record(id,turn,"ask","me",text,photo.orEmpty())
+            if(searchNext)put("option/periodRequest/$turn","1")
             if(recordRefs.isNotEmpty())put("docs/$turn",recordRefs)
             if(browserTurn)put("browser/$turn","1")
             if(enclosure.isNotEmpty()){put("option/enclosure/$turn",enclosure);execSQL("DELETE FROM local WHERE k=?",arrayOf("option/enclosing/$id"))}
@@ -404,16 +408,26 @@ class Tape(context: Context, name: String = "tally.db") : SQLiteOpenHelper(conte
         put("draft/$id",keepDraft)
     }
 
-    fun finish(id: String, turn: String, success: Boolean, body: String, selected:List<Recall> = emptyList(), note:ReplyNote?=null,recordingRefs:String="",webRefs:String="") = edit {
+    fun finish(id: String, turn: String, success: Boolean, body: String, selected:List<Recall> = emptyList(), note:ReplyNote?=null,recordingRefs:String="",webRefs:String="",addition:String?=null) = edit {
         val tail = tail(id)
         check(lastPause(id)==null)
         check(tail?.first == turn && tail.second in setOf("ask","retry"))
         require(body.isNotBlank())
-        record(id,turn,if (success) "reply" else "failed",if (success) "agent" else "system",body)
-        if(success)receipt(id,turn,selected)
-        if(success && recordingRefs.isNotEmpty())put("recordings/$turn",recordingRefs)
-        if(success && webRefs.isNotEmpty())put("web/$turn",webRefs)
-        if(success && note!=null && note.turn==turn)put("lastReply/$id",note.packed)
+        // A second message sent while reading joins the first in the same
+        // transaction as the answer. Existing inSequence() groups both on replay.
+        val addressed=if(success && !addition.isNullOrBlank()){
+            require(addition.length<=MAX_LETTER)
+            put("turn/$turn",Pause(Move.QUIET,Basis.MORE,System.currentTimeMillis(),state=PauseState.CONTINUED).packed)
+            val next=UUID.randomUUID().toString()
+            record(id,next,"ask","me",addition)
+            put("draft/$id","")
+            next
+        }else turn
+        record(id,addressed,if (success) "reply" else "failed",if (success) "agent" else "system",body)
+        if(success)receipt(id,addressed,selected)
+        if(success && recordingRefs.isNotEmpty())put("recordings/$addressed",recordingRefs)
+        if(success && webRefs.isNotEmpty())put("web/$addressed",webRefs)
+        if(success && note!=null && note.turn==turn)put("lastReply/$id",note.copy(turn=addressed).packed)
     }
 
     fun aside(id: String, turn: String, savedDraft: String) = edit {

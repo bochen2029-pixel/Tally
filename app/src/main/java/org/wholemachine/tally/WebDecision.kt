@@ -39,6 +39,8 @@ fun agreesToSearch(raw:String):Boolean=runCatching{
 }.getOrDefault(false)
 
 fun TallyApp.webTurn(book:String,base:Frame,original:String,selected:WebIntent?,automatic:Boolean,api:Transport):Frame{
+    // A profile of another time: no lookup, no recordings, no word of this phone's web tools (Era.kt).
+    if(era(book)!=null)return base
     if(selected!=null){
         try{return lookup(book,base,selected,api)}
         catch(e:RequestIssue){

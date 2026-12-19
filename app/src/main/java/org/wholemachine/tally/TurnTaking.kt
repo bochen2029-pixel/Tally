@@ -112,7 +112,7 @@ object Delayed {
             post=pause.move==Move.LATER
             name=b.displayName
             if(now<due)return false
-            val key=db.account()
+            val key=app.connection(id)
             // A letter by post comes in any profile and with a draft saved. It waits out a stop by Android, a meeting, a voice
             // session, parts waiting to be sent and the owner writing in that chat (Pause.returnStep). The open-chat listener
             // waiting for its wake phrase is no voice session (VoiceState.busy, PhotoCommand.kt).
@@ -160,7 +160,7 @@ object Delayed {
             val request=app.recordingContext(live.id,returnFrame(live,e.user,app.allows(Module.MEMORY),app.historyLane))
             val result=app.reviewer.deliver(live,turn,request,api,account,false,{},{})
             if(stopped() || !app.allows(Module.TURNS))throw RequestIssue("Return stopped.")
-            db.finish(id,turn,true,result.text,result.frame.recalled,result.note,result.frame.recordingRefs)
+            db.finish(id,turn,true,result.text,result.frame.recalled,result.note,result.frame.recordingRefs,result.frame.webRefs)
             recorded=true
             result.observe?.invoke()
             // Write first reviews a delayed reply too, as it does every completed reply (Wakes.consider).

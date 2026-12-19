@@ -71,7 +71,7 @@ fun checkinState(app:TallyApp,book:String,now:Long=System.currentTimeMillis()):C
     val quiet=runCatching{Unattended.plan(app)}.getOrNull()
     val budget=quiet?.limit.let{it==null || runCatching{Unattended.used(app,now)}.getOrDefault(0)<it}
     val facts=checkinFacts(now,b,checkinAsks(app,book),agenda).copy(
-        breaker=app.allows(Module.CHECKIN),writeFirst=tape.awake(book),key=runCatching{tape.account()!=null}.getOrDefault(false),
+        breaker=app.allows(Module.CHECKIN),writeFirst=tape.awake(book),key=runCatching{app.connection(book)!=null}.getOrDefault(false),
         openProfile=tape.currentId()==book,onScreen=Unattended.present(),
         planned=agenda.any{it.state=="open" && it.mode=="wake"},
         quiet=quiet?.until(now)!=null,budget=budget)

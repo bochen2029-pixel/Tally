@@ -74,6 +74,12 @@ class ReplyReviewer(private val app:TallyApp) {
         // Around the letter, Tally's world (World.kt): a note from every live source (an open Go game, a bet due…), at
         // most one picture and markers on earlier letters. Its news counts as told once the reply is saved: every caller
         // runs observe right then, and a failed letter leaves it for the next one.
+        val era=app.era(book.id)
+        if(era!=null){
+            val historical=undated.copy(era=era).wordsOnly().stamped()
+            val letter=api.written(historical,secret,emit)
+            return Delivered(letter.text,historical.copy(webRefs=letter.webRefs),ReplyNote(turn,Pace.FREE,Outcome.SKIP,null))
+        }
         val base=app.worldly(book,turn,undated,secret.route,spoke).dated(book,book.replies.dateline && app.allows(Module.DATELINE))
         val done=written(book,turn,base,api,secret,spoke,stage,emit)
         val view=base.world ?:return done
@@ -90,6 +96,11 @@ class ReplyReviewer(private val app:TallyApp) {
         val stamp=epoch.get()
         val pacing=style.pace
         fun note(outcome:Outcome,pick:Verdict?=null)=ReplyNote(turn,pacing,outcome,pick)
+        // A letter of another time: its era's writer writes it, without the optional review, and the pages it read go
+        // with the reply as its web sources (Era.kt).
+        if(first.era!=null)return api.written(first,secret,emit).let{w->
+            Delivered(w.text,if(w.webRefs.isEmpty())first else first.copy(webRefs=w.webRefs),note(Outcome.SKIP))
+        }
         fun streamed(outcome:Outcome)=Delivered(api.letter(turn,first,secret,emit),first,note(outcome))
         if(base.archiveNote.isNotEmpty())return streamed(Outcome.SKIP)
         if(opts.review==ReviewMode.OFF || !app.allows(Module.REVIEW) || (spoke && !opts.speech))

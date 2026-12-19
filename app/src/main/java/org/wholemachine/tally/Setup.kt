@@ -29,7 +29,9 @@ import kotlinx.coroutines.*
     val ctx=LocalContext.current
     val first=vm.page==Page.START
     val editing=vm.page==Page.SETTINGS
-    val has=vm.latest?.keySet==true
+    val historical=vm.newWay!=null
+    // A connection is saved (a profile of another time can write without one, Era.kt).
+    val has=vm.latest?.routes?.active!=null
     var reveal by remember { mutableStateOf(false) }
     var forget by remember { mutableStateOf(false) }
     var switching by remember{mutableStateOf(false)}
@@ -56,7 +58,7 @@ import kotlinx.coroutines.*
                 TextButton(onClick={vm.page=Page.BACKUP},contentPadding=PaddingValues(0.dp)){Text("Restore from a copy",color=Clay)}
             } else {
                 Spacer(Modifier.height(16.dp))
-                Minor(if(editing) "Your key works across correspondences. Changes to the prompt apply to this one only."
+                Minor(if(editing && historical)"This is a Y2K correspondence. Your other chats keep their own provider." else if(editing) "Your key works across correspondences. Changes to the prompt apply to this one only."
                     else "Start with an empty history. You can still return to this conversation in your library.")
                 Spacer(Modifier.height(15.dp))
                 OutlinedTextField(vm.profileName,{v->if(v.length<=36 && v.none{it.isISOControl()})vm.profileName=v},
@@ -65,7 +67,9 @@ import kotlinx.coroutines.*
                 Spacer(Modifier.height(5.dp))
                 Minor("This name stays on your phone. Write who they are in the system prompt.")
             }
-            if(editing || !has || first) {
+            if(!editing)Features.all.forEach{f->key(f.id){f.NewBookRows(vm)}}
+            if(historical)Y2kKey(vm)
+            else if(editing || !has || first) {
                 Spacer(Modifier.height(20.dp))
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                     Text("AI provider key",fontSize=15.sp,fontWeight=FontWeight.SemiBold,color=Ink)
@@ -88,7 +92,7 @@ import kotlinx.coroutines.*
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Text("System prompt",fontSize=15.sp,fontWeight=FontWeight.SemiBold,color=Ink)
                 Spacer(Modifier.weight(1f))
-                Text(if(vm.prompt==vm.seed)"Tally original" else "Custom",fontSize=12.sp,color=Muted)
+                Text(if(vm.prompt==vm.seed || historical && vm.prompt==y2kVoice(vm.seed))"Tally original" else "Custom",fontSize=12.sp,color=Muted)
             }
             Spacer(Modifier.height(8.dp))
             Column(Modifier.fillMaxWidth().clip(fieldShape).background(Sheet).border(1.dp,Rule,fieldShape)
@@ -102,6 +106,17 @@ import kotlinx.coroutines.*
                 }
             }
             Spacer(Modifier.height(18.dp))
+            if(historical){
+                Minor("General Reasoning · Relic Y2K · 128K context",color=Leaf)
+                Minor("Ask Tally to look something up, or tap the globe for one letter. She can search only the web of 1999.")
+                if(editing){
+                    if(vm.app.allows(Module.MEMORY))Options("Memory","Earlier letters in this chat",Icons.Outlined.Bookmarks){vm.openMemory()}
+                    Options("View context","Check the system prompt and letters sent to Relic",Icons.Outlined.Notes){vm.preview()}
+                    Options("Usage","Relic and archive requests",Icons.Outlined.DataUsage){vm.page=Page.USAGE}
+                    Options("Circuit breakers","Y2K and other feature switches",Icons.Outlined.Tune){vm.page=Page.CONTROLS}
+                    Options("Keep a copy",lastCopyNote(vm.app),Icons.Outlined.Backup){vm.page=Page.BACKUP}
+                }
+            }else{
             Minor(route.host.label+" · "+(runCatching{route.base().host}.getOrNull() ?: "Set an endpoint"),color=Leaf)
             Spacer(Modifier.height(3.dp))
             Minor("Your chosen provider receives the prompt, selected conversation and any photo you send. Usage charges apply.")
@@ -116,7 +131,7 @@ import kotlinx.coroutines.*
                 if(vm.app.allows(Module.PHOTO))Options("Hands-free photos",
                     if(vm.app.findAllowed(vm.book!!.id) && vm.app.allows(Module.LOCATE) && vm.latest?.jev==true)"Automatic close-ups on" else "Named shots wait for Find · Set up close-ups",
                     Icons.Outlined.PhotoCamera){vm.page=Page.PHOTO_SETUP}
-                if(vm.app.allows(Module.SEARCH) || vm.app.allows(Module.FETCH)){
+                if((vm.app.allows(Module.SEARCH) || vm.app.allows(Module.FETCH)) && vm.app.era(vm.book!!.id)==null){
                     val access=vm.app.webAccess(vm.book!!.id)
                     val hasDirect=vm.latest?.routes?.saved?.any{it.host==ModelHost.DEEPSEEK}==true
                     Options("Web access",when{
@@ -128,8 +143,8 @@ import kotlinx.coroutines.*
                 if(vm.app.allows(Module.MEMORY))Options("Memory",
                     if(vm.book?.memory?.enabled==true)"Long memory on · inspect earlier letters" else "Choose what this profile can recall",
                     Icons.Outlined.Bookmarks){vm.openMemory()}
-                // The features' own rows, together (Kernel, connected records, meetings).
-                Features.all.forEach{f->key(f.id){f.SettingsRows(vm)}}
+                // The features' own rows, together (Kernel, connected records, meetings), those of the profile's (Era.kt).
+                Features.inBook(vm.app,vm.book?.id).forEach{f->key(f.id){f.SettingsRows(vm)}}
                 Options("Keep a copy",lastCopyNote(vm.app),Icons.Outlined.Backup){vm.page=Page.BACKUP}
                 Options("Usage","Calls and data by service on this phone",Icons.Outlined.DataUsage){vm.page=Page.USAGE}
                 Options("Quiet hours and budget",quietNote(vm.app),Icons.Outlined.Bedtime){vm.page=Page.QUIET}
@@ -142,14 +157,17 @@ import kotlinx.coroutines.*
                 Spacer(Modifier.height(12.dp))
                 SelectionContainer { Text("Tally "+ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName+"\n"+route.model,fontSize=12.sp,lineHeight=18.sp,fontFamily=FontFamily.Monospace,color=Muted) }
             }
+            }
             Spacer(Modifier.height(18.dp))
         }
         Box(Modifier.padding(horizontal=edge,vertical=14.dp)) {
             MainButton(if(first)"Begin" else if(editing)"Save changes" else "Start writing",!vm.busy && !vm.sending,next=!editing){
                 focus.clearFocus()
-                val issue=vm.providerProblem()
+                // A new book begun another way, with no key typed, keeps the connection as it is (HomeModel.newWay).
+                val way=vm.newWay
+                val issue=if(way==null)vm.providerProblem() else null
                 if(issue!=null)vm.problem=issue
-                else if((old!=null && !old.sameDestination(route)) || (route.host.origin.isEmpty() && (vm.key.isNotBlank() || old==null)) || vm.checksModel())switching=true
+                else if(way==null && ((old!=null && !old.sameDestination(route)) || (route.host.origin.isEmpty() && (vm.key.isNotBlank() || old==null)) || vm.checksModel()))switching=true
                 else vm.saveSettings()
             }
         }
@@ -188,7 +206,7 @@ import kotlinx.coroutines.*
             colors=TextFieldDefaults.colors(focusedContainerColor=Paper,unfocusedContainerColor=Paper,focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent))
         HorizontalDivider(color=Rule)
         // The features' tools for the prompt being written (Try a voice).
-        Features.all.forEach{f->key(f.id){f.PromptTools(vm)}}
+        if(vm.newWay==null)Features.all.forEach{f->key(f.id){f.PromptTools(vm)}}
         Row(Modifier.fillMaxWidth().padding(horizontal=12.dp), verticalAlignment=Alignment.CenterVertically) {
             TextButton(onClick={local=""}) { Text("Clear") }
             TextButton(onClick={confirm=true}, enabled=local!=vm.seed) { Text("Restore Tally") }
@@ -216,9 +234,10 @@ import kotlinx.coroutines.*
             item {
                 Spacer(Modifier.height(19.dp)); Label("Profiles")
                 Spacer(Modifier.height(9.dp))
-                Minor("Each profile has its own prompt, letters, memory, meetings, Agenda and connected records. Chat and voice keys are shared.")
-                // The features' rows, in the registry's order (Features.all).
-                Features.all.forEach{f->key(f.id){f.LibraryRows(vm)}}
+                Minor("Each profile has its own prompt, letters and memory.")
+                Y2kFeature.LibraryRows(vm)
+                // The features' rows, in the registry's order (Features.all), those of the open profile's (Era.kt).
+                Features.inBook(vm.app,vm.book?.id).filterNot{it==Y2kFeature}.forEach{f->key(f.id){f.LibraryRows(vm)}}
                 if(vm.app.allows(Module.MEMORY))Options("Memory","Review the open profile",Icons.Outlined.Bookmarks){vm.openMemory()}
                 Spacer(Modifier.height(15.dp))
             }
@@ -230,7 +249,8 @@ import kotlinx.coroutines.*
                         Text(b.name.ifBlank{b.label.ifBlank{"Photo"}},color=Ink,maxLines=2,fontFamily=Serif,fontSize=19.sp,lineHeight=24.sp,overflow=TextOverflow.Ellipsis)
                         if(b.name.isNotBlank())Text(b.label.ifBlank{"Photo"},color=Muted,maxLines=1,fontSize=14.sp,overflow=TextOverflow.Ellipsis)
                         Spacer(Modifier.height(5.dp))
-                        Minor(day(b.started)+"   ·   "+b.count+if(b.count==1)" reply" else " replies")
+                        val profileEra=remember(b.id){vm.app.era(b.id)}
+                        Minor((if(profileEra!=null)"Y2K · " else "")+profileEra.shownDay(b.started)+"   ·   "+b.count+if(b.count==1)" reply" else " replies")
                     }
                     if(here)Icon(Icons.Outlined.CheckCircle,"Open",tint=Leaf)
                 }
@@ -252,7 +272,7 @@ import kotlinx.coroutines.*
             if(vm.previewReasons.isEmpty())Minor("No older letters added.",color=Leaf)
             else for(hit in vm.previewReasons) {
                 val row=vm.book?.letters?.firstOrNull{it.id==hit.source} ?:continue
-                Minor(day(row.posted)+" · "+hit.reason.explanation,color=Leaf)
+                Minor(vm.app.era(vm.book!!.id).shownDay(row.posted)+" · "+hit.reason.explanation,color=Leaf)
             }
             Spacer(Modifier.height(16.dp)); HorizontalDivider(color=Rule); Spacer(Modifier.height(17.dp))
             SelectionContainer { Text(vm.inspect,color=Ink,fontSize=15.sp,lineHeight=23.sp) }

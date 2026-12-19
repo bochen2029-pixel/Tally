@@ -23,6 +23,7 @@ import kotlinx.coroutines.*
 @Composable fun MemoryPage(vm:HomeModel) {
     val snap=vm.latest ?:return
     val book=snap.book ?:return
+    val era=remember(book.id){vm.app.era(book.id)}
     val profile=book.memory
     var filter by rememberSaveable(book.id){mutableIntStateOf(0)}
     var query by rememberSaveable(book.id){mutableStateOf("")}
@@ -73,7 +74,7 @@ import kotlinx.coroutines.*
                     Minor("These original exchanges went with this request. The reasons you see here stayed on your phone.")
                     for(receipt in receipts){
                         val earlier=all.find{it.source.id==receipt.source} ?:continue
-                        Options(earlier.sample.take(90),day(earlier.source.posted)+" · "+receipt.reason.explanation,
+                        Options(earlier.sample.take(90),era.shownDay(earlier.source.posted)+" · "+receipt.reason.explanation,
                             Icons.Outlined.BookmarkBorder){source=earlier.source.id}
                     }
                     HorizontalDivider(color=Rule)
@@ -143,7 +144,7 @@ import kotlinx.coroutines.*
                     .testTag("memory-"+item.source.id).padding(vertical=15.dp)){
                     Row(verticalAlignment=Alignment.CenterVertically){
                         Text(item.category,color=Clay,fontSize=13.sp,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f))
-                        Minor(day(item.source.posted))
+                        Minor(era.shownDay(item.source.posted))
                     }
                     Spacer(Modifier.height(5.dp))
                     Text(item.sample,color=Ink,fontFamily=Serif,fontSize=18.sp,lineHeight=24.sp,
@@ -170,7 +171,7 @@ import kotlinx.coroutines.*
     val m=item.mark
     val snap=vm.latest ?:return
     var exclude by remember {mutableStateOf(false)}
-    Label(day(e.posted))
+    Label(vm.app.era(book.id).shownDay(e.posted))
     Spacer(Modifier.height(13.dp))
     Text(item.category,color=Ink,fontFamily=Serif,fontSize=26.sp)
     Spacer(Modifier.height(7.dp))
@@ -214,7 +215,7 @@ import kotlinx.coroutines.*
     Spacer(Modifier.height(22.dp))
     Label(book.displayName)
     Spacer(Modifier.height(7.dp))
-    SelectionContainer{Text(e.answer.orEmpty(),color=Ink,fontFamily=Serif,fontSize=18.sp,lineHeight=26.sp)}
+    SelectionContainer{Text(book.replies.dashes(e.answer.orEmpty()),color=Ink,fontFamily=Serif,fontSize=18.sp,lineHeight=26.sp)}
     Spacer(Modifier.height(16.dp))
     HorizontalDivider(color=Rule)
     TextButton(onClick={if(m==Marking.EXCLUDE)vm.mark(e.id,Marking.AUTO) else exclude=true},enabled=!vm.busy){

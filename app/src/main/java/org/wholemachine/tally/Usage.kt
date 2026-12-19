@@ -65,6 +65,9 @@ fun usageService(host:String,path:String):Pair<String,Boolean>{
         h=="api.fireworks.ai"->"Fireworks AI" to true
         h=="api.cerebras.ai"->"Cerebras" to true
         h=="router.huggingface.co"->"Hugging Face" to true
+        // A Y2K correspondence's writer and the web of 1999 it searches (Era.kt).
+        h=="api.gr.inc"->"General Reasoning" to true
+        h=="search.gr.inc"->"BackSearch" to false
         under("openai.azure.com","services.ai.azure.com","cognitiveservices.azure.com")->"Azure OpenAI" to true
         h=="api.typesafe.ai"->"JEV" to false
         h=="api.deepgram.com" && path.startsWith("/v1/listen")->"Deepgram listen" to false
@@ -87,6 +90,7 @@ private const val PEEK_LIMIT=128L*1024L
 // twice and is small; a one-shot or large body is never touched.
 fun usageKind(request:Request,chat:Boolean):String{
     if(!chat)return "calls"
+    if(request.url.host=="api.gr.inc")return "letters"
     val body=request.body ?:return "calls"
     return try{
         val size=body.contentLength()

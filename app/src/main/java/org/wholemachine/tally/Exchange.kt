@@ -44,7 +44,8 @@ fun LetterBook.reusing(shown:LetterBook?):LetterBook{
 data class Frame(val prompt: String, val pairs: List<Exchange>, val fresh: String, val omitted: Int,
                  val jpeg: String? = null, val limit: Int = 8192, val jsonOnly: Boolean = false,
                  val recalled:List<Recall> = emptyList(),val archiveNote:String="",val recordingRefs:String="",val webRefs:String="",
-                 val webInstruction:String="",val dateline:String="",val world:WorldView?=null,val stamps:Map<String,String> = emptyMap()) {
+                 val webInstruction:String="",val dateline:String="",val world:WorldView?=null,val stamps:Map<String,String> = emptyMap(),
+                 val era:Era?=null) {
     fun body(): String = buildJsonObject {
         put("model", MODEL)
         put("stream", true)

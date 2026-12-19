@@ -75,8 +75,9 @@ data class VolumeExcerpt(val key:String,val id:String,val label:String,val text:
 // then the letter that opens each part of the book (opens: its exchange and title), eight at most, in the book's order.
 // Only letters in the book, and never an exchange excluded in Memory or a letter Tally wrote right after one, even when
 // the book prints them.
+// dated=false: a profile of another time (Era.kt), whose writer never reads our dates; the labels go without them.
 fun volumeExcerpts(book:LetterBook,letters:List<Exchange>,opens:List<Pair<String,String>> = emptyList(),
-                   zone:ZoneId=ZoneId.systemDefault()):List<VolumeExcerpt>{
+                   zone:ZoneId=ZoneId.systemDefault(),dated:Boolean=true):List<VolumeExcerpt>{
     val open=book.visibleHistory().mapTo(hashSetOf()){it.id}
     val quotable=letters.filter{it.id in open && it.answer!=null}
     if(quotable.isEmpty())return emptyList()
@@ -97,7 +98,7 @@ fun volumeExcerpts(book:LetterBook,letters:List<Exchange>,opens:List<Pair<String
     for((id,p) in picks){
         val i=place.getValue(id)
         val e=quotable[i]
-        val day=e.volumeTime(zone)?.toLocalDate()?.let{", "+it.format(volumeDate)}.orEmpty()
+        val day=if(!dated)"" else e.volumeTime(zone)?.toLocalDate()?.let{", "+it.format(volumeDate)}.orEmpty()
         val why=" ("+p.reasons.joinToString(", ")+")"
         val mine=!e.outgoing && e.user.isNotBlank()
         if(mine)out+=2*i to VolumeExcerpt("$id/letter",id,"The writer$day$why",volumeOpening(e.user))
@@ -108,12 +109,13 @@ fun volumeExcerpts(book:LetterBook,letters:List<Exchange>,opens:List<Pair<String
 }
 
 // The book's facts as they go, one to a line: its letters, its dates, the titles of its parts when it has them, the paper.
-fun volumeForewordFacts(letters:List<Exchange>,titles:List<String>,paper:VolumePaper,zone:ZoneId=ZoneId.systemDefault()):List<String> = buildList{
+fun volumeForewordFacts(letters:List<Exchange>,titles:List<String>,paper:VolumePaper,zone:ZoneId=ZoneId.systemDefault(),
+                        dated:Boolean=true):List<String> = buildList{
     add("Letters in the book: "+volumeCount(letters)+" ("+letters.count{!it.outgoing}+" from the writer, "+letters.size+" from you)")
     val days=letters.mapNotNull{it.volumeTime(zone)?.toLocalDate()}
     val a=days.minOrNull()
     val b=days.maxOrNull()
-    if(a!=null && b!=null)add(if(a==b)"Date: "+a.format(volumeDate) else "Dates: "+a.format(volumeDate)+" to "+b.format(volumeDate))
+    if(dated && a!=null && b!=null)add(if(a==b)"Date: "+a.format(volumeDate) else "Dates: "+a.format(volumeDate)+" to "+b.format(volumeDate))
     if(titles.isNotEmpty())add("Chapters, in order: "+titles.take(VOLUME_TITLES).joinToString(", "){JsonPrimitive(it).toString()}+
         (if(titles.size>VOLUME_TITLES)", and "+(titles.size-VOLUME_TITLES)+" more" else ""))
     add("Paper: "+paper.title+" ("+paper.measure+")")
@@ -122,13 +124,14 @@ fun volumeForewordFacts(letters:List<Exchange>,titles:List<String>,paper:VolumeP
 // What the review lists and the request carries for the book these options make: its letters as the book counts them,
 // the days of its first and last letters, its facts and the openings that may go. Null when the range has no letters.
 class VolumeAsk(val letters:Int,val first:LocalDate?,val last:LocalDate?,val facts:List<String>,val excerpts:List<VolumeExcerpt>)
-fun LetterBook.volumeAsk(o:VolumeOptions,now:Long=System.currentTimeMillis(),zone:ZoneId=ZoneId.systemDefault()):VolumeAsk?{
+fun LetterBook.volumeAsk(o:VolumeOptions,now:Long=System.currentTimeMillis(),zone:ZoneId=ZoneId.systemDefault(),
+                         dated:Boolean=true):VolumeAsk?{
     val letters=volumeLetters(o,now,zone)
     if(letters.isEmpty())return null
     val parts=volumeParts(this,o,letters,zone)
     val days=letters.mapNotNull{it.volumeTime(zone)?.toLocalDate()}
-    return VolumeAsk(volumeCount(letters),days.minOrNull(),days.maxOrNull(),volumeForewordFacts(letters,parts.map{it.title},o.paper,zone),
-        volumeExcerpts(this,letters,parts.map{it.first.id to it.title},zone))
+    return VolumeAsk(volumeCount(letters),days.minOrNull(),days.maxOrNull(),volumeForewordFacts(letters,parts.map{it.title},o.paper,zone,dated),
+        volumeExcerpts(this,letters,parts.map{it.first.id to it.title},zone,dated))
 }
 
 // The instruction that follows the profile's prompt. The review shows it word for word.

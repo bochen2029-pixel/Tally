@@ -10,6 +10,8 @@ object ErrandsFeature:Feature {
     override val id="errands"
     override val breaker=Module.ERRANDS
     override val worldTitle="Errands"
+    // It looks things up on today's web, with today's model: not in a profile of another time (Era.kt).
+    override val present=true
 
     // ·· navigation and chat (lane shell)
     override val pages get()=listOf(FeaturePage(Page.ERRANDS){ErrandsPage(it)})

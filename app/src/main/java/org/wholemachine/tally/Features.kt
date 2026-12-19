@@ -63,6 +63,16 @@ interface Feature {
     fun window(app:TallyApp,book:String,now:Long):WindowSignal?=null
     // The bound volume: pictures a feature prints among a book's letters (Go's finished games). letters: the book's own.
     fun plates(app:TallyApp,book:LetterBook,letters:List<Exchange>):List<VolumePlate> = emptyList()
+
+    // Another time (Era.kt)
+    // A profile written from another time: the feature that keeps it names its era (Y2K). Null: the profile lives now.
+    fun era(app:TallyApp,book:String):Era?=null
+    // This feature brings today's world into a letter (a second model, a live page, mail and calendars, a meeting, a
+    // computer, the years of our calendar) or needs more than words from the model. A profile of another time goes
+    // without it: its rows, its hooks in chat, its claims and its lines in Tally's world (Features.inBook).
+    val present:Boolean get()=false
+    // The New correspondence page: a way to begin that this feature offers (Y2K's), under the prompt (HomeModel.newWay).
+    @Composable fun NewBookRows(vm:HomeModel){}
 }
 
 // A page of a feature: its route, where Back goes, whether it needs an open profile and whether Send works on it (Go).
@@ -73,6 +83,11 @@ class FeaturePage(val page:Page,val back:Page=Page.CHAT,val needsBook:Boolean=tr
 class DraftClaim(val what:String,val exclusive:Boolean=false,
                  val line:@Composable (free:Boolean)->Unit,val open:(HomeModel)->Unit)
 class ThreadCard(val key:String,val content:@Composable ()->Unit)
+// A way to begin a correspondence that a feature offers on the New correspondence page (NewBookRows), once chosen
+// (HomeModel.newWay). by: the feature's id. problem: why Start writing can't go yet. ready: runs first, off the main thread
+// (a key to keep). keep: the options the new book starts with (Tape.settings writes them under option/ in the transaction
+// that makes it). Such a book may write with a key of its own: the connection is checked only when a key is given.
+class NewWay(val by:String,val problem:()->String?,val ready:(TallyApp)->Unit={},val keep:(book:String,now:Long)->Map<String,String>)
 class LetterMark(val by:String,val label:String,val cited:Boolean=false)   // cited: read aloud without [1]
 class CopyDir(val dir:String,val names:Regex,val stored:Boolean)
 class WindowSignal(val yourMove:Boolean=false,val onItsWay:Boolean=false,val plans:Boolean=false,val opens:String?=null)
@@ -86,11 +101,15 @@ object Features {
     val all:List<Feature> = listOf(
         PostboxFeature, KernelFeature, WagersFeature, VolumeFeature, ChaptersFeature, LookbackFeature,
         WorkshopFeature, ConsultFeature, ErrandsFeature, GoFeature, RecordsFeature, MeetingsFeature,
-        ByPostFeature, AgendaFeature, CheckinFeature, QuietFeature, TrialFeature, EncloseFeature,
+        ByPostFeature, AgendaFeature, CheckinFeature, QuietFeature, TrialFeature, EncloseFeature, Y2kFeature,
     )
     fun on(app:TallyApp)=all.filter{f->f.breaker?.let(app::allows) ?:true}
+    // A profile's features: all of them, but in a profile of another time (Era.kt) only the timeless ones.
+    val timeless:List<Feature> get()=listOf(Y2kFeature)
+    fun inBook(app:TallyApp,book:String?):List<Feature> = if(book!=null && app.era(book)!=null)timeless else all
+    fun on(app:TallyApp,book:String?):List<Feature> = inBook(app,book).filter{f->f.breaker?.let(app::allows) ?:true}
     fun page(p:Page)=all.firstNotNullOfOrNull{f->f.pages.firstOrNull{it.page==p}}
     fun claim(vm:HomeModel,b:LetterBook,draft:String):DraftClaim? =
-        if(vm.photo!=null)null else on(vm.app).firstNotNullOfOrNull{runCatching{it.claim(vm,b,draft)}.getOrNull()}
+        if(vm.photo!=null)null else on(vm.app,b.id).firstNotNullOfOrNull{runCatching{it.claim(vm,b,draft)}.getOrNull()}
     fun mark(e:Exchange)=all.firstNotNullOfOrNull{runCatching{it.mark(e)}.getOrNull()}
 }

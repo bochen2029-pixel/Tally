@@ -14,8 +14,13 @@ fun Exchange.modelResponded(streaming:Boolean=false):Boolean =
 
 // Reversible rendering. Only assistant text passes through this function.
 // Process complete chat snapshots or speech phrases, never individual tokens.
-private fun ReplySettings.dashes(raw:String):String {
-    if(!removeEmDashes || '\u2014' !in raw)return raw
+internal fun ReplySettings.dashes(raw:String):String =
+    if(removeEmDashes)withoutLongDashes(raw) else raw
+
+internal fun withoutLongDashes(text:String):String {
+    val raw=if('&' in text)text.replace("&mdash;","\u2014",true).replace("&#8212;","\u2014")
+        .replace("&#x2014;","\u2014",true) else text
+    if('\u2014' !in raw)return raw
     val out=StringBuilder(raw.length)
     var i=0
     while(i<raw.length){

@@ -247,7 +247,7 @@ class PostStore(private val app:TallyApp){
     // letter of theirs. A blank text only asks whether one could be taken. False: Post it later is off, no key is
     // saved, or the outbox is full.
     fun reply(book:String,text:String,now:Long=System.currentTimeMillis()):Boolean{
-        if(!app.allows(Module.POSTBOX) || runCatching{tape.account()}.getOrNull()==null || text.length>MAX_LETTER)return false
+        if(!app.allows(Module.POSTBOX) || runCatching{app.connection(book)}.getOrNull()==null || text.length>MAX_LETTER)return false
         if(text.isBlank())return list(book).size<POST_WAITING
         return add(book,text.trim(),now,now,box=true)!=null
     }
@@ -376,7 +376,7 @@ object Postbox{
         if(w.claimed>0L)return "posting"
         if(now<w.due){store.arm(book,w);return "waiting"}
         val db=app.tape
-        val key=runCatching{db.account()}.getOrNull()
+        val key=runCatching{app.connection(book)}.getOrNull()
         val before=runCatching{db.load(book)}.getOrNull()
         val queue=store.list(book)
         val hold=if(before==null)PostHold("Couldn’t read this profile’s letters. It will be tried again.",now+HOUR)

@@ -130,11 +130,13 @@ object VolumeDesk{
         }
         scope.launch{
             try{
-                val account=app.tape.account() ?:throw RequestIssue("No AI provider key is saved, so nothing was sent. Add one in Settings first.")
-                if(account.route!=route)throw RequestIssue("Your AI provider changed after you read what would be sent, so nothing was sent. Ask again.")
+                // A profile of another time: its era's writer writes it (Era.kt).
+                val era=app.era(book)
+                val account=app.connection(book) ?:throw RequestIssue(era?.missing ?:"No AI provider key is saved, so nothing was sent. Add one in Settings first.")
+                if((era?.route ?:account.route)!=route)throw RequestIssue("Your AI provider changed after you read what would be sent, so nothing was sent. Ask again.")
                 val fresh=app.tape.load(book)
                 val open=fresh.visibleHistory().mapTo(hashSetOf()){it.id}
-                val text=volumeForewordText(api.receive(volumeForewordFrame(fresh.prompt,ask.facts,going.filter{it.id in open}),account){})
+                val text=volumeForewordText(api.receive(volumeForewordFrame(fresh.prompt,ask.facts,going.filter{it.id in open}).copy(era=era),account){})
                 if(text.isBlank())throw RequestIssue("The answer came back empty. Nothing was kept.")
                 val written=VolumeForeword(text,System.currentTimeMillis(),route.host.label+" · "+route.model,ask.letters,ask.first,ask.last)
                 withContext(io){app.tape.configure(FOREWORD_WRITTEN+book,written.packed())}
@@ -429,7 +431,9 @@ private fun Context.volumeActivity():Activity?=when(this){
             editing="written"
         }
     }
-    val route=vm.latest?.routes?.active
+    // A profile of another time asks its era's writer, and its facts go without our dates (Era.kt).
+    val era=remember(book.id){app.era(book.id)}
+    val route=era?.route ?:vm.latest?.routes?.active
     val running=VolumeDesk.running
     val blocked=when{
         app.switches.plain -> "Text only is on, so nothing is asked from here. Switch features back on in Circuit breakers."
@@ -478,7 +482,7 @@ private fun Context.volumeActivity():Activity?=when(this){
     }
     if(reviewing && route!=null){
         val ask by produceState<VolumeAsk?>(null,book,options){
-            value=withContext(Dispatchers.Default){runCatching{book.volumeAsk(options)}.getOrNull()}
+            value=withContext(Dispatchers.Default){runCatching{book.volumeAsk(options,dated=era==null)}.getOrNull()}
         }
         val off=remember(unticked){unticked.split('\n').filter{it.isNotEmpty()}.toSet()}
         ForewordReview(name,route,ask,off,{key,tick->unticked=(if(tick)off-key else off+key).joinToString("\n")},{reviewing=false}){a,going->

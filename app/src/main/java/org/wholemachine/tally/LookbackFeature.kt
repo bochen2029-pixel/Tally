@@ -10,6 +10,8 @@ object LookbackFeature:Feature {
     override val id="lookback"
     override val breaker:Module?=null
     override val worldTitle="Year in letters"
+    // It counts our years ("On this day in 2025"): a profile of another time goes without it (Era.kt).
+    override val present=true
 
     // ·· navigation and chat (lane shell)
     override val pages get()=listOf(FeaturePage(Page.YEAR){YearPage(it)})

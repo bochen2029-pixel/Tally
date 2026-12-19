@@ -24,9 +24,13 @@ enum class ModelHost(val label:String,val wire:Wire,val origin:String,val sugges
     CEREBRAS("Cerebras",Wire.CHAT,"https://api.cerebras.ai/v1","gpt-oss-120b"),
     HUGGINGFACE("Hugging Face",Wire.CHAT,"https://router.huggingface.co/v1","deepseek-ai/DeepSeek-V4.1-Flash"),
     AZURE("Azure OpenAI",Wire.RESPONSES,"",""),
-    CUSTOM("Other",Wire.CHAT,"","");
+    CUSTOM("Other",Wire.CHAT,"",""),
+    // General Reasoning's Relic writes only the letters of a correspondence from 1999 (Era.kt, Hosts.kt), with its tools.
+    RELIC("General Reasoning",Wire.CHAT,"https://api.gr.inc/v1","relic-y2k-20b-chat");
     // A key pasted for a fixed host is checked once against its model list. Refuseless keeps its own default.
     val picksModel get()=origin.isNotEmpty() && this!=REFUSELESS
+    // A host the owner can choose as the connection. General Reasoning never is, and never gets a request but an era's.
+    val offered get()=this!=RELIC
 }
 
 // A prefix proposes a route. Never test a pasted secret against several hosts.
@@ -48,6 +52,8 @@ fun hintFor(value:String):ModelHost?{
         key.startsWith("fw_")->ModelHost.FIREWORKS
         key.startsWith("csk-")->ModelHost.CEREBRAS
         key.startsWith("hf_")->ModelHost.HUGGINGFACE
+        // General Reasoning (a Y2K correspondence's key). OpenRouter's keys begin sk-or- instead.
+        key.startsWith("or_")->ModelHost.RELIC
         else->null
     }
 }
@@ -167,7 +173,7 @@ class Accounts(val active:ModelHost?=null,val entries:Map<ModelHost,ChatAccount>
     val current get()=entries[active]
     fun visible()=RouteList(current?.route,entries.values.map{it.route})
     fun select(route:ModelRoute,key:String?,activate:Boolean=true):Accounts{
-        require(route.issue()==null)
+        require(route.issue()==null && route.host.offered)
         val old=entries[route.host]
         val secret=key ?: old?.takeIf{it.route.sameDestination(route)}?.key ?:error("A key is required at this destination.")
         val updated=ChatAccount(route,secret)

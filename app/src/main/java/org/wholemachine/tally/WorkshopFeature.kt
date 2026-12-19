@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.dp
 object WorkshopFeature:Feature {
     override val id="workshop"
     override val breaker=Module.WORKSHOP
+    // A computer of today's and today's model drafting its task: not in a profile of another time (Era.kt).
+    override val present=true
 
     // ·· navigation and chat (lane shell)
     override val pages get()=listOf(FeaturePage(Page.WORKSHOP){WorkshopPage(it)},FeaturePage(Page.RESULTS){ResultsPage(it)})

@@ -1,7 +1,6 @@
 package org.wholemachine.tally
 
 import kotlinx.serialization.json.*
-import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -92,7 +91,8 @@ fun GoGrid.diagram():String=buildString{
 }
 
 private val noteDay=DateTimeFormatter.ofPattern("EEEE, MMMM d 'at' h:mm a",Locale.US)
-private fun noteTime(t:Long,zone:ZoneId)=Instant.ofEpochMilli(t).atZone(zone).format(noteDay)
+// On the reader's calendar (worldMoment): hers in a profile of another time.
+private fun noteTime(t:Long,zone:ZoneId)=worldMoment(t,zone).format(noteDay)
 private const val ON_THE_BOARD="Stones are placed on the board only. A move named in a letter is talk and places no stone."
 
 fun goResult(g:GoGame):String{

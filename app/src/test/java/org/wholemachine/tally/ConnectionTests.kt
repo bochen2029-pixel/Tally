@@ -18,7 +18,7 @@ class ConnectionTests {
     }.build()
     private val prompt=frame("Tally's original voice",listOf(Exchange("1","Question","Reply")),"My new letter")
     @Test fun sendAndReceiveInEveryFormat(){
-        val routes=ModelHost.entries.map{when(it){
+        val routes=ModelHost.entries.filter{it.offered}.map{when(it){
             ModelHost.CUSTOM->ModelRoute(it,"example","https://chat.example/v1")
             ModelHost.AZURE->ModelRoute(it,"my-deployment","https://my-resource.openai.azure.com")
             else->ModelRoute(it)

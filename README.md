@@ -1,10 +1,22 @@
-# Tally for Android
+# Tally 0.16.5 · Y2K Special Edition
 
-**Write to an AI today, pick up the conversation tomorrow, and see which earlier letters came back.** Tally keeps each correspondence in SQLite on your Android phone. You choose the voice, decide what stays in context and can look at the exact text before you send it.
+**A letter before midnight.** Start a correspondence at noon on Friday, December 31, 1999. Try asking her what belongs in a time capsule that nobody will understand in thirty years.
 
-**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.16.0/Tally-0.16.0.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.16.0/Tally-0.16.0.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.16.0)
+**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.16.5/Tally-0.16.5.apk)** · [APK and guides in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.16.5/Tally-0.16.5.zip) · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.16.5)
 
-Android 8 or newer · Version 0.16.0 · MIT-licensed source
+Android 8 or newer · MIT-licensed source · [Regular Tally](https://github.com/bochen2029-pixel/Tally/tree/main)
+
+## The hidden switch
+
+Open **Library → New correspondence → Y2K mode**. On a new installation, turn on **Y2K mode** on the welcome screen. Enter a [General Reasoning key](https://platform.gr.inc/) and tap **Start writing** or **Begin**. One key covers both [Relic](https://www.gr.inc/releases/relic) and [BackSearch](https://www.gr.inc/backsearch). Usage may cost money.
+
+Each Y2K correspondence starts fresh. The date advances with elapsed time until December 31, 2000. Ask Tally to look something up, or use the globe for one message. The archive stops at December 31, 1999. **Web of 1999** opens the passages behind a reply. A missing page tells you only what the archive could find. Treat dates and other facts as fallible.
+
+Y2K is a text conversation with its own history, prompt, and memory. **Settings → View context** shows the request preview. The ordinary provider picker, live web lookup, recordings, connected records, and tools such as specialists are for regular conversations. Turn off **Library → Y2K for new chats** to start another regular chat. The switch leaves existing profiles alone.
+
+This edition uses the regular package and signing key. You can install it over 0.16.0. Use the Library to switch modes. An older APK cannot normally be installed over a newer one. Keep a copy of your letters before changing installations.
+
+## Regular Tally
 
 | A voice of your own | A remembered detail | Room for quiet |
 | :---: | :---: | :---: |
@@ -174,9 +186,9 @@ The [illustrated phone guide](docs/Tally-Phone-Guide.pdf) covers providers and w
 
 ## Start on your phone
 
-1. Download **Tally-0.16.0.apk** or extract it from **Tally-0.16.0.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
+1. Download **Tally-0.16.5.apk** or extract it from **Tally-0.16.5.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
 2. Open the APK in Downloads. If Android asks, allow installation from that source and turn the permission off again afterward.
-3. Bring your own AI provider key. [Refuseless](https://docs.refuseless.com/quickstart) is the default. Tally connects directly from the phone using your account and credit. No personal VM, VPN or relay is required.
+3. For a Y2K correspondence, use the instructions under **The hidden switch** above. For a regular chat, bring your own AI provider key. [Refuseless](https://docs.refuseless.com/quickstart) is the default. Tally connects directly from the phone using your account and credit. No personal VM, VPN or relay is required.
 
 Deepgram adds dictation and spoken replies. TypeSafe JEV can check selected decisions. Both are optional for ordinary text chat. Join requires both keys. You can build and test the app without any keys.
 
@@ -368,6 +380,7 @@ To see recall at work, select **Last 4**, mention a lantern garden, exchange fou
 
 | Feature | What it uses |
 | --- | --- |
+| Y2K text chat | General Reasoning receives your prompt, selected letters and the correspondence’s date. BackSearch receives queries or page addresses for lookups. Selected passages go to Relic with the conversation and are kept on the phone with the reply. |
 | Text and photos | The selected model provider receives the prompt, chosen messages, temporary guidance and the current photo. |
 | Web access | DeepSeek receives search terms, a supplied link or an eligible question when automatic search is enabled. Retrieved excerpts go to the selected chat provider. |
 | Dictation and audio replies | [Deepgram](https://developers.deepgram.com/) receives audio for Nova-3 transcription and text for Aura-2 Thalia speech. |
@@ -449,6 +462,7 @@ Check the final instrumentation summary for failures. A test device can contain 
 
 The [app sources](app/src/main/java/org/wholemachine/tally) are Kotlin and Jetpack Compose with a Java MP3 encoder wrapper.
 
+- `Y2kFeature` selects an era for a new correspondence. `Relic` and `BackSearch` handle letters and lookups. `Y2kReading`, `Y2kCorrection`, and `Y2kContinuity` prepare passages, corrections, and follow-ups.
 - `Tape`, `Exchange`, `Memory` and `HistoryLane` keep the append-only conversation, hash chain, per-profile settings and recall index. A background worker prepares the index while new turns accumulate. The next request can use the prepared prefix and newer exchanges together.
 - `ReplyStyle`, `ReviewPlan` and `ReplyReviewer` handle length cues, typed decisions and review deadlines. `Transport` and `SseLineParser` handle streamed responses. `ReplyFlow` smooths incoming text separately from speech.
 - `Participation`, `TurnTaking` and `TurnUi` handle optional pauses, local overrides and written returns. `MessageTiming` groups several parts before a send.

@@ -22,6 +22,7 @@ class ModuleFenceTests {
         fun ownsCheck(name:String)=owns(name) || checks.any{Regex(it+"""\w*\.kt""").matches(name)}
     }
     private val fences=listOf(
+        Fence("y2k",listOf("Y2k","BackSearch","Relic"),"""\bModule\.Y2K\b""","""\b(?:Y2kEra|RelicKeys|BackSearch\w*|backSearch\w*|relicBody|relicLetter|relicDecoded|y2kMoment)\b"""),
         Fence("postbox",listOf("Postbox","PostLater"),"""\bModule\.POSTBOX\b""","""\bPage\.OUTBOX\b""",
             """\b\w*(?:Postbox|PostLater|PostStore|PostWorker|PostSeed|PostCards?|PostHold|Outbox)\w*""","""\b(?:postLater|outbox|postbox)\w*"""),
         Fence("kernel",listOf("Kernel"),"""\bModule\.BROWSER\b""","""\bPage\.BROWSER\b""","""\b\w*(?:Kernel|Browser)\w*""",
@@ -217,7 +218,7 @@ class ModuleFenceTests {
             val name=f::class.simpleName+".kt"
             assertTrue("$name exists",File(main,name).isFile)
             assertTrue("$name belongs to ${f.id}",fences.first{it.id==f.id}.owns(name))
-            assertTrue("${f.id} is lower case",f.id.matches(Regex("[a-z]+")))
+            assertTrue("${f.id} is lower case",f.id=="y2k" || f.id.matches(Regex("[a-z]+")))
         }
         assertEquals("leftovers name only fenced features",emptySet<String>(),leftovers.keys-fences.map{it.id}.toSet())
         assertEquals("device leftovers name only fenced features",emptySet<String>(),deviceLeftovers.keys-fences.map{it.id}.toSet())
@@ -271,7 +272,7 @@ class ModuleFenceTests {
     // design-014 §3.5: twelve sources; the workshop, Kernel, records and enclosures add nothing, and a trial never gets
     // the world. Meetings start off. The titles are the switches' labels on the World page.
     @Test fun worldSourcesFollowTheDesign(){
-        assertEquals(setOf("kernel","workshop","records","trial","enclose"),Features.all.filter{it.worldTitle.isEmpty()}.map{it.id}.toSet())
+        assertEquals(setOf("kernel","workshop","records","trial","enclose","y2k"),Features.all.filter{it.worldTitle.isEmpty()}.map{it.id}.toSet())
         val titles=Features.all.map{it.worldTitle}.filter{it.isNotEmpty()}
         assertEquals("titles are unique",titles.size,titles.toSet().size)
         assertEquals(listOf("meetings"),Features.all.filter{!it.worldByDefault}.map{it.id})

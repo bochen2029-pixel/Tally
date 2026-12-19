@@ -113,7 +113,43 @@ import androidx.compose.ui.window.*
     }
 }
 
-@Composable fun WebLinks(refs:String,browser:Boolean=false){
+// via: where the pages came from, when another writer read them (a profile of another time, Era.sources).
+@Composable fun WebLinks(refs:String,browser:Boolean=false,via:String?=null){
+    if(via!=null){
+        if(refs=="no-pages" || refs=="unavailable"){
+            Minor(if(refs=="no-pages")"Web of 1999 · No matching pages" else "Web of 1999 · Unavailable",
+                Modifier.padding(vertical=7.dp))
+            return
+        }
+        val notes=remember(refs){y2kReadings(refs)}
+        if(notes.isNotEmpty()){
+            var showing by remember{mutableStateOf(false)}
+            TextButton(onClick={showing=!showing},contentPadding=PaddingValues(horizontal=3.dp)){
+                Icon(Icons.Outlined.Language,null,Modifier.size(17.dp))
+                Text(if(showing)"Hide sources" else "Web of 1999 · "+notes.size,Modifier.padding(start=6.dp))
+            }
+            if(showing)Dialog(onDismissRequest={showing=false},properties=DialogProperties(usePlatformDefaultWidth=false)){
+                Column(Modifier.fillMaxSize().background(Paper).safeDrawingPadding()){
+                    Header("Web of 1999",{showing=false})
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(edge)){
+                        Minor("Passages Tally saw for this reply",color=Leaf)
+                        for(item in notes){
+                            Spacer(Modifier.height(16.dp))
+                            HorizontalDivider(color=Rule)
+                            Spacer(Modifier.height(14.dp))
+                            Text(item.title,fontFamily=Serif,color=Ink,fontSize=19.sp)
+                            Minor(publicLink(item.url)?.host.orEmpty()+" · "+item.day+if(item.opened)"" else " · Excerpt")
+                            Spacer(Modifier.height(8.dp))
+                            androidx.compose.foundation.text.selection.SelectionContainer {
+                                Text(item.passage,color=Ink,fontSize=15.sp,lineHeight=22.sp)
+                            }
+                        }
+                    }
+                }
+            }
+            return
+        }
+    }
     val items=remember(refs){references(refs)}
     if(items.isEmpty())return
     var open by remember {mutableStateOf(false)}
@@ -127,7 +163,7 @@ import androidx.compose.ui.window.*
         Column(Modifier.fillMaxSize().background(Paper).safeDrawingPadding()){
             Header("Web sources",{open=false})
             Column(Modifier.verticalScroll(rememberScrollState()).padding(edge)){
-                Label(if(browser)"Read in Kernel · site only" else "Retrieved through DeepSeek")
+                Label(via ?:if(browser)"Read in Kernel · site only" else "Retrieved through DeepSeek")
                 Minor(if(browser)"Only the site address was saved. The temporary browser was closed." else "Tap a link to open it in your browser. The list shows sources retrieved for this answer.",Modifier.padding(vertical=10.dp))
                 if(issue)Minor("No browser could open that link.",color=Clay)
                 items.forEachIndexed{i,item->

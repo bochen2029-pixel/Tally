@@ -144,7 +144,7 @@ class AgendaWorker(ctx:Context, params:WorkerParameters):Worker(ctx,params) {
                 }
             }
             if(!app.allows(Module.FIRST))continue
-            val secret=db.account()
+            val secret=app.connection(p.book)
             if (secret==null || !book.openToALetter()) continue
             val net=app.getSystemService(android.net.ConnectivityManager::class.java)
             if (net.activeNetwork==null) { retry=true; continue }
@@ -163,7 +163,8 @@ class AgendaWorker(ctx:Context, params:WorkerParameters):Worker(ctx,params) {
                     continue
                 }
                 // A Write first letter knows Tally's world too (World.kt): the note in words, never a picture.
-                val request=app.worldly(book,p.id,followUp(book,p,now,app.allows(Module.MEMORY)).stamped(book.replies.dateline && app.allows(Module.DATELINE)),null)
+                // In a profile of another time it is dated on her calendar and goes to its era's writer (Era.kt).
+                val request=app.worldly(book,p.id,followUp(book,p,now,app.allows(Module.MEMORY),app.era(p.book)).stamped(book.replies.dateline && app.allows(Module.DATELINE)),null)
                 val msg=api.receive(request,secret){}.trim()
                 val last = book.visibleHistory().lastOrNull{it.answer!=null}
                 if (passedQuietly(msg) || !app.allows(Module.FIRST) || (p.source.isNotBlank() && !app.allows(Module.MEMORY))) db.closePlan(p,"quiet")

@@ -14,6 +14,8 @@ import androidx.compose.ui.unit.dp
 object KernelFeature:Feature {
     override val id="kernel"
     override val breaker=Module.BROWSER
+    // A browser on today's web: not in a profile of another time (Era.kt).
+    override val present=true
 
     // ·· navigation and chat (lane shell)
     override val pages get()=listOf(FeaturePage(Page.BROWSER){BrowserPage(it)})

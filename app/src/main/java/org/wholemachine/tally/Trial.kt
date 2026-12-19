@@ -167,9 +167,11 @@ class TrialModel(application:Application):AndroidViewModel(application){
             try{
                 text=withContext(Dispatchers.IO){
                     if(!app.allows(Module.TRIAL))throw RequestIssue("Try a voice is off in Circuit breakers.")
-                    val secret=app.tape.account() ?:throw RequestIssue("Add an AI provider key in Settings, then try again.")
-                    if(secret.route!=route)throw RequestIssue("The connection changed. Go back to the editor and try again.")
-                    ReplyFeed{if(transport===t)live=it}.use{feed->t.receive(plan.frame,secret){feed.add(it)}}
+                    // A profile of another time tries the voice with its era's writer, as its letters go (Era.kt).
+                    val era=app.era(book)?.takeIf{it.route==route}
+                    val secret=app.connection(book) ?:throw RequestIssue(era?.missing ?:"Add an AI provider key in Settings, then try again.")
+                    if((era?.route ?:secret.route)!=route)throw RequestIssue("The connection changed. Go back to the editor and try again.")
+                    ReplyFeed{if(transport===t)live=it}.use{feed->t.receive(plan.frame.copy(era=era),secret){feed.add(it)}}
                 }
             }catch(e:CancellationException){throw e}
             catch(e:Exception){problem=trialFailure(e,t.stopped,specialistName(route))}
@@ -232,7 +234,9 @@ class TrialModel(application:Application):AndroidViewModel(application){
     // the reply shows without the open profile's display rules. The open profile's letters are offered as samples.
     val unstarted=vm.returnTo!=Page.SETTINGS
     val name=if(unstarted)vm.profileName.trim().ifBlank{"Tally"} else book.displayName
-    val route=vm.latest?.routes?.active?.takeIf{vm.app.allows(Module.TRIAL)}
+    // An open profile of another time tries its era's writer (Era.kt); a draft for a new correspondence, the connection.
+    val era=remember(book.id,unstarted){if(unstarted)null else vm.app.era(book.id)}
+    val route=(era?.route ?:vm.latest?.routes?.active)?.takeIf{vm.app.allows(Module.TRIAL)}
     val shown=desk.shown
     if(shown==null)TrialChooser(vm,desk,book,unstarted,route,name)
     else TrialOutcome(vm,desk,book,if(unstarted)ReplySettings() else book.replies,shown,route,name)

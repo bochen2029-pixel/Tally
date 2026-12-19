@@ -39,13 +39,14 @@ internal fun since(then:ZonedDateTime,now:ZonedDateTime):String {
 
 // Null when the last reply is recent and from the same day. When the last letters before this one are letters she wrote
 // by herself, it names them instead, after any gap (herself, as a stamp names them: "your letter of Tuesday 9:04 AM,
-// which you wrote first").
-fun datelineFor(lastReply:Long?,now:Long,zone:ZoneId=ZoneId.systemDefault(),herself:String=""):String? {
-    val at=Instant.ofEpochMilli(now).atZone(zone)
+// which you wrote first"). lived: her calendar, in a profile written from another time (Era.kt).
+fun datelineFor(lastReply:Long?,now:Long,zone:ZoneId=ZoneId.systemDefault(),herself:String="",
+                lived:(ZonedDateTime)->ZonedDateTime={it}):String? {
+    val at=lived(Instant.ofEpochMilli(now).atZone(zone))
     val written=at.format(dayFormat)
     if(herself.isNotEmpty())return "[$written · after $herself]"
     if(lastReply==null)return "[$written]"
-    val then=Instant.ofEpochMilli(lastReply).atZone(zone)
+    val then=lived(Instant.ofEpochMilli(lastReply).atZone(zone))
     if(now-lastReply<DATELINE_GAP && then.toLocalDate()==at.toLocalDate())return null
     val days=ChronoUnit.DAYS.between(then.toLocalDate(),at.toLocalDate())
     val day=if(days in 2..364)", on "+then.format(shortDay) else ""
@@ -53,13 +54,16 @@ fun datelineFor(lastReply:Long?,now:Long,zone:ZoneId=ZoneId.systemDefault(),hers
 }
 
 // The date line for this letter and the stamps of the earlier ones (stamped). A photo letter is dated too: the image
-// turn carries the line in its words (Frame.messages). Decisions (jsonOnly) never are.
+// turn carries the line in its words (Frame.messages). Decisions (jsonOnly) never are. A letter of another time is
+// dated on her calendar (Frame.era).
 fun Frame.dated(book:LetterBook,on:Boolean,now:Long=System.currentTimeMillis(),zone:ZoneId=ZoneId.systemDefault()):Frame{
     if(!on || jsonOnly)return this
     val f=stamped(true,zone)
-    val herself=f.pairs.takeLastWhile{it.outgoing}.named(Instant.ofEpochMilli(now).atZone(zone),zone)
-    return f.copy(dateline=datelineFor(book.lastReplyAt(),now,zone,herself).orEmpty())
+    val herself=f.pairs.takeLastWhile{it.outgoing}.named(lived(Instant.ofEpochMilli(now).atZone(zone)),zone,this::lived)
+    return f.copy(dateline=datelineFor(book.lastReplyAt(),now,zone,herself,this::lived).orEmpty())
 }
+// A moment as the letter's reader lives it: ours, or her calendar's in a profile of another time (Era.kt).
+private fun Frame.lived(t:ZonedDateTime):ZonedDateTime=era?.lived(t) ?:t
 
 // Earlier letters keep their dates (design-015, lane time). On the wire only, as the date line: Frame.wireText puts a
 // letter's stamp before its words, and the tape, review and recall keep the words alone. Absolute words only, so a letter
@@ -98,7 +102,7 @@ private fun Frame.stampsOf(zone:ZoneId):Map<String,String>{
     var seen=false
     var before:ZonedDateTime?=null
     for(e in pairs){
-        val at=e.written(zone)
+        val at=e.written(zone,this::lived)
         when{
             e.outgoing->if(seen)herself+=e
             e.id in back->out[e.id]=at?.let{"[From "+it.format(wholeDay)+" · brought back from earlier letters]"} ?:"[Brought back from earlier letters]"
@@ -106,7 +110,7 @@ private fun Frame.stampsOf(zone:ZoneId):Map<String,String>{
                 val prev=before
                 if(at!=null && (prev==null || herself.isNotEmpty() || at.toLocalDate()!=prev.toLocalDate() ||
                         at.toInstant().toEpochMilli()-prev.toInstant().toEpochMilli()>=DATELINE_GAP))
-                    out[e.id]="["+at.format(dayFormat)+(if(herself.isEmpty())"" else " · after "+herself.named(at,zone))+"]"
+                    out[e.id]="["+at.format(dayFormat)+(if(herself.isEmpty())"" else " · after "+herself.named(at,zone,this::lived))+"]"
                 before=at
                 seen=true
                 herself.clear()
@@ -117,15 +121,16 @@ private fun Frame.stampsOf(zone:ZoneId):Map<String,String>{
 }
 
 // When a letter was written: a letter that waited, when it came (its pause); else when its reply went on the tape. On the
-// clock it was saved under, as its postmark and the bound volume date it (VolumeText.kt).
-private fun Exchange.written(zone:ZoneId):ZonedDateTime?=(pause?.at?.takeIf{it>0L} ?:posted).takeIf{it>0L}?.let{t->
-    Instant.ofEpochMilli(t).atZone(offset?.let{runCatching{ZoneOffset.of(it)}.getOrNull()} ?:zone)
-}
+// clock it was saved under, as its postmark and the bound volume date it (VolumeText.kt), and as its reader lives it.
+private fun Exchange.written(zone:ZoneId,lived:(ZonedDateTime)->ZonedDateTime):ZonedDateTime?=
+    (pause?.at?.takeIf{it>0L} ?:posted).takeIf{it>0L}?.let{t->
+        lived(Instant.ofEpochMilli(t).atZone(offset?.let{runCatching{ZoneOffset.of(it)}.getOrNull()} ?:zone))
+    }
 
 // A letter she wrote by herself as the next stamp names it, by the feature that wrote it (Features.mark): its weekday and
 // time when it was written within the week before ref, else its date.
-private fun Exchange.byHerself(ref:ZonedDateTime,zone:ZoneId):String{
-    val at=written(zone)?.let{t->
+private fun Exchange.byHerself(ref:ZonedDateTime,zone:ZoneId,lived:(ZonedDateTime)->ZonedDateTime):String{
+    val at=written(zone,lived)?.let{t->
         val days=ChronoUnit.DAYS.between(t.toLocalDate(),ref.toLocalDate())
         " of "+t.format(if(days in 0L..6L)weekClock else if(t.year==ref.year)dayClock else dayFormat)
     }.orEmpty()
@@ -136,6 +141,7 @@ private fun Exchange.byHerself(ref:ZonedDateTime,zone:ZoneId):String{
         else->"your letter$at, which you wrote by yourself"
     }
 }
-private fun List<Exchange>.named(ref:ZonedDateTime,zone:ZoneId):String=map{it.byHerself(ref,zone)}.let{n->
+private fun List<Exchange>.named(ref:ZonedDateTime,zone:ZoneId,lived:(ZonedDateTime)->ZonedDateTime):String=
+    map{it.byHerself(ref,zone,lived)}.let{n->
     if(n.size<2)n.joinToString("") else n.dropLast(1).joinToString(", ")+", and "+n.last()
 }

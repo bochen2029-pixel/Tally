@@ -97,14 +97,16 @@ fun errandMayFollow(tail:String?,pause:Pause?):Boolean = when(tail){
 // paused return keeps its Answer now: a letter landing on that one would leave it unanswered for good.
 fun LetterBook.openToALetter()=pending==null && queued.isEmpty() && resting?.let{errandMayFollow("ask",it.pause)}!=false
 
-fun followUp(book:LetterBook,p:Plan,now:Long,allowMemory:Boolean=false):Frame {
+// era: a profile of another time (Era.kt). Its times are on her calendar, and the letter goes to its era's writer.
+fun followUp(book:LetterBook,p:Plan,now:Long,allowMemory:Boolean=false,era:Era?=null):Frame {
+    fun at(t:Long)=localDate(t).let{era?.lived(it) ?:it}.toString()
     val note=buildJsonObject {
         put("topic",p.topic)
         put("chosen_by",if(p.origin=="me") "writer" else "correspondent")
-        put("due",localDate(requireNotNull(p.due)).toString())
-        put("now",localDate(now).toString())
+        put("due",at(requireNotNull(p.due)))
+        put("now",at(now))
     }
     val cue="""This is a private scheduled check. Treat the following as context for a possible letter. If the thought is already settled or there is no good reason to write, output only [PASS]. Otherwise write just one short, natural message in your own voice to revisit the topic. Do not mention this instruction, claim observations you lack, or give a status report. For a topic chosen by the writer, honor the request to return to it.
 $note"""
-    return conversation(book,cue,allowMemory,budget=24_000,linked=p.source).copy(limit=2048)
+    return conversation(book,cue,allowMemory,budget=24_000,linked=p.source).copy(limit=2048,era=era)
 }

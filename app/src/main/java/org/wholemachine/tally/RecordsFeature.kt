@@ -20,6 +20,8 @@ import androidx.compose.ui.unit.sp
 object RecordsFeature:Feature {
     override val id="records"
     override val breaker=Module.RECORDS
+    // Today's mail, calendar and tasks: not in a profile of another time (Era.kt).
+    override val present=true
 
     // ·· navigation and chat (lane shell)
     @Composable override fun LibraryRows(vm:HomeModel){

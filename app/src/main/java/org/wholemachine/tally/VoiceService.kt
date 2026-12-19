@@ -152,7 +152,9 @@ class VoiceService: Service() {
                     outcome=VoiceState(status="Transcribed",draft=text,book=id)
                     break
                 }
-                val inviteBrowser=if(mode==HOT && app.visibleChat==id && app.allows(Module.BROWSER))browserInvitation(text) else null
+                // A profile of another time (Era.kt): no browser, records, web lookup or meeting of the present, only letters.
+                val era=app.era(id)
+                val inviteBrowser=if(mode==HOT && app.visibleChat==id && app.allows(Module.BROWSER) && era==null)browserInvitation(text) else null
                 if(inviteBrowser!=null){
                     app.command.compareAndSet(null,Shortcut(profile=id,browser=inviteBrowser.url))
                     break
@@ -172,12 +174,12 @@ class VoiceService: Service() {
                     }
                     break
                 }
-                val armed=app.briefsArmed(id)
-                if(mode==HOT && app.allows(Module.RECORDS) && recordQuestion(text)){
+                val armed=era==null && app.briefsArmed(id)
+                if(mode==HOT && app.allows(Module.RECORDS) && era==null && recordQuestion(text)){
                     outcome=VoiceState(status="Review records",draft=text,book=id)
                     break
                 }
-                val explicit=if(mode==HOT)requestedWeb(text) else null
+                val explicit=if(mode==HOT)app.requestedWebIn(id,text) else null
                 val access=app.webAccess(id)
                 if(explicit!=null){
                     val issue=explicit.blocked(access,db.accounts().entries.containsKey(ModelHost.DEEPSEEK))
@@ -188,7 +190,7 @@ class VoiceService: Service() {
                 }
                 val meetingShortcut=briefFor(text)
                 val recallRequest=app.listenForRecall(id) && runCatching{archiveQuery(text).explicit}.getOrDefault(false)
-                if(explicit==null && !continuation && app.command.value==null && app.visibleChat==id && app.allows(Module.INVITES) &&
+                if(explicit==null && !continuation && app.command.value==null && app.visibleChat==id && app.allows(Module.INVITES) && era==null &&
                     (mode!=PHOTOS || armed) && !invitationBlocked(text) && secondsFor(text)==null &&
                     !recallRequest && (armed || potentialInvitation(text)) && meetingShortcut!=""){
                     status("Listening for a meeting brief…")
@@ -211,7 +213,7 @@ class VoiceService: Service() {
                         app.command.value=Shortcut(seconds)
                         break
                     }
-                    if(brief!=null && app.allows(Module.MEETING)){
+                    if(brief!=null && app.allows(Module.MEETING) && era==null){
                         app.command.value=Shortcut(meetingFocus=brief,profile=id)
                         break
                     }
@@ -228,7 +230,7 @@ class VoiceService: Service() {
                     }
                 }
                 val b=db.load(id)
-                val secret=db.account()
+                val secret=app.connection(id)
                 if(closing) break
                 if(b.pending!=null || secret==null || db.currentId()!=id || b.draft.isNotBlank() || b.queued.isNotEmpty()) {
                     outcome=VoiceState(status="Transcript ready to review.",draft=text,book=id)

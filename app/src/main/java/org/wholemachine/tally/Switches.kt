@@ -38,6 +38,7 @@ enum class Module(val title:String,val detail:String) {
     POSTBOX("Post it later","Hold a letter you wrote and send it at a time you choose."),
     BROWSER("Kernel browser","Open a temporary hosted browser after approval. Cleanup still runs with this switch off."),
     GO("Correspondence Go","Open the board and allow moves for a game you start. Turning this off stops new calls. The clock keeps running."),
+    Y2K("Y2K correspondences","Write to Tally from 1999 in a correspondence begun that way, on General Reasoning with your key. Off, those letters wait. They never go to your provider."),
     PHOTO("Photo input","Attach a picture to a letter."),
     SEARCH("Web search","Allow explicit searches with a direct DeepSeek key. Enable per profile in Web access."),
     RECORDS("My records","Search this profile’s selected records on the phone and review excerpts before sharing."),

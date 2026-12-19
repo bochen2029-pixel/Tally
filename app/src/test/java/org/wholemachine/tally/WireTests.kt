@@ -13,7 +13,7 @@ class WireTests {
         assertEquals(sample.copy(jsonOnly=true).body(),sample.copy(jsonOnly=true).envelope(ModelRoute()))
     }
     @Test fun everyProviderPreservesPromptHistoryAndCurrentImage(){
-        val choices=ModelHost.entries.map{when(it){
+        val choices=ModelHost.entries.filter{it.offered}.map{when(it){
             ModelHost.CUSTOM->ModelRoute(it,"one","https://site.example/v1")
             ModelHost.AZURE->ModelRoute(it,"deployment","https://site.openai.azure.com")
             else->ModelRoute(it)

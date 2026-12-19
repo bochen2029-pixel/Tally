@@ -133,7 +133,7 @@ import kotlinx.coroutines.*
                 Spacer(Modifier.height(5.dp))
                 Minor("Choose a destination for all profiles. No automatic failover.")
                 FlowRow(Modifier.fillMaxWidth().padding(top=9.dp),horizontalArrangement=Arrangement.spacedBy(7.dp)){
-                    for(host in ModelHost.entries)FilterChip(r.host==host,{select(routes.route(host))},
+                    for(host in ModelHost.entries.filter{it.offered})FilterChip(r.host==host,{select(routes.route(host))},
                         label={Text(host.label,fontSize=13.sp)},enabled=!working,
                         trailingIcon=if(routes.saved.any{it.host==host}){{Icon(Icons.Outlined.Check,null,Modifier.size(14.dp))}}else null,
                         colors=FilterChipDefaults.filterChipColors(selectedContainerColor=Leaf,selectedLabelColor=OnLeaf))

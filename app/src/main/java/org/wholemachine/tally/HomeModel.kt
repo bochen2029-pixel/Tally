@@ -72,7 +72,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     val route get()=selectedRoute ?:latest?.routes?.offered() ?:ModelRoute()
     fun updatedKey(text:String){
         val newKey=text.trim()
-        val suggested=hintFor(newKey)
+        val suggested=hintFor(newKey)?.takeIf{it.offered}
         if(newKey.isNotEmpty() && suggested!=null && suggested!=route.host){
             selectedRoute=latest?.routes?.route(suggested) ?:ModelRoute(suggested)
             confirmedHost=false
@@ -86,6 +86,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         val k=key.trim()
         if(k.isNotBlank() && !validKey(k))return "Paste the key only, without spaces."
         if(k.isNotBlank())notAnApiKey(k,r.host)?.let{return it}
+        if(k.isNotBlank() && hintFor(k)?.offered==false)return hintFor(k)!!.label+" keys write only Y2K correspondences. Choose Y2K under New correspondence and paste it there."
         if(k.isNotBlank() && hintFor(k)!=r.host && !confirmedHost)return "Choose the provider for this key."
         val issue=r.issue()
         if(issue!=null)return issue
@@ -113,6 +114,25 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     var fatal by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var sending by mutableStateOf(false)
+    // A one-turn search choice. It belongs to the current composer, never
+    // to another profile. The saved ask carries it across retries.
+    var searchNext by mutableStateOf(false)
+    var mayAdd by mutableStateOf(false)
+        private set
+    var addedThought by mutableStateOf<String?>(null)
+        private set
+    fun addThought(){
+        val b=book ?:return
+        val pending=b.pending ?:return
+        if(!sending || !mayAdd || draft.isBlank() || app.era(b.id)==null)return
+        if(!listOf(pending.user).fits(draft)){info="This letter is full. Keep that for the next one.";return}
+        if(transport?.addThought(draft)!=true)return
+        mayAdd=false
+        addedThought=draft
+        saveDraft?.cancel()
+        val sent=draft
+        saveDraft=viewModelScope.launch(io){db.putDraft(b.id,sent)}
+    }
     var reply by mutableStateOf("")
     var reviewStage by mutableStateOf("")
     var inspect by mutableStateOf("")
@@ -216,14 +236,17 @@ class HomeModel(application:Application):AndroidViewModel(application) {
             val id=db.currentId()
             val providers=runCatching{db.accounts().visible()}
             val list=providers.getOrDefault(RouteList())
+            // A profile of another time writes with its era's key, whatever the connection (Era.kt).
+            val keySet=app.writes(id,list.active!=null)
             if(app.switches.plain) return@withContext Snapshot(id?.let{db.load(it).reusing(book)},db.library(),emptyList(),false,null,
-                list.active!=null,false,false,false,"1.5",false,false,list,providers.isFailure)
+                keySet,false,false,false,"1.5",false,false,list,providers.isFailure)
             Snapshot(id?.let{db.load(it).reusing(book)}, db.library(),id?.let { db.agenda(it) }.orEmpty(),
-                id!=null && db.awake(id),id?.let(db::planningStatus),list.active!=null,
+                id!=null && db.awake(id),id?.let(db::planningStatus),keySet,
                 db.serviceKey("deepgram")!=null,db.serviceKey("jev")!=null,db.setting("speak")=="1",db.setting("pause") ?: "1.5",db.setting("typed")=="1",db.setting("interrupt")=="1",list,providers.isFailure)
         }
         if(next.book!=null && next.book.id != book?.id) {
             pauseDispatch()
+            searchNext=false
             draft=next.book.draft
             app.writingIn=next.book.id.takeIf{draft.isNotBlank()}
             photoMenu=false;camera=null;snapshot=null;roll=false;findOnOpen=false;archiveRefs=null;recordsWindow=null
@@ -260,7 +283,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         }
     }
     fun changeDraft(s:String) {
-        if(sending || (busy && filing==null))return
+        if((sending && !mayAdd) || (busy && filing==null))return
         pauseDispatch()
         val parts=filing ?: book?.queued.orEmpty()
         if(!parts.fits(s)) { info="A complete letter can be up to 100,000 characters."; return }
@@ -283,9 +306,11 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         confirmedHost=false;selectedRoute=null
         if(app.voice.value.mode.isNotEmpty())app.stopService(android.content.Intent(app,VoiceService::class.java))
         stopReading()
-        prompt=book?.prompt ?: seed
+        prompt=book?.let{if(app.era(it.id)!=null)y2kVoice(it.prompt) else it.prompt} ?: seed
         profileName=book?.name.orEmpty()
         key=""
+        grInput="";clearGr=false
+        newWay=if(book?.let{app.era(it.id)}!=null)Y2kFeature.way(this) else null
         page=Page.SETTINGS
     }
     fun setSwitches(disabled:Set<String>) {
@@ -349,8 +374,24 @@ class HomeModel(application:Application):AndroidViewModel(application) {
     // draft (Try a voice, Trial.kt) doesn't revert it. The editor and the trial read this one state.
     var promptEdit by mutableStateOf("")
     fun editPrompt() { returnTo=page;promptEdit=prompt;page=Page.PROMPT }
-    // A provider chosen in Settings but never saved must not ride along into a new correspondence.
-    fun newBook() { prompt=seed; profileName=""; key=""; selectedRoute=null; confirmedHost=false; page=Page.NEW }
+    // A provider chosen in Settings but never saved must not ride along into a new correspondence, nor a way to begin one.
+    fun newBook() { prompt=seed; profileName=""; key=""; selectedRoute=null; confirmedHost=false; newWay=null; page=Page.NEW; chooseEra(defaultEra) }
+    // A way to begin chosen on the New correspondence page (a feature's, NewBookRows): Start writing begins the book so.
+    var newWay by mutableStateOf<NewWay?>(null)
+    var grInput by mutableStateOf("")
+    var clearGr by mutableStateOf(false)
+    var defaultEra by mutableStateOf(app.getSharedPreferences("newBook",0).getBoolean("y2k",false))
+    fun preferEra(enabled:Boolean){
+        defaultEra=enabled
+        app.getSharedPreferences("newBook",0).edit().putBoolean("y2k",enabled).apply()
+    }
+    fun chooseEra(enabled:Boolean){
+        preferEra(enabled)
+        key=""; grInput="";clearGr=false
+        newWay=if(enabled)Y2kFeature.way(this) else null
+        if(enabled && prompt==seed)prompt=y2kVoice(book?.prompt ?: seed)
+        else if(!enabled && prompt==y2kVoice(book?.prompt ?:seed))prompt=seed
+    }
     fun openMemory(target:String?=null) {
         if(busy || sending || !app.allows(Module.MEMORY) || app.voice.value.busy())return
         memoryFrom=page
@@ -386,22 +427,25 @@ class HomeModel(application:Application):AndroidViewModel(application) {
             Page.PROMPT -> page=returnTo
             Page.ADD -> {page=if(invitation==null)Page.AGENDA else Page.MEMORY;invitation=null}
             Page.MEMORY -> {memoryTarget=null;page=memoryFrom}
-            Page.NEW -> { page=Page.LIBRARY; key="";prompt=book?.prompt ?: seed }
+            Page.NEW -> { page=Page.LIBRARY; key="";prompt=book?.prompt ?: seed;newWay=null }
             Page.INSPECT -> { inspect="";previewReasons=emptyList();page=inspectFrom }
-            else -> { page=Page.CHAT; key="";confirmedHost=false;selectedRoute=null;prompt=book?.prompt ?: seed }
+            else -> { page=Page.CHAT; key="";newWay=null;grInput="";clearGr=false;confirmedHost=false;selectedRoute=null;prompt=book?.prompt ?: seed }
         }
     }
 
     fun saveSettings() {
         if (sending) return
         val given=key.trim().takeIf { it.isNotEmpty() }
-        providerProblem()?.let{problem=it;return}
+        // A new book begun another way (newWay) may write with a key of its own: the connection is checked when one is given.
+        val way=newWay.takeIf{page in listOf(Page.NEW,Page.START,Page.SETTINGS)}
+        if(way==null || given!=null)providerProblem()?.let{problem=it;return}
+        way?.problem?.invoke()?.let{problem=it;return}
         val provider=route
-        if(app.meeting.value.active && (given!=null || latest?.routes?.active!=provider)){
+        if(app.meeting.value.active && (given!=null || (way==null && latest?.routes?.active!=provider))){
             problem="Finish the meeting before changing providers."
             return
         }
-        val text=prompt
+        val text=if(way==null)prompt else y2kVoice(prompt)
         if(text.isBlank() || text.length>MAX_PROMPT) { problem="Enter a system prompt of up to 100,000 characters.";return }
         val current=if (page==Page.NEW || page==Page.START) null else book?.id
         val listing=given?.takeIf{checksModel()}
@@ -413,10 +457,13 @@ class HomeModel(application:Application):AndroidViewModel(application) {
             withContext(io) {
                 if(original!=null) db.putDraft(original.id,draft)
                 app.reviewer.interrupt()
+                way?.ready?.invoke(app)
                 db.settings(current,text,given,profileName,
-                    if(current==null && text==seed)ReplySettings(LengthMode.AUTO,dateline=true) else null,
-                    if(given==null && latest?.routes?.active==provider)null else checked?.route ?:provider)
+                    if(current==null && (text==seed || way!=null))ReplySettings(LengthMode.AUTO,dateline=true,removeEmDashes=way!=null) else null,
+                    if(given==null && (way!=null || latest?.routes?.active==provider))null else checked?.route ?:provider,
+                    way?.let{w->{id:String->w.keep(id,System.currentTimeMillis())}} ?:{_:String->emptyMap()})
             }
+            newWay=null; grInput="";clearGr=false
             key=""
             selectedRoute=null;confirmedHost=false
             openAgenda=false
@@ -466,8 +513,8 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         if(enclosing!=null){send();return}
         // A draft that Send opens something else for (Features.claim, in the registry's order).
         Features.claim(this,b,draft)?.let{it.open(this);return}
-        val mode=timing
-        if(photo!=null || mode==MessageTiming.INSTANT || (b.queued.isEmpty() && requestedWeb(draft)!=null)){
+        val mode=if(app.era(b.id)!=null)MessageTiming.INSTANT else timing
+        if(photo!=null || mode==MessageTiming.INSTANT || (b.queued.isEmpty() && app.requestedWebIn(b.id,draft)!=null)){
             send()
             return
         }
@@ -544,7 +591,9 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         if(clip==null && selection==null && resumeTurn==null && sendEnclosed(retry))return
         pauseDispatch()
         val b=book ?: return
-        if(latest?.keySet!=true) { toSettings();problem="Enter a key to send a letter.";return }
+        if(latest?.keySet!=true) { toSettings();problem=app.era(b.id)?.missing ?:"Enter a key to send a letter.";return }
+        val historical=app.era(b.id)!=null
+        if(historical && (clip!=null || selection!=null || photo!=null)){problem="Y2K letters use text only.";return}
         val resume=resumeTurn!=null
         val prev=if(resume)b.resting?.takeIf{it.id==resumeTurn} ?:return else b.pending
         if(!resume && retry!=(prev!=null))return
@@ -561,7 +610,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         }
         if((selection!=null || clip!=null) && ((retry && clip !is EnclosureQuote) || resume || attachment!=null || waiting.isNotEmpty()))return
         val access=app.webAccess(b.id)
-        val explicit=if(clip==null && selection==null && attachment==null && !resume && !app.switches.plain)requestedWeb(text) else null
+        val explicit=if(clip==null && selection==null && attachment==null && !resume && !app.switches.plain)app.requestedWebIn(b.id,text) else null
         explicit?.blocked(access,latest?.routes?.saved?.any{it.host==ModelHost.DEEPSEEK}==true)?.let{
             problem=it
             return
@@ -572,6 +621,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         transport=api
         val id=prev?.id ?: UUID.randomUUID().toString()
         val saved=if(retry || resume) draft else ""
+        val explicitArchive=historical && searchNext && !retry && !resume
         sending=true
         reply=""
         problem=null
@@ -581,7 +631,8 @@ class HomeModel(application:Application):AndroidViewModel(application) {
             var finished=false
             try {
                 val prepared=withContext(io) {
-                    val secret=db.account() ?: throw RequestIssue("Replace the API key in settings.")
+                    if(historical)api.requestArchive=explicitArchive || (retry && db.setting("periodRequest/"+id)=="1")
+                    val secret=app.connection(b.id) ?: throw RequestIssue(app.era(b.id)?.missing ?:"Replace the API key in settings.")
                     if(resume){
                         if(!db.claimAnswer(b.id,id,false,System.currentTimeMillis(),saved))
                             throw RequestIssue("This turn has already moved on.")
@@ -596,22 +647,23 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                         if(clip!=null && (clip.book!=db.currentId() || clip.book!=b.id || secret.route!=clip.provider ||
                             !app.allows(clip.module)))throw RequestIssue("Browser access or the profile changed. Review the page again.")
                         db.begin(b.id,id,text,retry,saved,attachment,waiting,extra,selection?.refs.orEmpty(),clip!=null && clip !is EnclosureQuote,
-                            (clip as? EnclosureQuote)?.keep(app,id,retry).orEmpty())
+                            (clip as? EnclosureQuote)?.keep(app,id,retry).orEmpty(),explicitArchive)
                         b.resting?.let{Delayed.cancel(app,it.id)}
                     }
                     secret
                 }
                 started=true
-                if(!retry && !resume) { draft=""; photo=null;app.writingIn=null;if(clip is EnclosureQuote)enclose.staged=null }
+                if(!retry && !resume) { searchNext=false;draft=""; photo=null;app.writingIn=null;if(clip is EnclosureQuote)enclose.staged=null }
                 refresh()
                 jump++
                 val record=requireNotNull(book)
-                val web=if(clip==null && selection==null && explicit==null && attachment==null && !resume && canCheckSearch(text,access)){
+                mayAdd=historical && !resume
+                val web=if(!historical && clip==null && selection==null && explicit==null && attachment==null && !resume && canCheckSearch(text,access)){
                     reviewStage="Checking whether to search…"
                     withContext(Dispatchers.IO){api.judgeSearch(app,record.id,text,prepared)}.also{reviewStage=""}
                 }else explicit
                 if(api.stopped)throw RequestIssue("Reply stopped.")
-                if(!retry && !resume && attachment==null && clip==null && selection==null && web==null && app.allows(Module.TURNS) && record.replies.chooseTurn){
+                if(!historical && !retry && !resume && attachment==null && clip==null && selection==null && web==null && app.allows(Module.TURNS) && record.replies.chooseTurn){
                     val later=app.allows(Module.LATER)
                     // A letter written while one waits by post goes with it as a postscript, answered with it at its time, or
                     // at once when that time has come: no timing request either way (LetterBook.joining, ByPost.kt). b is the
@@ -641,7 +693,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                     }
                 }
                 if(api.stopped)throw RequestIssue("Reply stopped.")
-                val speaker=if(latest?.typed==true && app.allows(Module.OUTPUT)) runCatching {
+                val speaker=if(!historical && latest?.typed==true && app.allows(Module.OUTPUT)) runCatching {
                     withContext(io){db.serviceKey("deepgram")}?.let{
                         LiveSpeaker(app,it,record.replies,web!=null || selection!=null || clip!=null).also{ s->live=s;playing=id }
                     }
@@ -657,7 +709,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                 api.progress={label->
                     viewModelScope.launch(Dispatchers.Main.immediate){
                         if(transport===api && reply.isEmpty() &&
-                            (reviewStage.isBlank() || reviewStage.startsWith("Thinking") || reviewStage=="Writing from sources…"))
+                            (reviewStage.isBlank() || reviewStage.startsWith("Thinking") || reviewStage=="Writing from sources…" || historical))
                             reviewStage=label
                     }
                 }
@@ -674,12 +726,15 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                 speaker?.end()
                 reply=result.text
                 if(api.stopped) throw RequestIssue("Reply stopped.")
+                mayAdd=false
+                if(api.addition!=null) saveDraft?.join()
                 withContext(io) {
-                    db.finish(b.id,id,true,result.text,result.frame.recalled,result.note,result.frame.recordingRefs,result.frame.webRefs)
+                    db.finish(b.id,id,true,result.text,result.frame.recalled,result.note,result.frame.recordingRefs,result.frame.webRefs,api.addition)
                     finished=true
                     result.observe?.invoke()
-                    if((clip==null || clip.ordinary) && selection==null && app.allows(Module.FIRST) && db.awake(b.id)) runCatching { Wakes.consider(app,b.id,db.latest(b.id),System.currentTimeMillis()) }
+                    if(!historical && (clip==null || clip.ordinary) && selection==null && app.allows(Module.FIRST) && db.awake(b.id)) runCatching { Wakes.consider(app,b.id,db.latest(b.id),System.currentTimeMillis()) }
                 }
+                if(api.addition!=null){draft="";app.writingIn=null;addedThought=null}
                 if(speaker!=null)viewModelScope.launch {
                     val heard=withContext(Dispatchers.IO){speaker.waitForAudio()}
                     if (live===speaker) {
@@ -699,6 +754,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                     runCatching { withContext(io) { db.finish(b.id,id,false,reason) } }
                 } else problem=reason
             } finally {
+                mayAdd=false;addedThought=null
                 if(!finished)stopReading()
                 runCatching { refresh() }.onFailure { problem="Unable to refresh this thread. Reopen Tally." }
                 refreshWidgets(app)
@@ -782,19 +838,28 @@ class HomeModel(application:Application):AndroidViewModel(application) {
         inspectFrom=page
         val next=b.pending?.user ?: if(b.queued.isEmpty())draft else b.queued.withDraft(draft).asLetter()
         if(previewEnclosed(b,next))return@runLocal
-        val web=if((b.pending?.photo ?:photo)==null && !app.switches.plain)requestedWeb(next) else null
+        val web=if((b.pending?.photo ?:photo)==null && !app.switches.plain)app.requestedWebIn(b.id,next) else null
         val access=app.webAccess(b.id)
         val hasWebKey=latest?.routes?.saved?.any{it.host==ModelHost.DEEPSEEK}==true
+        // A profile of another time: the letter as its era's writer gets it, in words and on her calendar (Era.kt).
+        val era=withContext(io){app.era(b.id)}
         val f=withContext(io){
             val base=conversation(b,next.ifBlank{"…"},app.allows(Module.MEMORY),jpeg=if((b.pending?.photo ?:photo)!=null)"preview" else null,lane=app.historyLane)
-            if(web==null)app.recordingContext(b.id,base).withWebAwareness(next,access,hasWebKey) else base
+            if(era!=null)base.copy(era=era).wordsOnly()
+            else if(web==null)app.recordingContext(b.id,base).withWebAwareness(next,access,hasWebKey) else base
         }
         previewReasons=f.recalled
+        if(era!=null){
+            inspect=withContext(io){relicPreview(era.forWriter(f.stamped()),next.isNotBlank(),searchNext)}
+            page=Page.INSPECT
+            return@runLocal
+        }
         inspect=withContext(io) {
             val decision=chooseStyle(b,f,if(app.allows(Module.STYLE))b.replies.length else LengthMode.ORIGINAL,
                 longMemory=app.allows(Module.MEMORY))
             buildString {
-                append("Provider · ").append(latest?.routes?.active?.host?.label.orEmpty()).append("\n")
+                val writer=era?.let{it.account?.route?.let{r->r.host.label+" · "+r.model} ?:it.missing}
+                append("Provider · ").append(writer ?:latest?.routes?.active?.host?.label.orEmpty()).append("\n")
                 if(web!=null){
                     val blocker=web.blocked(access,hasWebKey)
                     if(blocker!=null)append("\n").append(blocker).append("\n")
@@ -807,7 +872,7 @@ class HomeModel(application:Application):AndroidViewModel(application) {
                 val d=f.dated(b,b.replies.dateline && app.allows(Module.DATELINE))
                 d.pairs.forEach {
                     if(!it.outgoing) append("\n\nYou\n\n").append(d.wireText(it))
-                    append("\n\nReply\n\n").append(it.answer)
+                    append("\n\nReply\n\n").append(it.answer.orEmpty())
                 }
                 if(next.isNotBlank() && f.withCue(decision.pace.cue)!=f)append("\n\nOne-turn cue\n\n").append(decision.pace.cue)
                 val stamp=d.dateline

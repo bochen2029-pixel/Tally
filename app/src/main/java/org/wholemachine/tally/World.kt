@@ -2,7 +2,9 @@ package org.wholemachine.tally
 
 import kotlinx.serialization.json.JsonPrimitive
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -38,8 +40,8 @@ fun worldNews(at:Long,told:Long,now:Long)=at>maxOf(told,now-WORLD_NEWS_AGE) && a
 // within six days either way ("Saturday at 6 PM"), else "Wednesday, December 31" (with the year when it isn't this
 // year's) and no time. time=false leaves the time out everywhere. The sentence around it says was or is.
 fun worldWhen(t:Long,now:Long,zone:ZoneId=ZoneId.systemDefault(),time:Boolean=true):String{
-    val at=Instant.ofEpochMilli(t).atZone(zone)
-    val here=Instant.ofEpochMilli(now).atZone(zone)
+    val at=worldMoment(t,zone)
+    val here=worldMoment(now,zone)
     val days=ChronoUnit.DAYS.between(here.toLocalDate(),at.toLocalDate())
     val clock=at.format(DateTimeFormatter.ofPattern(if(at.minute==0)"h a" else "h:mm a",Locale.US))
     val day=when{
@@ -52,6 +54,19 @@ fun worldWhen(t:Long,now:Long,zone:ZoneId=ZoneId.systemDefault(),time:Boolean=tr
     }
     return if(time)"$day at $clock" else day
 }
+// The calendar the note is written in. In a profile of another time (Era.kt) the sources' moments reach her on hers: each
+// prints them through worldWhen, worldMoment or worldDay, which read the era that gathered, worldPeek and worldLines set
+// around the sources' calls (noted), on the thread that runs them. Unset: our calendar, as on every page of the owner's.
+private val noteEra=ThreadLocal<Era?>()
+private fun <T> Era?.noted(block:()->T):T{
+    val before=noteEra.get()
+    noteEra.set(this)
+    try{return block()}finally{noteEra.set(before)}
+}
+fun worldMoment(t:Long,zone:ZoneId=ZoneId.systemDefault()):ZonedDateTime=
+    Instant.ofEpochMilli(t).atZone(zone).let{noteEra.get()?.lived(it) ?:it}
+fun worldDay(d:LocalDate,zone:ZoneId=ZoneId.systemDefault()):LocalDate=
+    noteEra.get()?.lived(d.atStartOfDay(zone))?.toLocalDate() ?:d
 // Words the owner wrote (a claim, a question, a title), quoted as goNote quotes stone notes: one line, cut at max with
 // an ellipsis, then a JSON string, so nothing inside can pass for the app's own words.
 fun worldQuote(s:String,max:Int=160):String{
@@ -112,19 +127,22 @@ internal fun LetterBook.around(e:Exchange?):LetterBook=
 // runs in runCatching: a broken one never breaks a letter. Tally's world off in Circuit breakers (Text only turns it off
 // with the rest) leaves every letter without a note.
 private class Gathered(val note:WorldNote,val markers:Map<String,String>,val picture:WorldPicture?)
+// In a profile of another time (frame.era) only its timeless sources speak, on her calendar, and in words only.
 private fun TallyApp.gathered(book:LetterBook,turn:String,letter:Exchange?,frame:Frame,route:ModelRoute?,spoken:Boolean,
                               now:Long,preview:Boolean):Gathered{
     val told=worldToldAt(book)
     val ctx=WorldContext(this,book.around(letter),turn,letter,route,spoken,now,told,preview)
-    val sources=(if(allows(Module.WORLD))Features.on(this) else emptyList())
+    val sources=(if(allows(Module.WORLD))Features.on(this,book.id) else emptyList())
         .filter{f->f.worldTitle.isNotEmpty() && runCatching{f.worldOn(this,book.id)}.getOrDefault(false)}
-    val lines=sources.flatMap{s->runCatching{s.world(ctx)}.getOrDefault(emptyList())}
-    val earlier=frame.pairs.filter{!it.outgoing}.mapTo(hashSetOf()){it.id}
-    val markers=sources.map{s->runCatching{s.markers(ctx)}.getOrDefault(emptyMap()).filterKeys{it in earlier}}
-        .fold(emptyMap<String,String>()){all,m->all+m.mapValues{(k,v)->all[k]?.let{"$it\n\n$v"} ?:v}}
-    val picture=if(route==null || frame.jpeg!=null)null
-        else sources.firstNotNullOfOrNull{runCatching{it.picture(ctx)}.getOrNull()}
-    return Gathered(worldNote(lines),markers,picture)
+    return frame.era.noted{
+        val lines=sources.flatMap{s->runCatching{s.world(ctx)}.getOrDefault(emptyList())}
+        val earlier=frame.pairs.filter{!it.outgoing}.mapTo(hashSetOf()){it.id}
+        val markers=sources.map{s->runCatching{s.markers(ctx)}.getOrDefault(emptyMap()).filterKeys{it in earlier}}
+            .fold(emptyMap<String,String>()){all,m->all+m.mapValues{(k,v)->all[k]?.let{"$it\n\n$v"} ?:v}}
+        val picture=if(route==null || frame.jpeg!=null || frame.era!=null)null
+            else sources.firstNotNullOfOrNull{runCatching{it.picture(ctx)}.getOrNull()}
+        Gathered(worldNote(lines),markers,picture)
+    }
 }
 
 // What the next letter would carry, for View context and the World page: the exact note, a line for a picture (never
@@ -134,9 +152,9 @@ private fun TallyApp.gathered(book:LetterBook,turn:String,letter:Exchange?,frame
 class WorldPeek(val text:String,val left:List<WorldLine>)
 fun TallyApp.worldPeek(book:LetterBook,frame:Frame,now:Long=System.currentTimeMillis()):WorldPeek=runCatching{
     if(frame.jsonOnly)return@runCatching WorldPeek("",emptyList())
-    val route=runCatching{tape.account()?.route}.getOrNull()
+    val route=runCatching{connection(book.id)?.route}.getOrNull()
     val next=book.pending
-    val w=gathered(book,next?.id.orEmpty(),next ?:Exchange("",frame.fresh,photo=frame.jpeg),frame,route,false,now,true)
+    val w=gathered(book,next?.id.orEmpty(),next ?:Exchange("",frame.fresh,photo=frame.jpeg),frame.copy(era=era(book.id)),route,false,now,true)
     val marked=frame.pairs.filter{!it.outgoing && it.id in w.markers}
     WorldPeek(buildString{
         append(w.note.text)
@@ -154,8 +172,10 @@ fun TallyApp.worldLines(book:String,now:Long=System.currentTimeMillis()):List<Pa
     if(!allows(Module.WORLD))return@runCatching emptyList()
     val b=tape.load(book)
     val ctx=WorldContext(this,b,"",null,null,false,now,worldToldAt(b),preview=true)
-    Features.on(this).filter{f->f.worldTitle.isNotEmpty() && runCatching{f.worldOn(this,b.id)}.getOrDefault(false)}
-        .flatMap{f->runCatching{f.world(ctx)}.getOrDefault(emptyList()).map{f.id to it}}
+    era(book).noted{
+        Features.on(this,book).filter{f->f.worldTitle.isNotEmpty() && runCatching{f.worldOn(this,b.id)}.getOrDefault(false)}
+            .flatMap{f->runCatching{f.world(ctx)}.getOrDefault(emptyList()).map{f.id to it}}
+    }
 }.getOrDefault(emptyList())
 
 // When news runs from for the profile's next note (WorldContext.told): the last told note. Before any note was told,
@@ -180,11 +200,13 @@ fun TallyApp.worldTold(view:WorldView){
 fun TallyApp.worldly(book:LetterBook,turn:String,frame:Frame,route:ModelRoute?,spoken:Boolean=false,
                      now:Long=System.currentTimeMillis()):Frame{
     if(frame.jsonOnly)return frame
+    // A profile of another time (Era.kt): the letter goes to its era's writer, in words, its note on her calendar.
+    val base=era(book.id)?.let{frame.copy(era=it).wordsOnly()} ?:frame
     val letter=book.letters.lastOrNull{it.id==turn} ?:route?.let{Exchange(turn,frame.fresh)}
-    val w=runCatching{gathered(book,turn,letter,frame,route,spoken,now,false)}.getOrNull() ?:return frame
-    if(w.note.text.isEmpty() && w.markers.isEmpty() && w.picture==null)return frame
+    val w=runCatching{gathered(book,turn,letter,base,route,spoken,now,false)}.getOrNull() ?:return base
+    if(w.note.text.isEmpty() && w.markers.isEmpty() && w.picture==null)return base
     // A picture skips the optional review too: the review can't see it, and its receipt needs this letter's own wire.
-    return frame.copy(world=WorldView(w.note.text,w.picture,w.markers,w.note.blind || w.picture!=null,book.id to now))
+    return base.copy(world=WorldView(w.note.text,w.picture,w.markers,w.note.blind || w.picture!=null,book.id to now))
 }
 
 // The note on the wire. It heads the letter, after its date line. With a picture the turn becomes the image turn every

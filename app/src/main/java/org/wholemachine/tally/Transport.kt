@@ -67,6 +67,18 @@ internal fun Response.meaning():Int{
 }
 
 class Transport(private val client: OkHttpClient) {
+    // One additional thought may join an in-flight letter. Sealing and
+    // accepting are mutually exclusive, so a late tap stays a draft.
+    var requestArchive=false
+    @Volatile var addition:String?=null
+        private set
+    private var closed=false
+    @Synchronized fun addThought(text:String):Boolean {
+        if(stopped || closed || addition!=null || text.isBlank())return false
+        addition=text
+        return true
+    }
+    @Synchronized fun sealThought():String? { closed=true;return addition }
     @Volatile private var active: Call? = null
     @Volatile private var webJudge:SpeechApi?=null
     @Volatile var progress:((String)->Unit)?=null
@@ -115,7 +127,22 @@ class Transport(private val client: OkHttpClient) {
             }
         }finally{active=null}
     }
-    fun receive(frame:Frame,account:ChatAccount,emit:(String)->Unit):String=receive(frame,account,emit,0L)
+    // A letter of a profile written from another time goes to that time's writer (Era.kt), whatever account came with it.
+    // Everything else, every decision among it, goes to the account.
+    fun written(frame:Frame,account:ChatAccount,emit:(String)->Unit):Written=
+        frame.era?.takeIf{!frame.jsonOnly}?.write(this,frame,emit) ?:Written(receive(frame,account,emit,0L))
+    fun receive(frame:Frame,account:ChatAccount,emit:(String)->Unit):String=written(frame,account,emit).text
+    // One call another writer makes for this exchange (an era's letter and its searches): Stop cancels it as it cancels a
+    // reply, and limitMs ends it at the latest.
+    fun <T> call(request:Request,limitMs:Long,read:(Response)->T):T{
+        val call=client.newCall(request)
+        call.timeout().timeout(limitMs,TimeUnit.MILLISECONDS)
+        active=call
+        try{
+            if(stopped)throw RequestIssue("Reply stopped.")
+            return call.execute().use(read)
+        }finally{active=null}
+    }
     private fun receive(frame: Frame, account: ChatAccount, emit: (String) -> Unit,limitMs:Long): String {
         val req = account.post(frame)
         val call = client.newCall(req)

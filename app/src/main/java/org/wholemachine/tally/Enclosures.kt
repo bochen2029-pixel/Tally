@@ -293,7 +293,7 @@ internal fun HomeModel.wouldOpen(text:String):String?{
     val webKey=latest?.routes?.saved?.any{it.host==ModelHost.DEEPSEEK}==true
     // A feature's claim names what Send would do (Features.claim), as Post it later names it.
     return Features.claim(this,b,text)?.what ?:run{
-        val web=requestedWeb(text)
+        val web=app.requestedWebIn(b.id,text)
         val access=app.webAccess(b.id)
         when{
             web!=null->if(web.blocked(access,webKey)!=null)null else if(web.fetch)"read that page" else "search the web"
@@ -314,7 +314,9 @@ internal suspend fun HomeModel.previewEnclosed(b:LetterBook,next:String):Boolean
         staged!=null && photo==null && b.queued.isEmpty()->EnclosureQuote(b.id,route,staged.name,staged.text,staged.cut)
         else->null
     } ?:return false
-    val f=withContext(Dispatchers.IO){quote.attach(conversation(b,next.ifBlank{"…"},app.allows(Module.MEMORY),lane=app.historyLane))}
+    // A profile of another time sees it dated on her calendar (Era.kt).
+    val f=withContext(Dispatchers.IO){quote.attach(conversation(b,next.ifBlank{"…"},app.allows(Module.MEMORY),lane=app.historyLane))
+        .let{x->app.era(b.id)?.let{x.copy(era=it)} ?:x}}
     previewReasons=f.recalled
     inspect=withContext(Dispatchers.IO){
         val decision=chooseStyle(b,f,if(app.allows(Module.STYLE))b.replies.length else LengthMode.ORIGINAL,longMemory=app.allows(Module.MEMORY))

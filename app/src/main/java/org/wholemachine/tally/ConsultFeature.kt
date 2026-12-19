@@ -13,6 +13,8 @@ object ConsultFeature:Feature {
     override val id="consult"
     override val breaker=Module.CONSULT
     override val worldTitle="Specialists"
+    // A second model of today's, named in the note: not in a profile of another time (Era.kt).
+    override val present=true
 
     // ·· navigation and chat (lane shell)
     override val pages get()=listOf(FeaturePage(Page.CONSULT){ConsultPage(it)})

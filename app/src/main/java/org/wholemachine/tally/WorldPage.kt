@@ -31,7 +31,8 @@ import kotlinx.coroutines.withContext
     val name=b.displayName
     val scope=rememberCoroutineScope()
     val revision by app.revision.collectAsState()
-    val sources=remember{Features.all.filter{it.worldTitle.isNotEmpty()}}
+    // The profile's sources: a profile of another time has only the timeless ones (Era.kt).
+    val sources=remember(b.id){Features.inBook(app,b.id).filter{it.worldTitle.isNotEmpty()}}
     val stored by produceState(emptyMap<String,Boolean>(),b.id,revision){
         value=withContext(Dispatchers.IO){sources.associate{f->f.id to runCatching{f.worldOn(app,b.id)}.getOrDefault(f.worldByDefault)}}
     }

@@ -13,7 +13,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 data class WebAccess(val search:Boolean=false,val fetch:Boolean=false,val auto:Boolean=false,val threshold:Int=90,
                      val jev:Boolean=false)
 fun Context.webPrefs()=getSharedPreferences("web-tools",Context.MODE_PRIVATE)
-fun TallyApp.webAccess(book:String)=WebAccess(
+// A profile of another time looks nothing up here: its era's writer searches the web of its own time (Era.kt).
+fun TallyApp.webAccess(book:String)=if(era(book)!=null)WebAccess() else WebAccess(
     allows(Module.SEARCH) && webPrefs().getBoolean("search/"+book,false),
     allows(Module.FETCH) && webPrefs().getBoolean("fetch/"+book,false),
     allows(Module.AUTO_SEARCH) && webPrefs().getBoolean("auto/"+book,false),

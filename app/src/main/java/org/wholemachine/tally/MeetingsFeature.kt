@@ -20,6 +20,8 @@ object MeetingsFeature:Feature {
     override val breaker=Module.MEETING
     override val worldTitle="Meetings"
     override val worldByDefault=false
+    // A meeting is of the present, and so are its suggestions from today's model: not in a profile of another time (Era.kt).
+    override val present=true
 
     // ·· navigation and chat (lane shell)
     override val pages get()=listOf(FeaturePage(Page.MEET){MeetingPage(it)})

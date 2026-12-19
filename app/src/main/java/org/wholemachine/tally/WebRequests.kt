@@ -63,6 +63,10 @@ fun requestedWeb(text:String):WebIntent? {
 fun webIntent(text:String,access:WebAccess):WebIntent? =
     requestedWeb(text)?.takeIf{if(it.fetch)access.fetch else access.search}
 
+// A web request in a profile's letter. In a profile of another time there is none: "search online for…" is a letter to
+// her, and her era's writer searches the web of its time itself (Era.kt).
+fun TallyApp.requestedWebIn(book:String,text:String):WebIntent? = if(era(book)!=null)null else requestedWeb(text)
+
 fun WebIntent.blocked(access:WebAccess,hasKey:Boolean):String?=when{
     fetch && !access.fetch->"Page reading is off. Open Web access to enable it."
     !fetch && !access.search->"Web search is off. Open Web access to enable it."

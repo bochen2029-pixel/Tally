@@ -108,6 +108,8 @@ fun Frame.envelope(r:ModelRoute):String{
 }
 fun ChatAccount.post(frame:Frame):Request{
     route.issue()?.let{throw RequestIssue(it)}
+    // Only an era's writer calls General Reasoning, with its tools (Era.kt). Never a decision: it doesn't keep to JSON.
+    if(!route.host.offered)throw RequestIssue(route.host.label+" writes only the letters of a correspondence from another time.")
     val path=when(route.protocol){
         Wire.CHAT->"chat/completions"
         Wire.MESSAGES->"messages"

@@ -30,6 +30,13 @@ import kotlinx.serialization.json.*
  *               as base64 data URIs), /api-reference/models. Keys csk-.
  * Hugging Face  https://huggingface.co/docs/inference-providers/index and /tasks/chat-completion (Bearer hf_ token with the
  *               Inference Providers permission; GET /v1/models lists the live providers of each model).
+ * General       https://platform.gr.inc/docs (read and probed 2026-12-19): Relic-Y2K-20B-Chat, whose knowledge ends in
+ * Reasoning     1999, on POST /v1/chat/completions with a Bearer or_ key; 128K tokens of context. It thinks first:
+ *               reasoning_content (hundreds of tokens) comes before content, so a small max_tokens leaves content empty.
+ *               Tools in the OpenAI shape; sent none, it writes <tool_call> markup as text. response_format is not honored.
+ *               BackSearch (search.gr.inc, x-api-key, the same key) searches and reads the web as of 1999-12-31. Never a
+ *               connection (ModelHost.offered): only a Y2K correspondence's writer calls it, non-streaming, with the docs'
+ *               tool loop (Relic.kt, BackSearch.kt). Its Dialect says what a conservative body carries.
  */
 class Dialect(val budget:String="max_tokens",val jsonMode:Boolean,val effort:Boolean=false)
 
@@ -43,6 +50,7 @@ val ModelHost.dialect:Dialect? get()=when(this){
     ModelHost.FIREWORKS->Dialect(jsonMode=false)
     ModelHost.CEREBRAS->Dialect(jsonMode=true)
     ModelHost.HUGGINGFACE->Dialect(jsonMode=false)
+    ModelHost.RELIC->Dialect(jsonMode=false)
     else->null
 }
 

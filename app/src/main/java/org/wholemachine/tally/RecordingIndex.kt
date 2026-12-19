@@ -87,10 +87,11 @@ data class Passage(val session:String,val title:String,val started:Long,val seq:
 }
 
 fun Context.archivePrefs()=getSharedPreferences("recordingRecall",Context.MODE_PRIVATE)
-fun TallyApp.listenForRecall(book:String)=allows(Module.ARCHIVE) &&
+// A profile of another time hears no recordings (Era.kt): meetings are of the present.
+fun TallyApp.listenForRecall(book:String)=allows(Module.ARCHIVE) && era(book)==null &&
     archivePrefs().getBoolean("enabled/"+book,false) && archivePrefs().getBoolean("listen/"+book,false)
 fun TallyApp.recordingContext(book:String,frame:Frame):Frame{
-    if(!allows(Module.ARCHIVE) || frame.jpeg!=null || frame.jsonOnly || frame.fresh.length !in 2..1600)return frame
+    if(!allows(Module.ARCHIVE) || frame.jpeg!=null || frame.jsonOnly || frame.fresh.length !in 2..1600 || era(book)!=null)return frame
     val prefs=archivePrefs()
     if(!prefs.getBoolean("enabled/"+book,false) || archiveBlocked(frame.fresh))return frame
     val query=runCatching{archiveQuery(frame.fresh)}.getOrNull() ?:return frame

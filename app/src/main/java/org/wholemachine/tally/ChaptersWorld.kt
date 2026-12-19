@@ -1,6 +1,5 @@
 package org.wholemachine.tally
 
-import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -19,7 +18,8 @@ fun chaptersLines(book:LetterBook,chapters:List<Chapter>,now:Long,zone:ZoneId):L
     val place=HashMap<String,Int>(book.letters.size*2)
     book.letters.forEachIndexed{i,e->place[e.id]=i}
     if(chapters.filter{it.start in place}.maxByOrNull{place.getValue(it.start)}?.start!=span.chapter.start)return emptyList()
-    val year=Instant.ofEpochMilli(now).atZone(zone).year
-    val since=span.from?.let{", since "+it.format(if(it.year==year)chapterSince else chapterSinceYear)}.orEmpty()
+    // On the reader's calendar (worldMoment, worldDay): hers in a profile of another time.
+    val year=worldMoment(now,zone).year
+    val since=span.from?.let{worldDay(it,zone)}?.let{", since "+it.format(if(it.year==year)chapterSince else chapterSinceYear)}.orEmpty()
     return listOf(WorldLine(Tier.AMBIENT,"This part of your correspondence is the chapter "+worldQuote(span.title)+since+"."))
 }

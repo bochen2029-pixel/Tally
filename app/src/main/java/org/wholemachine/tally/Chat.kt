@@ -39,8 +39,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     var searchSheet by remember(book.id){mutableStateOf(false)}
     var sky by remember {mutableStateOf<Exchange?>(null)}
     val clear=fullPhoto==null && vm.recordsWindow==null && sky==null && !vm.photoMenu && vm.camera==null && vm.snapshot==null && !vm.roll && vm.problem==null && vm.archiveRefs==null && !searchSheet && !vm.webSettings && !vm.enclose.open
+    // A profile of another time (Era.kt) has only its timeless features, no web lookup of this phone's and no meetings.
+    val era=remember(book.id){vm.app.era(book.id)}
+    val kept=remember(book.id){Features.inBook(vm.app,book.id)}
     val web=vm.app.webAccess(book.id)
-    val webKey=latest.routes.saved.any{it.host==ModelHost.DEEPSEEK}
+    val webKey=era==null && latest.routes.saved.any{it.host==ModelHost.DEEPSEEK}
     LifecycleResumeEffect(book.id,clear) {
         vm.app.visibleChat=book.id.takeIf{clear}
         lookedAt(vm.app,book.id)
@@ -61,15 +64,15 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     // typing stays open, and sending stops the playback first.
     val writable=!vm.sending && !vm.busy && !voice.busy() && !meeting.active && delayed==null
     val free=writable && vm.playing==null
-    PhotoListening(vm,book,clear && !meeting.active && !vm.busy && !vm.sending && vm.playing==null && delayed==null)
+    if(era==null)PhotoListening(vm,book,clear && !meeting.active && !vm.busy && !vm.sending && vm.playing==null && delayed==null)
     val waiting=book.queued.isNotEmpty() && !vm.sending
     // An exchange has ended: what waited for a free chat is delivered now (an errand's letter).
     LaunchedEffect(book.id,free,book.letters.size){
-        if(free)withContext(Dispatchers.IO){Features.on(vm.app).forEach{runCatching{it.chatFree(vm.app,book.id)}}}
+        if(free)withContext(Dispatchers.IO){Features.on(vm.app,book.id).forEach{runCatching{it.chatFree(vm.app,book.id)}}}
     }
     // The cards after the last letter (letters set to post later), each one item of the thread.
     val cards=remember(book.id){ThreadCards()}
-    CardHooks(vm,book,free,cards)
+    CardHooks(vm,book,free,cards,kept)
     LaunchedEffect(fullPhoto,sky) {if(fullPhoto!=null || sky!=null)vm.pauseDispatch()}
     // Leaving Tally stops a reply that is being read aloud, and the screen's own timeout counts as leaving.
     // So the screen stays on while one is read, as it does for the workshop.
@@ -95,7 +98,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     val followCards=remember(book.id,cardKeys){!list.isScrollInProgress && !list.canScrollBackward}
     LaunchedEffect(book.id,cardKeys){if(cardKeys.isNotEmpty() && followCards && !list.isScrollInProgress)list.scrollToItem(0)}
     // What to draw above a letter (a chapter's title), by the letter's id.
-    val dividers=steadyDividers(Features.all.fold(emptyMap<String,@Composable ()->Unit>()){m,f->
+    val dividers=steadyDividers(kept.fold(emptyMap<String,@Composable ()->Unit>()){m,f->
         m+key(f.id){f.dividers(vm,book,list,(if(waiting)1 else 0)+cardKeys.size)}})
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal=10.dp).heightIn(min=62.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -105,21 +108,22 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                 .clickable(enabled=free && vm.app.allows(Module.MEMORY)){vm.openMemory()},
                 maxLines=1,overflow=TextOverflow.Ellipsis,color=Ink,fontFamily=Serif,
                 fontSize=if(book.displayName.length>5)20.sp else 28.sp,letterSpacing=(-.8).sp)
-            if(showLight && LocalConfiguration.current.screenWidthDp>=374) {
+            if(era!=null)Text("Y2K",color=Clay,fontWeight=FontWeight.SemiBold,fontSize=14.sp,modifier=Modifier.padding(start=8.dp))
+            if(era==null && showLight && LocalConfiguration.current.screenWidthDp>=374) {
                 val sun=localDate(now).hour in 6..17
                 IconButton(onClick={sky=Exchange("sky","")},modifier=Modifier.size(40.dp)) {
                     Icon(if(sun)Icons.Outlined.WbSunny else Icons.Outlined.DarkMode,"Lake now",tint=Clay,modifier=Modifier.size(18.dp))
                 }
             }
             Spacer(Modifier.weight(1f))
-            if(vm.app.allows(Module.MEETING))Action(Icons.Outlined.Groups,"Meetings",free||meeting.active){vm.page=Page.MEET}
+            if(vm.app.allows(Module.MEETING) && (era==null || meeting.active))Action(Icons.Outlined.Groups,"Meetings",free||meeting.active){vm.page=Page.MEET}
             Box {
-                if(vm.app.allows(Module.SCHEDULE)) {
+                if(era==null && vm.app.allows(Module.SCHEDULE)) {
                     Action(Icons.Outlined.CalendarToday,"Agenda",free){vm.page=Page.AGENDA}
                     if(latest.plans.any{it.state=="open"})Box(Modifier.align(Alignment.TopEnd).padding(top=7.dp,end=6.dp).size(7.dp).background(Clay,CircleShape))
                 }
             }
-            if(vm.app.allows(Module.HOT))Action(Icons.Outlined.Hearing,"Hands-free",free && !waiting && vm.book?.pending==null){
+            if(era==null && vm.app.allows(Module.HOT))Action(Icons.Outlined.Hearing,"Hands-free",free && !waiting && vm.book?.pending==null){
                 if(!latest.deepgram)vm.page=Page.VOICE else mic(VoiceService.HOT)
             }
             if(vm.app.switches.plain) TextButton(onClick={vm.page=Page.CONTROLS}){Text("Text only")}
@@ -128,17 +132,17 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
         HorizontalDivider(color=Rule)
         if(meeting.active) MeetingStrip(vm,meeting)
         ClockStrip(vm)
-        Features.all.forEach{f->key(f.id){f.AboveLetters(vm,book,free)}}
+        kept.forEach{f->key(f.id){f.AboveLetters(vm,book,free)}}
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if(book.letters.isEmpty() && !waiting && cardKeys.isEmpty()) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=edge),
                     horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
                     Spacer(Modifier.height(12.dp))
-                    if(showLight)Landscape(Modifier.widthIn(max=430.dp).fillMaxWidth().height(145.dp).clickable{sky=Exchange("sky","")},localDate(now).let{it.hour+it.minute/60f})
+                    if(showLight)Landscape(Modifier.widthIn(max=430.dp).fillMaxWidth().height(145.dp).clickable{sky=Exchange("sky","")},(era?.lived(localDate(now)) ?:localDate(now)).let{it.hour+it.minute/60f})
                     Spacer(Modifier.height(24.dp))
                     Text("The first letter",color=Ink,fontFamily=Serif,fontSize=27.sp,letterSpacing=(-.6).sp)
                     Spacer(Modifier.height(7.dp))
-                    Text("Start wherever you like.",color=Muted,fontSize=15.sp)
+                    Text(if(era==null)"Start wherever you like." else era.shownDay(now)+"  ·  Write to Tally.",color=Muted,fontSize=15.sp)
                     Spacer(Modifier.height(46.dp))
                 }
             } else {
@@ -179,10 +183,10 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                             }
                             // Under the letter, on the writer's side (a picture of the board that went with it).
                             Column(Modifier.align(Alignment.End),horizontalAlignment=Alignment.End){
-                                Features.all.forEach{f->key(f.id){f.UnderLetter(vm,book,e)}}
+                                kept.forEach{f->key(f.id){f.UnderLetter(vm,book,e)}}
                             }
                             if(e.unanswered) {
-                                PauseReceipt(vm,e,book.resting?.id==e.id,free,delayed==e.id)
+                                if(era==null)PauseReceipt(vm,e,book.resting?.id==e.id,free,delayed==e.id)
                             } else if(e.abandoned) {
                                 Minor("Set aside · excluded from context",Modifier.align(Alignment.End))
                             } else if (e.answer!=null || (e.canResume && (vm.sending || voice.mode.isNotEmpty() || delayed==e.id))) {
@@ -211,7 +215,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                                             Text("Recalled "+recalled.size,modifier=Modifier.padding(start=5.dp),fontSize=13.sp)
                                         }
                                     }
-                                    if(vm.app.allows(Module.OUTPUT) && latest.deepgram && e.answer!=null) {
+                                    if(era==null && vm.app.allows(Module.OUTPUT) && latest.deepgram && e.answer!=null) {
                                         Spacer(Modifier.weight(1f))
                                         val active=vm.playing==e.id
                                         Action(if(active)Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp,
@@ -232,11 +236,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                                     }
                                 }
                                 else SelectionContainer { Text(formatted.subSequence(0,words.length),color=Ink,fontFamily=Serif,fontSize=18.sp,lineHeight=28.sp) }
-                                if(e.webRefs.isNotEmpty() && words==full)WebLinks(e.webRefs,e.browserTurn)
+                                if(e.webRefs.isNotEmpty() && words==full)WebLinks(e.webRefs,e.browserTurn,era?.sources)
                                 // What the features add under a reply (sources, Keep a bet). text: the reply once it is
                                 // shown in full, empty while it is still appearing; each feature keeps its own guard.
                                 val shown=if(words==full)full else ""
-                                Features.all.forEach{f->key(f.id){f.UnderReply(vm,book,e,shown,free)}}
+                                kept.forEach{f->key(f.id){f.UnderReply(vm,book,e,shown,free)}}
                             } else if(e.canResume) {
                                 Minor(e.failure ?: "This exchange was interrupted. It won’t resend automatically.",color=Clay)
                                 Row(verticalAlignment=Alignment.CenterVertically) {
@@ -248,7 +252,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                     }
                     item {
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center){
-                            Minor("Started "+day(book.created))
+                            Minor("Started "+era.shownDay(book.created))
                         }
                     }
                 }
@@ -262,7 +266,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
         }
         // Close-ups are offered over an empty message box while nothing else goes on (OfferCloseUps).
         val calm=clear && !waiting && !vm.sending && !meeting.active && vm.playing==null && voice.draft==null && !voice.capturing
-        MessageBox(vm,book,latest,calm,waiting,writable,free,voice,delayed,web,webKey,mic,{fullPhoto=it},{searchSheet=true})
+        MessageBox(vm,book,latest,calm,waiting,writable,free,voice,delayed,web,webKey,mic,{fullPhoto=it},{searchSheet=true},kept,era)
     }
     fullPhoto?.let { ShowPhoto(vm,it){fullPhoto=null} }
     if(vm.webSettings)WebPanel(vm){vm.webSettings=false}
@@ -273,8 +277,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     EncloseTools(vm,book)
     sky?.let { post ->
         val isNow=post.posted==0L
-        val local=if(isNow)localDate(now) else java.time.Instant.ofEpochMilli(post.posted)
+        val actual=if(isNow)localDate(now) else java.time.Instant.ofEpochMilli(post.posted)
             .atZone(post.offset?.let(java.time.ZoneOffset::of) ?: java.time.ZoneId.systemDefault())
+        val local=era?.lived(actual) ?:actual
         Dialog(onDismissRequest={sky=null}) {
             Column(Modifier.clip(RoundedCornerShape(24.dp)).background(Paper).padding(17.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
@@ -287,7 +292,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                 Text(local.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a")),fontFamily=Serif,fontSize=30.sp,color=Ink)
                 Minor(local.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy")))
                 Spacer(Modifier.height(12.dp))
-                Minor(if(isNow)"The lake follows your phone’s clock. Tap the mark above an old reply to see the light it was written in." else "The light at the moment this reply was saved, in the local time of that letter.")
+                Minor(if(era!=null)"This letter follows Tally’s Y2K calendar." else if(isNow)"The lake follows your phone’s clock. Tap the mark above an old reply to see the light it was written in." else "The light at the moment this reply was saved, in the local time of that letter.")
                 if(!isNow && !post.outgoing && vm.app.allows(Module.MEMORY)) {
                     TextButton(enabled=free,onClick={sky=null;vm.openMemory(post.id)}){Text("View in Memory")}
                 }
@@ -301,20 +306,32 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 // recomposes this and the hooks above the box that read it, never the thread: no letter is composed again for it.
 @Composable private fun ColumnScope.MessageBox(vm:HomeModel,book:LetterBook,latest:Snapshot,calm:Boolean,waiting:Boolean,writable:Boolean,
                                                free:Boolean,voice:VoiceState,delayed:String?,web:WebAccess,webKey:Boolean,
-                                               mic:(String)->Unit,showPhoto:(String)->Unit,search:()->Unit){
+                                               mic:(String)->Unit,showPhoto:(String)->Unit,search:()->Unit,kept:List<Feature>,era:Era?){
     // A draft that Send opens something else for: the first feature that claims it (each checks queued parts itself).
     val claim=Features.claim(vm,book,vm.draft)
-    val grouping=claim==null && vm.timing!=MessageTiming.INSTANT && vm.photo==null && vm.enclosing==null && (waiting || requestedWeb(vm.draft)==null)
+    val follow=era!=null && vm.sending && vm.mayAdd && book.pending!=null
+    val grouping=era==null && claim==null && vm.timing!=MessageTiming.INSTANT && vm.photo==null && vm.enclosing==null && (waiting || vm.app.requestedWebIn(book.id,vm.draft)==null)
     if(!latest.keySet) {
-        TextButton(onClick=vm::toSettings,modifier=Modifier.align(Alignment.CenterHorizontally)) { Text("Enter a key to continue") }
+        TextButton(onClick=vm::toSettings,modifier=Modifier.align(Alignment.CenterHorizontally)) { Text(era?.missing ?:"Enter a key to continue") }
     }
     val pending=book.pending!=null
+    if(era!=null)vm.addedThought?.let{words->
+        Minor("Sent with this letter",Modifier.padding(horizontal=edge,vertical=4.dp),Leaf)
+        Text(words,Modifier.padding(horizontal=edge,vertical=4.dp),maxLines=3,overflow=TextOverflow.Ellipsis,color=Ink)
+    }
+    if(era!=null && vm.searchNext && !vm.sending && !pending){
+        Row(Modifier.fillMaxWidth().padding(horizontal=edge,vertical=4.dp),verticalAlignment=Alignment.CenterVertically) {
+            Text("Web of 1999",fontWeight=FontWeight.SemiBold,fontSize=14.sp,color=Leaf)
+            Minor("  ·  This letter only",Modifier.weight(1f))
+            TextButton(onClick={vm.searchNext=false}){Text("Cancel",color=Clay)}
+        }
+    }
     val attached=vm.photo
     if(waiting)WaitingBar(vm,book,free)
-    if(calm && !pending && vm.draft.isBlank() && attached==null)OfferCloseUps(vm,book.id,voice.mode)
+    if(era==null && calm && !pending && vm.draft.isBlank() && attached==null)OfferCloseUps(vm,book.id,voice.mode)
     if(voice.mode.isNotEmpty() || voice.status.isNotBlank()) VoiceBanner(vm,voice)
-    if(vm.drafting(book)){
-        val intent=remember(vm.draft){requestedWeb(vm.draft)}
+    if(era==null && vm.drafting(book)){
+        val intent=remember(vm.draft){vm.app.requestedWebIn(book.id,vm.draft)}
         if(claim!=null){
             claim.line(free)
         }else if(intent!=null){
@@ -328,7 +345,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
             Minor("Auto · May search the web on send",Modifier.padding(horizontal=edge,vertical=6.dp),Leaf)
     }
     // What else the draft can become, and what stands open (a game): each feature keeps its own guard.
-    Features.all.forEach{f->key(f.id){f.AboveComposer(vm,book,free,claim)}}
+    kept.forEach{f->key(f.id){f.AboveComposer(vm,book,free,claim)}}
     Column(Modifier.fillMaxWidth().padding(start=13.dp,end=13.dp,top=5.dp,bottom=12.dp)
         .clip(RoundedCornerShape(25.dp)).background(Sheet).border(1.dp,Rule,RoundedCornerShape(25.dp)).padding(5.dp)) {
         if(attached!=null) Row(Modifier.fillMaxWidth().padding(horizontal=9.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -336,43 +353,54 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
             Minor("Sent with this message only",Modifier.weight(1f).padding(horizontal=12.dp))
             Action(Icons.Outlined.Close,"Remove photo",free){vm.photo=null}
         }
-        EncloseChip(vm,free)
+        if(era==null)EncloseChip(vm,free)
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-            if(vm.app.allows(Module.PHOTO) && !waiting) Action(Icons.Outlined.Image,"Attach photo",free && !pending){
+            if(era!=null && !vm.sending && !pending){
+                IconToggleButton(checked=vm.searchNext,onCheckedChange={vm.searchNext=it},enabled=free,
+                    modifier=Modifier.testTag("archiveOnce")){
+                    Icon(Icons.Outlined.Language,"Search the web of 1999",
+                        modifier=Modifier.size(23.dp),tint=if(vm.searchNext)Clay else Leaf)
+                }
+            } else if(era==null && vm.app.allows(Module.PHOTO) && !waiting) Action(Icons.Outlined.Image,"Attach photo",free && !pending){
                 vm.photoMenu=true
-            } else if(vm.app.allows(Module.ENCLOSE) && !waiting) Action(Icons.Outlined.Description,"Enclose",free && !pending){vm.photoMenu=true}
+            } else if(era==null && vm.app.allows(Module.ENCLOSE) && !waiting) Action(Icons.Outlined.Description,"Enclose",free && !pending){vm.photoMenu=true}
             else Spacer(Modifier.width(12.dp))
             if((webKey || web.search || web.fetch) && !waiting && attached==null && vm.enclosing==null && !vm.sending &&
                 (vm.app.allows(Module.SEARCH) || vm.app.allows(Module.FETCH)))
                 Action(Icons.Outlined.Language,"Web lookup",free && !pending){
                     if(!webKey || (!web.search && !web.fetch))vm.webSettings=true else search()
                 }
-            BasicTextField(vm.draft,vm::changeDraft,Modifier.weight(1f).padding(horizontal=5.dp,vertical=11.dp)
+            BasicTextField(if(vm.addedThought!=null)"" else vm.draft,vm::changeDraft,Modifier.weight(1f).padding(horizontal=5.dp,vertical=11.dp)
                 .testTag("letter").semantics{contentDescription="Message"},
-                enabled=(writable || vm.filing!=null) && !pending,
+                enabled=follow || ((writable || vm.filing!=null) && !pending),
                 maxLines=6,cursorBrush=SolidColor(Leaf),
                 keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Sentences),
                 textStyle=TextStyle(fontSize=17.sp,lineHeight=23.sp,color=Ink),
                 decorationBox={ input ->
                     Box {
-                        if(vm.draft.isEmpty())Text(when {
+                        if(vm.draft.isEmpty() || vm.addedThought!=null)Text(when {
+                            follow -> "Add a thought…"
                             vm.sending || delayed!=null -> "Receiving…"
                             pending -> "Retry or edit above"
                             attached!=null -> "Add a note…"
                             waiting || vm.filing!=null -> "Add another part…"
                             grouping && vm.timing==MessageTiming.MANUAL -> "Write a part…"
+                            era!=null && vm.searchNext -> "Ask Tally to look it up…"
                             else -> "Write a message…"
                         },color=Muted,fontSize=16.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                         input()
                     }
                 })
             val ready=writable && !pending && (vm.draft.isNotBlank() || attached!=null)
-            if(vm.app.allows(Module.INPUT) && !vm.sending && !waiting && attached==null)Action(Icons.Outlined.MicNone,"Dictate",free && !pending){
+            if(era==null && vm.app.allows(Module.INPUT) && !vm.sending && !waiting && attached==null)Action(Icons.Outlined.MicNone,"Dictate",free && !pending){
                 if(!latest.deepgram) vm.page=Page.VOICE else mic(VoiceService.ONCE)
+            }
+            if(follow && vm.draft.isNotBlank()){
+                Action(Icons.Outlined.ArrowUpward,"Add to this letter",true){vm.addThought()}
             }
             val canSubmit=ready && (!grouping || book.queued.size<MAX_PARTS)
             // Send's other gestures (touch and hold: Post it later).
-            val press=Features.all.fold(Modifier as Modifier){m,f->m.then(key(f.id){f.sendPress(vm,book,ready)})}
+            val press=kept.fold(Modifier as Modifier){m,f->m.then(key(f.id){f.sendPress(vm,book,ready)})}
             IconButton(onClick={if(vm.sending)vm.stop() else {if(vm.playing!=null)vm.stopReading();vm.submitText()}},modifier=press,enabled=canSubmit||vm.sending) {
                 Box(Modifier.size(41.dp).background(if(canSubmit||vm.sending)Leaf else Tint,CircleShape),contentAlignment=Alignment.Center) {
                     Icon(when{vm.sending->Icons.Outlined.Stop; grouping->Icons.Outlined.Add;else->Icons.Outlined.ArrowUpward},
@@ -390,8 +418,8 @@ private class ThreadCards{
     var keys by mutableStateOf(emptyList<String>())
     val content=mutableStateMapOf<String,@Composable ()->Unit>()
 }
-@Composable private fun CardHooks(vm:HomeModel,book:LetterBook,free:Boolean,cards:ThreadCards){
-    val fresh=Features.all.flatMap{f->key(f.id){f.cards(vm,book,free)}}
+@Composable private fun CardHooks(vm:HomeModel,book:LetterBook,free:Boolean,cards:ThreadCards,kept:List<Feature>){
+    val fresh=kept.flatMap{f->key(f.id){f.cards(vm,book,free)}}
     SideEffect{
         val keys=fresh.map{it.key}
         for(c in fresh)cards.content[c.key]=c.content
