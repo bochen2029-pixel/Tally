@@ -1,13 +1,8 @@
 package org.wholemachine.tally
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.ContentValues
 import android.content.Context
-import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
-import androidx.core.app.NotificationCompat
 import androidx.work.*
 import java.io.IOException
 import java.time.LocalDate
@@ -313,22 +308,9 @@ class ErrandWorker(ctx:Context,params:WorkerParameters):Worker(ctx,params){
     }
 }
 
-// "Tally looked into it", silent during quiet hours, and none while that chat is on screen.
+// Her errand letter, postmarked as every letter from her is (Notices.kt): her opening lines under her name, silent
+// during quiet hours, and none while that chat is on screen. The letter is on the tape under the errand's id.
 fun notifyErrand(app:TallyApp,e:Errand){
     if(app.visibleChat==e.book)return
-    runCatching{
-        val m=app.getSystemService(NotificationManager::class.java)
-        m.createNotificationChannel(NotificationChannel("errands","Errands",NotificationManager.IMPORTANCE_DEFAULT))
-        if(!m.areNotificationsEnabled())return
-        val name=app.tape.library().firstOrNull{it.id==e.book}?.name.orEmpty().ifBlank{"Tally"}
-        val open=Intent(app,MainActivity::class.java).putExtra(OPEN_BOOK,e.book)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val tap=PendingIntent.getActivity(app,e.id.hashCode(),open,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val text=(if(e.check)"Something changed: " else "")+e.question.errandShown()
-        val n=NotificationCompat.Builder(app,"errands").setSmallIcon(R.drawable.notification)
-            .setContentTitle("$name looked into it").setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(tap)
-            .setSilent(!Unattended.mayNotify(app)).build()
-        m.notify("errand",e.id.hashCode(),n)
-    }
+    postmark(app,e.book,e.id)
 }

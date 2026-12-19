@@ -146,15 +146,8 @@ private fun openProfile(app:TallyApp,book:String,turn:String):PendingIntent{
     }
     return PendingIntent.getActivity(app,turn.hashCode(),open,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 }
-fun notifyLetter(app:TallyApp,book:String,turn:String,name:String) {
-    val m=app.getSystemService(NotificationManager::class.java)
-    m.createNotificationChannel(NotificationChannel("letters","Agenda and letters",NotificationManager.IMPORTANCE_DEFAULT))
-    if(!m.areNotificationsEnabled())return
-    val message=Notification.Builder(app,"letters").setSmallIcon(R.drawable.notification)
-        .setContentTitle("A letter from "+name).setContentText("Written back by post.")
-        .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(openProfile(app,book,turn)).quietly(app).build()
-    runCatching{m.notify(turn.hashCode(),message)}
-}
+// Her letter by post, postmarked as every letter from her is (Notices.kt): her opening lines under her name, with Reply.
+fun notifyLetter(app:TallyApp,book:String,turn:String,name:String)=postmark(app,book,turn,name)
 
 // Never silently (design-015, D2): a letter by post that paused by itself says so once, without a sound at any hour. Its
 // grace passed, the key was removed, a breaker or a switch is off, or the budget is None. The tap opens its profile.

@@ -1,11 +1,6 @@
 package org.wholemachine.tally
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import androidx.work.*
 import kotlinx.serialization.json.*
@@ -45,9 +40,9 @@ private const val POST_OPENED="Waiting for the exchange in progress to finish."
 
 // claimed: when a runner took this letter to post it, or 0. why and next: the reason it is still waiting after
 // its time, and the next try. asked: its owner tapped Post now. It goes ahead of the others and doesn't wait while
-// they write, on every try until it posts.
+// they write, on every try until it posts. box: written in the reply box of a notification (Notices.kt), sent now.
 data class Waiting(val id:String,val text:String,val due:Long,val created:Long,
-                   val claimed:Long=0L,val why:String="",val next:Long=0L,val asked:Boolean=false)
+                   val claimed:Long=0L,val why:String="",val next:Long=0L,val asked:Boolean=false,val box:Boolean=false)
 
 // The words are kept as the tape keeps them (tapeText): SQLite joins half of an emoji to the next character, here
 // the quote that ends the words, and the whole list would no longer read.
@@ -58,6 +53,7 @@ fun encodeOutbox(list:List<Waiting>):String=buildJsonArray{
         if(w.why.isNotEmpty())put("why",w.why)
         if(w.next>0L)put("next",w.next)
         if(w.asked)put("asked",true)
+        if(w.box)put("box",true)
     }
 }.toString()
 // A value that isn't a list throws, so a change never writes over letters it couldn't read.
@@ -70,7 +66,7 @@ fun decodeOutbox(raw:String?):List<Waiting>{
         val text=o.stringAt("text").orEmpty()
         if(id.isEmpty() || text.isBlank() || number("due")<=0L)null
         else Waiting(id,text,number("due"),number("created"),number("claimed"),o.stringAt("why").orEmpty(),number("next"),
-            (o["asked"] as? JsonPrimitive)?.booleanOrNull==true)
+            (o["asked"] as? JsonPrimitive)?.booleanOrNull==true,(o["box"] as? JsonPrimitive)?.booleanOrNull==true)
     }
 }
 
@@ -105,9 +101,10 @@ fun postWhen(t:Long,now:Long,zone:ZoneId=ZoneId.systemDefault(),locale:Locale=Lo
             else d.format(DateTimeFormatter.ofPattern(if(d.year==today.year)"MMM d" else "MMM d, yyyy",locale))+", "+clock
     }
 }
-// The line on a waiting letter's card.
+// The line on a waiting letter's card. One from a notification's reply box was never set to post: it goes now.
 fun postStatus(w:Waiting,now:Long,zone:ZoneId=ZoneId.systemDefault(),locale:Locale=Locale.getDefault()):String=when{
     w.claimed>0L -> "Posting…"
+    w.box -> "Written in the notification · sending as soon as it can"
     w.due<=now -> "Waiting to be posted · due "+postWhen(w.due,now,zone,locale)
     else -> "Waiting to be posted · "+postWhen(w.due,now,zone,locale)
 }
@@ -203,6 +200,13 @@ fun postBusy(app:TallyApp,b:LetterBook,now:Long,owner:Boolean=false):String?{
     }
 }
 
+// The letter add() puts in the outbox, or null when the outbox is full. box: the owner wrote it in the reply box of a
+// notification (Notices.kt), outside the app. It is due now and asked for, so it goes ahead of letters set to post and
+// never waits while its owner writes, on every try until it posts (postBusy's owner). It never came from the composer,
+// so the saved draft stays. Like every letter the owner sends, it never asks quiet hours or the budget.
+fun outboxEntry(list:List<Waiting>,text:String,due:Long,now:Long,box:Boolean=false,id:String=UUID.randomUUID().toString()):Waiting? =
+    if(list.size>=POST_WAITING)null else Waiting(id,text,if(box)now else due,now,asked=box,box=box)
+
 // The outbox of each profile. Every change is one transaction on the tape's database, so two runners never lose
 // each other's change and a change that moves a letter (to the tape, to the draft) can't be half done.
 class PostStore(private val app:TallyApp){
@@ -226,19 +230,26 @@ class PostStore(private val app:TallyApp){
         }finally{db.endTransaction()}
     }
 
-    // The letter leaves the composer: it joins the outbox and the saved draft empties in one transaction.
-    fun add(book:String,text:String,due:Long,now:Long=System.currentTimeMillis()):Waiting?{
-        require(text.isNotBlank() && text.length<=MAX_LETTER && due>now)
+    // The letter leaves the composer: it joins the outbox and the saved draft empties in one transaction. One from a
+    // notification's reply box (box) is posted now and leaves the saved draft as it is.
+    fun add(book:String,text:String,due:Long,now:Long=System.currentTimeMillis(),box:Boolean=false):Waiting?{
+        require(text.isNotBlank() && text.length<=MAX_LETTER && (box || due>now))
         val w=change(book){list->
-            if(list.size>=POST_WAITING)null to null
-            else Waiting(UUID.randomUUID().toString(),text,due,now).let{
-                tape.putDraft(book,"")
-                (list+it) to it
-            }
+            val w=outboxEntry(list,text,due,now,box)
+            if(w!=null && !w.box)tape.putDraft(book,"")
+            (if(w==null)null else list+w) to w
         } ?:return null
-        arm(book,w)
+        arm(book,w,owner=w.box)
         app.changed()
         return w
+    }
+    // An answer from the reply box of a notification (PostboxFeature.sendNow): the owner's own letter, posted now as any
+    // letter of theirs. A blank text only asks whether one could be taken. False: Post it later is off, no key is
+    // saved, or the outbox is full.
+    fun reply(book:String,text:String,now:Long=System.currentTimeMillis()):Boolean{
+        if(!app.allows(Module.POSTBOX) || runCatching{tape.account()}.getOrNull()==null || text.length>MAX_LETTER)return false
+        if(text.isBlank())return list(book).size<POST_WAITING
+        return add(book,text.trim(),now,now,box=true)!=null
     }
     fun cancel(book:String,id:String):Boolean{
         val ok=change(book){list->removeWaiting(list,id).let{it to (it!=null)}}
@@ -471,19 +482,6 @@ class PostWorker(ctx:Context,params:WorkerParameters):Worker(ctx,params){
     }
 }
 
-// "A letter from Tally", as for a letter by post: silent during quiet hours, and none while that chat is on screen.
-// The tap opens the letter's own profile (core openBook, MainActivity.kt, reads that extra for any profile's chat).
-fun notifyPosted(app:TallyApp,book:String,turn:String,name:String){
-    runCatching{
-        val m=app.getSystemService(NotificationManager::class.java)
-        m.createNotificationChannel(NotificationChannel("letters","Agenda and letters",NotificationManager.IMPORTANCE_DEFAULT))
-        if(!m.areNotificationsEnabled())return
-        val open=Intent(app,MainActivity::class.java).putExtra(OPEN_BOOK,book)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val tap=PendingIntent.getActivity(app,turn.hashCode(),open,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val message=Notification.Builder(app,"letters").setSmallIcon(R.drawable.notification)
-            .setContentTitle("A letter from "+name).setContentText("In reply to the letter you posted.")
-            .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(tap).quietly(app).build()
-        m.notify(turn.hashCode(),message)
-    }
-}
+// Her reply, postmarked as every letter from her is (Notices.kt): silent during quiet hours, and none while that chat is
+// on screen. The tap opens the letter's own profile (core openBook, MainActivity.kt, reads that extra for any profile's chat).
+fun notifyPosted(app:TallyApp,book:String,turn:String,name:String)=postmark(app,book,turn,name)

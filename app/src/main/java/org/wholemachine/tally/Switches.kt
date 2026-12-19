@@ -57,6 +57,7 @@ enum class Module(val title:String,val detail:String) {
     SCHEDULE("Agenda","Local timers, to-dos and dated reminders."),
     CLOCK("Clock shortcut","Send a clear hands-free timer request to Android Clock."),
     FIRST("Initiative","Allow the agenda to plan and send letters when Write first is on."),
+    CHECKIN("Check-ins","Let Tally check in now and then while Write first is on. Choose the rhythm per profile in Check-ins."),
     INPUT("Deepgram input","Stream dictation to Nova-3."),
     HOT("Wake words","Listen locally for Hey Tally and Hi Tally."),
     OUTPUT("Spoken replies","Let Deepgram read replies in Thalia’s voice."),
@@ -88,7 +89,7 @@ class Switches(ctx:Context) {
         Module.CLOCK,Module.SPOKEN_CHECK -> listOf(Module.HOT)
         Module.HOT -> listOf(Module.INPUT)
         Module.FIRST -> listOf(Module.SCHEDULE)
-        Module.NOTE_CHECK -> listOf(Module.FIRST)
+        Module.NOTE_CHECK,Module.CHECKIN -> listOf(Module.FIRST)
         Module.LOCATE,Module.CAMERA -> listOf(Module.PHOTO)
         Module.PROMPTER -> listOf(Module.MEETING,Module.INPUT)
         Module.WATCH -> listOf(Module.PROMPTER)

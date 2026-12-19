@@ -2,9 +2,9 @@
 
 **Write to an AI today, pick up the conversation tomorrow, and see which earlier letters came back.** Tally keeps each correspondence in SQLite on your Android phone. You choose the voice, decide what stays in context and can look at the exact text before you send it.
 
-**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.15.0/Tally-0.15.0.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.15.0/Tally-0.15.0.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.15.0)
+**[Download the signed APK](https://github.com/bochen2029-pixel/Tally/releases/download/v0.16.0/Tally-0.16.0.apk)** · **[APK and guide in one ZIP](https://github.com/bochen2029-pixel/Tally/releases/download/v0.16.0/Tally-0.16.0.zip)** · **[Read the phone guide](docs/Tally-Phone-Guide.pdf)** · [Release notes and checksums](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.16.0)
 
-Android 8 or newer · Version 0.15.0 · MIT-licensed source
+Android 8 or newer · Version 0.16.0 · MIT-licensed source
 
 | A voice of your own | A remembered detail | Room for quiet |
 | :---: | :---: | :---: |
@@ -20,6 +20,12 @@ Android 8 or newer · Version 0.15.0 · MIT-licensed source
 </details>
 
 *Screenshots from the Android emulator use fictional conversations and simulated provider replies.*
+
+## New in 0.16.0
+
+**Her letters arrive as letters.** Every letter from Tally now comes as a notification under her name with her opening lines, gathered in one conversation per profile: her replies, letters by post, Write first letters, errands and her letter about a year. Tap **Reply** to answer without opening Tally; your words go as an ordinary letter and her answer comes back into the same notification. The lock screen shows only “A letter from Tally”.
+
+**Check-ins.** If you choose it in **Settings → Check-ins**, Tally writes first now and then during the day, or a few times a day, within the hours you set, when you haven’t written for a while. Never too much: never on a schedule, never in quiet hours, and each unanswered check-in doubles the wait before the next. She may decide there is nothing worth saying, and say nothing. It is off until you turn it on. Before any letter she writes by herself reaches you, the phone holds back one that reads like a form letter, presses about your silence or repeats itself. The [release notes](https://github.com/bochen2029-pixel/Tally/releases/tag/v0.16.0) list every change.
 
 ## New in 0.15.0
 
@@ -168,7 +174,7 @@ The [illustrated phone guide](docs/Tally-Phone-Guide.pdf) covers providers and w
 
 ## Start on your phone
 
-1. Download **Tally-0.15.0.apk** or extract it from **Tally-0.15.0.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
+1. Download **Tally-0.16.0.apk** or extract it from **Tally-0.16.0.zip**. GitHub’s automatic source archives are for building the app. Existing users can install the signed update over the previous release to keep their letters.
 2. Open the APK in Downloads. If Android asks, allow installation from that source and turn the permission off again afterward.
 3. Bring your own AI provider key. [Refuseless](https://docs.refuseless.com/quickstart) is the default. Tally connects directly from the phone using your account and credit. No personal VM, VPN or relay is required.
 
@@ -385,6 +391,8 @@ To see recall at work, select **Last 4**, mention a lantern garden, exchange fou
 | Post it later | Posting is one ordinary paid request to your AI provider with the usual chat context, made at the time you chose, also while Tally is closed. |
 | Chapters | Splitting by pauses stays on the phone. **Let Tally name them** is one paid request to your AI provider with the date and the first 160 characters of each letter and reply, at most 48,000 characters in all, and your chapter breaks and titles. Not your prompt, memory, photos or chapter notes. |
 | Tally’s world | With each letter, your AI provider receives a short note from the app inside that letter’s request: the open game, bets and the score, errands, that a specialist is being asked (the service and model, never the question), the current chapter, the opening words of the On this day letter, a book you saved, the times of letters waiting to be posted, the Write first letters Tally plans, quiet hours and, if you switch it on, the titles of recorded meetings. At most 2,400 characters, never saved on the tape and never sent again. Switch each source off in **Settings → Tally’s world**, or the whole note in **Circuit breakers → Tally’s world**. |
+| Notifications and Reply | Her opening lines are shown by Android on this phone, and kept on it with your letters until you open the chat. A reply from the notification is one ordinary paid request to your AI provider, as when you tap Send. |
+| Check-ins | Off until you choose a rhythm. Deciding when stays on the phone. Each check-in that goes ahead is one paid request to your AI provider, like a Write first letter, billed also when she stays silent, and counted against the daily budget. |
 | A foreword in the bound volume | One paid request to your AI provider, shown to you first: your prompt, an instruction, the book’s facts counted on the phone and the opening words of the letters you leave ticked. Never your memory or whole letters. |
 | Keep a copy, Bound volume, The tally, Lit window, Usage, Quiet hours and Workshop results | Stay on the phone, apart from the lines Tally’s world adds to your letters about bets, a book you saved and quiet hours, and a foreword you ask Tally for. A saved copy, book or result is not encrypted, so keep the file private. |
 
@@ -472,6 +480,8 @@ The [app sources](app/src/main/java/org/wholemachine/tally) are Kotlin and Jetpa
 - `Features` is the registry of the optional features. Each one’s `<Name>Feature` file declares its page, Library and Settings rows, chat hooks, start and restore work, the folders it keeps in a copy, its Lit window signal and its lines for Tally’s world, and the core loops over `Features.all`. `ModuleFenceTests` keeps each feature’s words in its own files. `World` puts the note around each letter together from the `<Name>World` sources and `GoTalk`, within 2,400 characters, keeps a receipt so news goes once and lowers the note onto every wire; `WorldPage` shows it with a switch per source. `Schema` creates every table. `OnTime` pairs each timed WorkManager request with an exact allow-while-idle alarm on Android 12 and later, which runs the waiting work at its time, and sets the alarms again after a restart or an update. 0.14 changes no schema.
 
 - `ErrandPromise` and `AgendaPromise` read a promise in Tally’s reply on the phone and keep it as an errand or a Write first plan. `ByPost`, `TurnTaking` and `Participation` let a letter by post keep its time, and `LetterBook.joining` rests a new letter with it as a postscript. `Dateline` stamps the earlier letters of a request (`Frame.stamps`, `Frame.wireText`). `VolumeForeword` asks for, reviews and keeps a foreword, and `GoVolume` draws finished games as plates through the `Features.plates` hook. The guide’s screenshots come from `GuideKit` and one shots file per feature. 0.15 changes no schema.
+
+- `Notices` posts her letters as one conversation per profile with a Reply box, and `NoticeReply` sends the owner's words through Post it later's engine (`Feature.sendNow`). `Checkin`, `CheckinWork`, `CheckinSweep`, `CheckinPage` and `CheckinWorld` decide when a check-in may come, arm its minute through `OnTime`, pull it forward for something new and tell her when hers is unanswered. `AgendaVoice` checks every letter she writes by herself on the phone and holds back a form letter, pressure about the silence or a repeat. 0.16 changes no schema.
 
 ## License and dependencies
 

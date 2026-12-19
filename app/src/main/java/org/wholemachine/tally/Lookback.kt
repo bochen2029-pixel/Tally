@@ -1,9 +1,5 @@
 package org.wholemachine.tally
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
-import android.content.Intent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
@@ -26,7 +22,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.app.NotificationCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.*
 import java.time.LocalDate
@@ -126,7 +121,7 @@ object LookbackDesk{
                 // Kept before it goes on the tape: a letter that was paid for is never lost to a crash in between.
                 store.put(book,record.copy(state="ready",letter=letter,at=System.currentTimeMillis(),sent=lookSent(going.size)))
                 written=true
-                if(deliver(app,book)=="done")notifyLookback(app,book,year)
+                if(deliver(app,book)=="done")notifyLookback(app,book)
             }catch(e:Exception){
                 if(!written)runCatching{store.put(book,record.copy(state="failed",at=System.currentTimeMillis(),why=when{
                     api.stopped -> "Stopped. A request that was already sent may still be billed. Nothing was added to your letters."
@@ -160,24 +155,14 @@ object LookbackDesk{
     }
 }
 
-// Like a Write first letter, Android says it has come, silently during quiet hours. Not while that chat or its Year
-// page is on screen. The tap opens the letter's own profile (core openBook reads the extra once the tape has loaded).
-private fun notifyLookback(app:TallyApp,book:String,year:Int){
+// Like a Write first letter, postmarked as every letter from her is (Notices.kt), silently during quiet hours. Not while
+// that chat or its Year page is on screen. The tap opens the letter's own profile.
+private fun notifyLookback(app:TallyApp,book:String){
     if(app.visibleChat==book || LookbackDesk.watching==book)return
-    runCatching{
-        val m=app.getSystemService(NotificationManager::class.java)
-        m.createNotificationChannel(NotificationChannel("letters","Agenda and letters",NotificationManager.IMPORTANCE_DEFAULT))
-        if(!m.areNotificationsEnabled())return
-        val name=app.tape.library().firstOrNull{it.id==book}?.name.orEmpty().ifBlank{"Tally"}
-        val open=Intent(app,MainActivity::class.java).putExtra(OPEN_BOOK,book)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val tap=PendingIntent.getActivity(app,(LOOKBACK_KEY+book).hashCode(),open,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n=NotificationCompat.Builder(app,"letters").setSmallIcon(R.drawable.notification)
-            .setContentTitle("$name looked back at $year").setContentText("The letter is waiting in chat.")
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(tap)
-            .setSilent(!Unattended.mayNotify(app)).build()
-        m.notify("lookback",book.hashCode(),n)
-    }
+    // The turn of the look-back letter just put on the tape.
+    val turn=runCatching{app.tape.readableDatabase.rawQuery("SELECT turn_id FROM tape WHERE book=? AND kind='outreach' AND turn_id LIKE ? "+
+        "ORDER BY seq DESC LIMIT 1",arrayOf(book,LOOKBACK_ID+"%")).use{if(it.moveToFirst())it.getString(0) else null}}.getOrNull()
+    postmark(app,book,turn ?:(LOOKBACK_KEY+book))
 }
 
 private class LookData(val letters:List<LookLetter>,val years:List<Int>,val wagers:List<Wager>,val games:List<GoGame>,val meetings:List<Session>,

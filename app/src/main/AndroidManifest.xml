@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Check-ins: asked once per phone, so they come on time on a phone left alone for days (sideloaded). -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <application android:name=".TallyApp" android:label="@string/app_name"
         android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_rules"
         android:icon="@mipmap/ic_launcher" android:supportsRtl="true"
@@ -36,6 +38,7 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/lit_window_info"/>
         </receiver>
+        <receiver android:name=".NoticeReply" android:exported="false"/>
         <receiver android:name=".OnTimeReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>

@@ -308,7 +308,8 @@ private fun online(app:TallyApp)=runCatching{app.getSystemService(ConnectivityMa
         if(w.claimed==0L)Row(verticalAlignment=Alignment.CenterVertically){
             TextButton(enabled=free && !PostSeed.working,onClick={removing=true}){Text("Cancel")}
             TextButton(enabled=free && !PostSeed.working,onClick={vm.editWaiting(book,w)}){Text("Edit")}
-            FilledTonalButton(onClick={vm.postWaitingNow(book,w)},enabled=free && on && hasKey && !PostSeed.working,
+            // A letter from a notification's reply box goes now already.
+            if(!w.box)FilledTonalButton(onClick={vm.postWaitingNow(book,w)},enabled=free && on && hasKey && !PostSeed.working,
                 colors=ButtonDefaults.filledTonalButtonColors(containerColor=Tint,contentColor=Leaf)){Text("Post now")}
         }
     }

@@ -21,6 +21,21 @@ class AgendaTests {
         assertFalse(secondFollowUp(asked("wake").copy(origin="me"),open))
     }
 
+    // design-checkin: a letter handed to Write first (writeFirst) is a wake plan of hers, so the one open automatic letter
+    // per correspondence holds both ways: none is taken while the planner's return is open, and the planner adds none
+    // while that letter waits to be written. The writer's reminders and to-dos are still saved.
+    @Test fun oneOpenLetterOfHersEitherWay(){
+        val planned=Plan("r","b","the winter question",2_000,"wake",origin="model")
+        val handed=Plan("checkin-1","b","a Friday-afternoon letter of your own",3_000,"wake",origin="model")
+        assertTrue(secondFollowUp(handed,listOf(planned)))
+        assertTrue(secondFollowUp(planned.copy(id="r2"),listOf(handed)))
+        assertFalse(secondFollowUp(handed,listOf(planned.copy(state="written"))))
+        assertFalse(secondFollowUp(handed,listOf(planned.copy(state="held"))))
+        assertFalse(secondFollowUp(handed,emptyList()))
+        assertFalse(secondFollowUp(Plan("n","b","call the dentist",4_000,"alert",origin="model"),listOf(handed)))
+        assertFalse(secondFollowUp(Plan("t","b","buy milk",null,"todo",origin="model"),listOf(handed)))
+    }
+
     // A Write first letter landed on a paused return, which then lost Answer now and never went along with the
     // writer's next letter. One that landed while Answer now was being written left that letter stuck.
     @Test fun aWriteFirstLetterWaitsForAPausedReturn(){

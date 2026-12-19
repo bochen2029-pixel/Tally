@@ -33,6 +33,9 @@ interface Feature {
     @Composable fun UnderReply(vm:HomeModel,book:LetterBook,e:Exchange,text:String,free:Boolean){}
     @Composable fun AboveComposer(vm:HomeModel,book:LetterBook,free:Boolean,claim:DraftClaim?){}
     @Composable fun sendPress(vm:HomeModel,book:LetterBook,ready:Boolean):Modifier = Modifier
+    // A letter the owner wrote outside the app (a postmark's reply box, Notices.kt): the feature that posts letters in the
+    // background sends it now as an ordinary letter of theirs. A blank text only asks whether it could. False: it can't.
+    fun sendNow(app:TallyApp,book:String,text:String):Boolean=false
 
     // Tally's world (World.kt, design-014 §3)
     val worldTitle:String get()=""                     // "" = not a source; else its switch's label on the World page
@@ -50,6 +53,10 @@ interface Feature {
     fun disarm(app:TallyApp){}                         // breaker off
     fun chatFree(app:TallyApp,book:String){}           // an exchange ended: deliver what waited
     fun stopping(app:TallyApp,turn:String){}           // Stop on a reply written in the background
+    // Letters she writes by herself (design-checkin). The feature that writes them (Write first) takes one more for book,
+    // due at at, about topic, under id, and writes it on its own path: its gates, quiet hours and the budget, the note,
+    // its notice. False: it can't now (off, not the open profile, or a letter of hers is already planned).
+    fun writeFirst(app:TallyApp,book:String,id:String,topic:String,at:Long):Boolean=false
 
     // Keeping
     val copyDirs:List<CopyDir> get()=emptyList()       // files/<dir> travels in Keep a copy
@@ -79,7 +86,7 @@ object Features {
     val all:List<Feature> = listOf(
         PostboxFeature, KernelFeature, WagersFeature, VolumeFeature, ChaptersFeature, LookbackFeature,
         WorkshopFeature, ConsultFeature, ErrandsFeature, GoFeature, RecordsFeature, MeetingsFeature,
-        ByPostFeature, AgendaFeature, QuietFeature, TrialFeature, EncloseFeature,
+        ByPostFeature, AgendaFeature, CheckinFeature, QuietFeature, TrialFeature, EncloseFeature,
     )
     fun on(app:TallyApp)=all.filter{f->f.breaker?.let(app::allows) ?:true}
     fun page(p:Page)=all.firstNotNullOfOrNull{f->f.pages.firstOrNull{it.page==p}}

@@ -14,7 +14,7 @@ import java.io.IOException
 import java.util.UUID
 
 enum class Page { START, CHAT, SETTINGS, PROMPT, LIBRARY, AGENDA, ADD, INSPECT, NEW, VOICE, CONTROLS, MEET, MEMORY, REPLIES, PHOTO_SETUP, MEETING_OPTIONS, GO, BROWSER,
-    BACKUP, USAGE, TALLY, BOOK, WORKSHOP, QUIET, CONSULT, ERRANDS, RESULTS, CHAPTERS, YEAR, TRIAL, OUTBOX, WORLD }
+    BACKUP, USAGE, TALLY, BOOK, WORKSHOP, QUIET, CONSULT, ERRANDS, RESULTS, CHAPTERS, YEAR, TRIAL, OUTBOX, WORLD, CHECKIN }
 data class Snapshot(val book: LetterBook?,val editions:List<Edition>,val plans:List<Plan>,
                     val initiative:Boolean,val status:String?,val keySet:Boolean,
                     val deepgram:Boolean,val jev:Boolean,val speak:Boolean,val pause:String,val typed:Boolean,val interrupt:Boolean,

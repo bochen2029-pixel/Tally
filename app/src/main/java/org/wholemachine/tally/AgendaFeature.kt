@@ -35,6 +35,18 @@ object AgendaFeature:Feature {
     override fun chatFree(app:TallyApp,book:String){
         if(app.allows(Module.SCHEDULE))runCatching{keepLetterPromise(app,book)}
     }
+    // One more letter of hers for another feature (check-ins, design-checkin §2.1): a Write first plan due at at, made
+    // now and run by its own worker (at once and expedited when due now), through every gate a Write first letter
+    // passes. Origin "model": her voice on the tape, the 9-to-9 daytime, one open automatic letter at a time
+    // (secondFollowUp, both ways), L3 (AgendaVoice) and the JEV initiative review.
+    override fun writeFirst(app:TallyApp,book:String,id:String,topic:String,at:Long):Boolean{
+        if(!app.allows(Module.FIRST) || !app.tape.awake(book) || app.tape.currentId()!=book || topic.isBlank())return false
+        val p=Plan(id,book,topic.trim(),at,"wake",origin="model")
+        if(!app.tape.add(p))return false
+        Wakes.schedule(app,p)
+        app.changed()
+        return true
+    }
 
     // ·· keeping (lane keep)
     // The lit window: smoke while Write first has a letter planned for this profile. With Write first off for the

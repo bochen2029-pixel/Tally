@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     LifecycleResumeEffect(book.id,clear) {
         vm.app.visibleChat=book.id.takeIf{clear}
         lookedAt(vm.app,book.id)
+        clearPostmark(vm.app,book.id)
         onPauseOrDispose{vm.app.visibleChat=null;lookedAt(vm.app,book.id)}
     }
     var now by remember {mutableLongStateOf(System.currentTimeMillis())}

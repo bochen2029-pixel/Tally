@@ -74,6 +74,22 @@ class PostboxWorldTests {
         assertEquals(emptyList<WorldLine>(),postboxLines(null,emptyList(),"reply",sunday,0L,zone))
     }
 
+    // An answer from the reply box of her notification (Notices.kt, owner question 7): she knows why it may be short, and
+    // it is never called a letter set to post.
+    @Test fun aLetterFromTheReplyBoxSaysSo(){
+        val w=outboxEntry(emptyList(),"Yes. Ten.",0L,saturday,box=true,id="box")!!
+        val raw=postedReceipt(w)
+        assertTrue(fromReplyBox(raw))
+        assertNull(readPostedReceipt(raw))
+        assertFalse(fromReplyBox(postedReceipt(letter("posted",saturday))))
+        assertFalse(fromReplyBox(null))
+        assertEquals(listOf(WorldLine(Tier.LETTER,"The writer wrote this in the reply box of your notification, without opening Tally.")),
+            postboxLines(readPostedReceipt(raw),emptyList(),"box",saturday,0L,zone,box=fromReplyBox(raw)))
+        // Another letter still waiting is told as before.
+        assertEquals(listOf(Tier.LETTER,Tier.NOW),
+            postboxLines(null,listOf(letter("next",at(2026,12,20,8))),"box",saturday,0L,zone,box=true).map{it.tier})
+    }
+
     // Both together, as a posted letter's note has them: LETTER first, then NOW. Lines carry no time: they aren't news.
     @Test fun aPostedLetterWithAnotherWaiting(){
         val lines=postboxLines(at(2026,12,18,23,42) to saturday,listOf(letter("next",at(2026,12,20,8))),"posted",saturday,0L,zone)

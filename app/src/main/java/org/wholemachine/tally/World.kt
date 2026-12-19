@@ -147,6 +147,17 @@ fun TallyApp.worldPeek(book:LetterBook,frame:Frame,now:Long=System.currentTimeMi
 }.getOrDefault(WorldPeek("",emptyList()))
 fun TallyApp.worldPreview(book:LetterBook,frame:Frame):String=worldPeek(book,frame).text
 
+// The live sources' lines for a letter of hers now (as Write first's: words only, no letter of the owner's), each with
+// its source's id, for a sweep that only reads (design-checkin §2.3b): the sources see ctx.preview and write nothing.
+// Empty while Tally's world is off.
+fun TallyApp.worldLines(book:String,now:Long=System.currentTimeMillis()):List<Pair<String,WorldLine>> = runCatching{
+    if(!allows(Module.WORLD))return@runCatching emptyList()
+    val b=tape.load(book)
+    val ctx=WorldContext(this,b,"",null,null,false,now,worldToldAt(b),preview=true)
+    Features.on(this).filter{f->f.worldTitle.isNotEmpty() && runCatching{f.worldOn(this,b.id)}.getOrDefault(false)}
+        .flatMap{f->runCatching{f.world(ctx)}.getOrDefault(emptyList()).map{f.id to it}}
+}.getOrDefault(emptyList())
+
 // When news runs from for the profile's next note (WorldContext.told): the last told note. Before any note was told,
 // from her last letter (Dateline.kt).
 fun TallyApp.worldToldAt(book:LetterBook):Long=

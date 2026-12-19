@@ -26,6 +26,10 @@ object PostboxFeature:Feature {
     // Touch and hold Send.
     @Composable override fun sendPress(vm:HomeModel,book:LetterBook,ready:Boolean):Modifier=postLaterPress(vm,book,ready)
 
+    // ·· the reply box of a postmark (lane postmark): an answer written in her notification goes as an ordinary letter,
+    // posted now through this engine while Tally stays closed. The saved draft stays.
+    override fun sendNow(app:TallyApp,book:String,text:String)=PostStore(app).reply(book,text)
+
     // ·· lifecycle (lane shell)
     override fun recover(app:TallyApp){PostStore(app).recover()}
     override fun stopping(app:TallyApp,turn:String){Postbox.stop(turn)}

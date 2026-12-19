@@ -48,6 +48,8 @@ import java.time.format.DateTimeFormatter
     val ask=rememberAskNotifications(vm)
     val pending=snap.plans.filter{it.state=="open"}
     val done=snap.plans.filter{it.state!="open"}.reversed()
+    // Why a letter of hers was held back (AgendaVoice: L3 or the JEV review), by plan.
+    val held=remember(snap.plans){ snap.book?.id?.let{b->runCatching{AgendaVoice.drops(vm.app.tape.setting(AgendaVoice.key(b))).associate{it.plan to it.reason}}.getOrNull()}.orEmpty() }
     var showDone by remember { mutableStateOf(false) }
     var enable by remember { mutableStateOf(false) }
     var cancel by remember { mutableStateOf<Plan?>(null) }
@@ -106,6 +108,7 @@ import java.time.format.DateTimeFormatter
                 Column(Modifier.fillMaxWidth().padding(vertical=9.dp)) {
                     Text(p.topic,color=Muted,fontSize=15.sp)
                     Minor(when(p.state) { "due"->"Reminder reached";"written"->"Letter added";"quiet"->"Stayed quiet"
+                        "held"->"Held"+(held[p.id]?.let{": $it"} ?:"")
                         "superseded"->"Conversation changed";"paused"->"Cancelled when paused";else->p.state.replaceFirstChar{it.titlecase()} }+
                         (p.due?.let{ " · "+whenText(it)}?:""))
                 }

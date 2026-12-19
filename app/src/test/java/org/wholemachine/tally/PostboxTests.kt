@@ -269,6 +269,36 @@ class PostboxTests {
         assertFalse(decodeOutbox("""[{"id":"a","text":"Hello","due":5,"created":1}]""").single().asked)
     }
 
+    // An answer from the reply box of a postmark (Notices.kt, PostboxFeature.sendNow): the owner's own words, written
+    // outside the app and sent now. add() keeps the saved draft for it (it never came from the composer), and like every
+    // letter the owner sends it never asks quiet hours or the budget (Postbox.attempt has no Unattended call).
+    @Test fun anAnswerFromTheReplyBoxGoesNow(){
+        val t=at(2026,12,18,15,20)
+        val waiting=listOf(letter("held",t-hour,1),letter("tomorrow",t+17*hour,2))
+        val w=outboxEntry(waiting,"Yes, ten o’clock. It went fine.",0L,t,box=true,id="box")!!
+        // Due now, whatever time it was given, and asked for: it goes first and never waits while its owner writes
+        // (postBusy's owner), on every try until it posts.
+        assertEquals(t,w.due)
+        assertTrue(w.box && w.asked)
+        assertEquals("box",nextToPost(waiting+w,t)?.id)
+        assertNull(postHold(w,waiting+w,t,on=true,key=true,busy=null))
+        assertEquals(PostHold(POST_AFTER,t+10*minute),postHold(waiting[0],waiting+w,t,true,true,null))
+        // Kept across a restart; a letter set to post the usual way is neither from the box nor asked for.
+        assertEquals(waiting+w,decodeOutbox(encodeOutbox(waiting+w)))
+        val later=outboxEntry(waiting,"Tomorrow, then.",t+hour,t,id="later")!!
+        assertEquals(t+hour,later.due)
+        assertFalse(later.box || later.asked)
+        assertFalse(decodeOutbox("""[{"id":"a","text":"Hello","due":5,"created":1}]""").single().box)
+        // Its card doesn't call it set to post.
+        assertEquals("Written in the notification · sending as soon as it can",postStatus(w,t+minute,zone,Locale.US))
+        assertEquals("Posting…",postStatus(w.copy(claimed=t),t,zone,Locale.US))
+        // The outbox is full: no letter, so sendNow says no and the words become the draft (Notices.kt).
+        val full=List(POST_WAITING){letter("w$it",t+(it+1)*hour,it.toLong())}
+        assertNull(outboxEntry(full,"One more.",0L,t,box=true))
+        assertNull(outboxEntry(full,"One more.",t+hour,t))
+        assertNotNull(outboxEntry(full.drop(1),"One more.",0L,t,box=true))
+    }
+
     // SQLite joins half of an emoji to the next character (tapeText, Tape.kt). In the stored list that is the quote
     // that ends the letter's words, so one draft with a broken emoji left every waiting letter in the profile unreadable.
     @Test fun aBrokenEmojiCantSpoilTheStoredList(){

@@ -31,23 +31,23 @@ object Wakes {
             workDataOf("book" to book,"seq" to seq,"at" to at,"held" to held),held,network=true))
     }
     fun notify(app:Context,p:Plan,letter:Boolean) {
+        // Her letters (hands-free replies, delayed replies and Write first letters) are postmarked (Notices.kt): her
+        // opening lines under her name, with a reply box, silently in quiet hours. p.id is the letter's turn.
+        if(letter){(app.applicationContext as? TallyApp)?.let{postmark(it,p.book,p.id)};return}
         val m=app.getSystemService(NotificationManager::class.java)
-        // A hands-free reply notifies here too, on a phone that never set a reminder or turned on Write first. Every
-        // caller (hands-free replies, delayed replies, reminders and Write first letters) relies on this creation.
+        // A reminder notifies here, on a phone that never turned on Write first. Every reminder relies on this creation.
         m.createNotificationChannel(NotificationChannel(CHANNEL,"Agenda and letters",NotificationManager.IMPORTANCE_DEFAULT))
         if(!m.areNotificationsEnabled()) return
         val id=p.id.hashCode()
         val open=Intent(app,MainActivity::class.java).apply {
             flags=Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra("agenda",!letter)
+            putExtra("agenda",true)
         }
         val tap=PendingIntent.getActivity(app,id,open,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        // A reminder the owner set rings, also in quiet hours.
         val message=Notification.Builder(app,CHANNEL).setSmallIcon(R.drawable.notification)
-            .setContentTitle(if(letter) "Tally" else "Tally · Reminder")
-            .setContentText(if(letter) "A new letter is waiting." else p.topic)
-            .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(tap)
-            // A letter from Tally arrives silently in quiet hours; a reminder the owner set still rings.
-            .let{if(letter)it.quietly(app) else it}.build()
+            .setContentTitle("Tally · Reminder").setContentText(p.topic)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(tap).build()
         runCatching { m.notify(id,message) }
     }
 }
@@ -167,7 +167,13 @@ class AgendaWorker(ctx:Context, params:WorkerParameters):Worker(ctx,params) {
                 val msg=api.receive(request,secret){}.trim()
                 val last = book.visibleHistory().lastOrNull{it.answer!=null}
                 if (passedQuietly(msg) || !app.allows(Module.FIRST) || (p.source.isNotBlank() && !app.allows(Module.MEMORY))) db.closePlan(p,"quiet")
-                else if (app.allows(Module.NOTE_CHECK) && p.origin=="model" && !SpeechApi(app).worthSending(p.topic,last?.let { it.user+"\n"+it.answer }.orEmpty(),msg)) db.closePlan(p,"held")
+                // L3 (AgendaVoice.kt): a letter of hers that leaks the cue, reads like a form letter, presses about the
+                // silence, asks too much or repeats her last one is held back unseen, and logged with its text.
+                else if (AgendaVoice.held(app,book,p,msg,now)) db.closePlan(p,"held")
+                else if (app.allows(Module.NOTE_CHECK) && p.origin=="model" && !SpeechApi(app).worthSending(p.topic,last?.let { it.user+"\n"+it.answer }.orEmpty(),msg)) {
+                    AgendaVoice.log(app,p,AgendaVoice.REVIEWED,msg,now)
+                    db.closePlan(p,"held")
+                }
                 else if (!isStopped && app.allows(Module.FIRST) && db.closePlan(p,"written",msg,seq,request.recalled)) {
                     // The letter is on the tape, so its note's news has been told.
                     request.world?.let{app.worldTold(it)}
